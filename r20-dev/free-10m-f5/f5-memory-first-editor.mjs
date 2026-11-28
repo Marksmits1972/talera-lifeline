@@ -182,8 +182,72 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
  one('taleraV16InstallToolbar(g);','taleraV16InstallToolbar(g);taleraMemoryFirst(g);','WORK_LAYOUT');
  one("input.blur();overlay.remove();","input.blur();overlay.remove();taleraMemoryRefresh(g);",'WRITER_RETURN');
  one('taleraZeroSession=null;\n    if($(\'draft\'))','taleraZeroSession=null;\n    taleraMemoryRefresh(g);\n    if($(\'draft\'))','RECORDER_RETURN');
- return html.replace('</head>',memoryFirstCss+'</head>');
+ return refineMemoryRecorderActions(html.replace('</head>',memoryFirstCss+'</head>'));
 }
+
+// Owner-approved recorder polish. Adapt the existing native session and its
+// save/finish handlers; never create another recorder, draft or storage path.
+export function refineMemoryRecorderActions(html){
+ const from=html.indexOf('function openZeroPlayer(g){'),to=html.indexOf('function review(g){',from);
+ assert.ok(from>=0&&to>from,'MEMORY_RECORDER_ACTION_SOURCE_DRIFT');
+ let src=html.slice(from,to);
+ const one=(before,after,label)=>{
+  assert.equal(src.split(before).length,2,'MEMORY_RECORDER_ACTION_SOURCE_DRIFT_'+label);
+  src=src.replace(before,()=>after);
+ };
+ one('  document.body.appendChild(panel);',String.raw`  document.body.appendChild(panel);
+  const back=document.createElement('button');back.type='button';back.id='taleraV61RecBack';
+  window.TaleraI18n.setTextAttribute(back,'aria-label','core.tell.backButton');
+  document.body.appendChild(back);`,'BACK');
+ one('  taleraZeroSession=s;',String.raw`  taleraZeroSession=s;
+  let openingMic=false,exitAfterSave=false,finishedRecording=false;
+  const syncRecorderActions=()=>{
+    const active=['recording','paused'].includes(s.recorder?.state);
+    const busy=openingMic||s.saving;
+    panel.dataset.recorderAction=s.saving?'saving':openingMic?'opening':active?'recording':finishedRecording?'ready':'idle';
+    close.disabled=busy;back.disabled=busy;
+  };`,'ACTION_STATE');
+ one('panel.remove();document.body.classList.remove','back.remove();panel.remove();document.body.classList.remove','REMOVE_BACK');
+ one('  close.onclick=finish;',String.raw`  const requestFinish=()=>{
+    if(openingMic||s.saving)return;
+    if(['recording','paused'].includes(s.recorder?.state)){
+      exitAfterSave=true;stopRecording();return;
+    }
+    finish();
+  };
+  close.onclick=requestFinish;back.onclick=requestFinish;
+  syncRecorderActions();`,'FINISH');
+ one('    s.saving=true;\n    start.disabled=true;', '    s.saving=true;syncRecorderActions();\n    start.disabled=true;','STOP_STATE');
+ one('      s.saving=false;start.disabled=false;','      s.saving=false;exitAfterSave=false;start.disabled=false;syncRecorderActions();','STOP_ERROR');
+ one("    start.disabled=true;window.TaleraI18n.setText(start,'core.tell.micOpening');","    openingMic=true;finishedRecording=false;syncRecorderActions();\n    start.disabled=true;window.TaleraI18n.setText(start,'core.tell.micOpening');",'MIC_OPENING');
+ one("r.onerror=()=>{feedback('Opnemen mislukt. De vorige opname is behouden.');","r.onerror=()=>{openingMic=false;exitAfterSave=false;feedback('Opnemen mislukt. De vorige opname is behouden.');",'RECORD_ERROR_START');
+ one('pause.hidden=true;stop.hidden=true;clock.hidden=true};','pause.hidden=true;stop.hidden=true;clock.hidden=true;syncRecorderActions()};','RECORD_ERROR_END');
+ one("      r.onstop=async()=>{\n        s.saving=true;start.disabled=true;","      r.onstop=async()=>{\n        let saved=false;s.saving=true;syncRecorderActions();start.disabled=true;",'SAVE_STATE');
+ one("if(!blob.size){feedback('Geen opname ontvangen. De vorige opname blijft bestaan.');s.saving=false;","if(!blob.size){feedback('Geen opname ontvangen. De vorige opname blijft bestaan.');s.saving=false;exitAfterSave=false;syncRecorderActions();",'EMPTY_RECORDING');
+ one("          preview.src=originalUrl(id);playback.hidden=false;feedback('');","          preview.src=originalUrl(id);playback.hidden=false;feedback('');saved=true;finishedRecording=true;",'SAVE_SUCCESS');
+ one("          window.TaleraI18n.setText(status,'core.tell.recordRestoreFailure',{detail:e.message});","          window.TaleraI18n.setText(status,'core.tell.recordRestoreFailure',{detail:e.message});status.hidden=false;",'SAVE_ERROR');
+ const restore=src.includes("ensureVoiceOrb(!g.voice);if(g.voice)previewTick()")?";ensureVoiceOrb(!g.voice);if(g.voice)previewTick()":"";
+ const finallyBefore="}finally{s.saving=false;window.TaleraI18n.setText(start,'core.tell.recordStart3');start.disabled=false"+restore+"}";
+ one(finallyBefore,"}finally{s.saving=false;window.TaleraI18n.setText(start,'core.tell.recordStart3');start.disabled=false"+restore+";syncRecorderActions();const returnToEditor=exitAfterSave&&saved;exitAfterSave=false;if(returnToEditor)finish()}",'SAVE_RETURN');
+ one('pause.hidden=true;stop.hidden=true;clock.hidden=false;','pause.hidden=true;stop.hidden=true;clock.hidden=false;openingMic=false;updateClock();syncRecorderActions();','RECORD_STARTED');
+ one("}catch(e){cleanMedia();s.recorder=null;s.saving=false;window.TaleraI18n.setText(start,'core.tell.recordStart4');","}catch(e){cleanMedia();s.recorder=null;s.saving=false;openingMic=false;exitAfterSave=false;syncRecorderActions();window.TaleraI18n.setText(start,'core.tell.recordStart4');",'MIC_ERROR');
+ html=html.slice(0,from)+src+html.slice(to);
+ return html.replace('</head>',recorderActionCss+'</head>');
+}
+
+const recorderActionCss=String.raw`<style id="talera-memory-recorder-actions">
+/* Reserve a real leading column so both voice icons and wrapped text fit. */
+#app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first .talera-memory-story-action #speak{box-sizing:border-box!important;padding:4px 0 4px 37px!important}
+#app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first .talera-memory-story-hint{margin-left:37px;overflow-wrap:anywhere}
+/* The only dark primary action follows the real recorder state. */
+#taleraV61RecControls:is([data-recorder-action="recording"],[data-recorder-action="ready"]) #taleraV61RecClose{background:#071A3D!important;color:#FFFFFF!important;border-color:#071A3D!important}
+#taleraV61RecControls:is([data-recorder-action="recording"],[data-recorder-action="ready"]) #taleraV61RecStart{background:#FFFFFF!important;color:#23497E!important;border:1px solid #B4C4D8!important}
+#taleraV61RecControls:is([data-recorder-action="opening"],[data-recorder-action="saving"]) :is(#taleraV61RecClose,#taleraV61RecStart){background:#E6EBF1!important;color:#657A91!important;border-color:#DCE2EC!important}
+body.talera-v61-inline-recording #taleraV61RecBack{position:fixed;z-index:2250;top:calc(max(12px,env(safe-area-inset-top,0px)) + 8px);left:max(16px,env(safe-area-inset-left,0px));width:44px;height:44px;min-height:44px;display:grid;place-items:center;box-sizing:border-box;border:1px solid #DCE2EC;border-radius:50%;background:#FFFFFF;color:#23497E;box-shadow:0 2px 8px rgba(7,26,61,.12);padding:0;cursor:pointer}
+body.talera-v61-inline-recording #taleraV61RecBack::before{content:"";width:11px;height:11px;border-left:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:translateX(2px) rotate(45deg)}
+body.talera-v61-inline-recording #taleraV61RecBack:disabled{opacity:.55;cursor:default}
+body.talera-v61-inline-recording #taleraV61RecBack:focus-visible{outline:2px solid #23497E;outline-offset:3px}
+</style>`;
 
 const memoryFirstCss=String.raw`<style id="talera-memory-first-editor">
 #main:has(.talera-memory-start){background:#F8F7F4!important}

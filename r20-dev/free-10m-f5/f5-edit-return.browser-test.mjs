@@ -150,6 +150,22 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    assert.equal(await page.locator('#app header.top strong').isVisible(),true,'Approved memory-first work editor retains TALERA logo');
    assert.equal(await page.locator('#taleraMemoryTagsDialog').count(),0,'No extra panel until the owner opens characteristics');
    if(i===0){
+    // The photograph recorder is a full-screen view: its own Back must be
+    // hit-testable, and return to the same edit without opening the mic.
+    await page.locator('#speak').click();
+    await page.waitForFunction(()=>{
+     const p=document.getElementById('taleraV61RecControls'),b=document.getElementById('taleraV61RecBack');
+     if(!p||!b||p.dataset.recorderAction!=='idle')return false;
+     const r=b.getBoundingClientRect();
+     return r.width>=44&&r.height>=44&&r.top>=0&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b&&
+       getComputedStyle(document.getElementById('taleraV61RecStart')).backgroundColor==='rgb(7, 26, 61)'&&
+       getComputedStyle(document.getElementById('taleraV61RecClose')).backgroundColor==='rgb(255, 255, 255)';
+    },null,{timeout:10000});
+    await page.locator('#taleraV61RecBack').click();
+    await page.locator('#taleraV61RecControls').waitFor({state:'detached'});
+    assert.equal(await page.locator('.talera-work-tiles .talera-v9-remove-media').count(),6);
+    assert.ok(await eye.isVisible(),'Back preserves same existing story editing context');
+    console.log('TALERA_PHOTO_RECORDER_VISIBLE_BACK_SAME_EDITOR_PASS',JSON.stringify({browser:browser.browserType().name(),photoCount:6}));
     const toggle=page.locator('.talera-tags-toggle'),panel=page.locator('.talera-tags-panel'),publish=page.locator('#publish');
     assert.equal(await page.locator('.talera-work-tiles .talera-v9-remove-media').count(),6);
     await toggle.scrollIntoViewIfNeeded();

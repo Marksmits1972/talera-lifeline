@@ -1,6 +1,28 @@
 // Real browser acceptance against the SAME existing authenticated TALERA worker.
 // Test signal is generated only in the disposable browser test context.
 import assert from 'node:assert/strict';
+async function assertRecorderActions(page,state){
+  await page.waitForFunction(state=>{
+    const p=document.getElementById('taleraV61RecControls'),back=document.getElementById('taleraV61RecBack');
+    const start=document.getElementById('taleraV61RecStart'),done=document.getElementById('taleraV61RecClose');
+    if(!p||p.dataset.recorderAction!==state||!back||!start||!done)return false;
+    const r=back.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&top===back&&
+      !!back.getAttribute('aria-label')&&!back.disabled&&
+      getComputedStyle(start).backgroundColor===(state==='idle'?'rgb(7, 26, 61)':'rgb(255, 255, 255)')&&
+      getComputedStyle(done).backgroundColor===(state==='idle'?'rgb(255, 255, 255)':'rgb(7, 26, 61)');
+  },state,{timeout:10000});
+}
+async function assertVoiceCardNoOverlap(page){
+  const result=await page.locator('#speak').evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);
+    const text=range.getBoundingClientRect(),button=el.getBoundingClientRect();
+    const icon=getComputedStyle(el,'::before');
+    return {textLeft:text.left,iconRight:button.left+parseFloat(icon.left)+parseFloat(icon.width),
+      padding:parseFloat(getComputedStyle(el).paddingLeft),textWidth:text.width};
+  });
+  assert.ok(result.textWidth>0&&result.padding>=37&&result.textLeft-result.iconRight>=8,'Voice action icon must never cover the rendered label '+JSON.stringify(result));
+}
 // Test the real generated layouts, including the actual moving recorder/share controls.
 async function assertVoiceOrbLayout(page,selector,controlId,{recording=false}={}){
   await page.waitForFunction(({selector,controlId,recording})=>{
@@ -58,10 +80,16 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     await page.locator('#without').click({timeout:20000});
     await page.locator('#frame .talera-voice-orb').waitFor({timeout:10000});
     assert.equal(await page.evaluate(()=>typeof window.__orbTestTone),'undefined','Idle orb must not request microphone');
+    await assertRecorderActions(page,'idle');
+    await page.locator('#taleraV61RecBack').click();
+    await page.locator('#taleraV61RecControls').waitFor({state:'detached'});
+    assert.ok(await page.locator('#speak').isVisible(),'Back returns to same memory editor without recording');
+    await page.locator('#speak').click();
     await page.locator('#taleraV61RecStart').click();
     const orb=page.locator('#frame .talera-voice-orb');
     await orb.waitFor({timeout:10000});
     await page.waitForFunction(()=>Number(document.querySelector('#frame .talera-voice-orb')?.dataset.level||0)>.06,null,{timeout:12000});
+    await assertRecorderActions(page,'recording');
     assert.match(await orb.innerText(),/5 minuten/);
     const live=await orb.evaluate(el=>({level:Number(el.dataset.level),scale:Number(el.querySelector('.talera-voice-orb-core').style.transform.match(/scale\(([^)]+)/)[1])}));
     assert.ok(Math.abs(live.scale-(1+live.level*.045*1.25))<.0011,'Only live visual energy increases exactly 25% '+JSON.stringify(live));
@@ -81,6 +109,7 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     await page.locator('#taleraV61RecStart').click();
     await page.locator('#taleraV61RecPlay').waitFor({timeout:15000});
     await page.locator('#taleraV61RecStart').waitFor({state:'visible'});
+    await assertRecorderActions(page,'ready');
     await page.locator('#taleraV61RecPlay').click();
     await page.waitForFunction(()=>Number(document.querySelector('#frame .talera-voice-orb')?.dataset.level||0)>.02,null,{timeout:10000});
     assert.ok(await orb.locator('progress').isVisible());
@@ -89,6 +118,7 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     await page.waitForFunction(()=>document.querySelector('#frame .talera-voice-orb')?.dataset.level==='0.000');
     await page.locator('#taleraV61RecClose').click();
     assert.equal(await orb.count(),0);
+    await assertVoiceCardNoOverlap(page);
     const draft=await page.evaluate(async()=>{
       const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
       const g=d.catalog.find(x=>x.voice&&x.media.length===0),file=d.originals.find(([key])=>key===g?.voice)?.[1];
@@ -140,5 +170,54 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
       existingEditor:true,realNativeMediaRecorder:true,voiceOnlyOriginalBytes:true,
       noFakePhotoOrCue:true,simulatedFiveMinutesNoCutoff:true,physicalIphoneAccepted:false
     }));
+    // Exercise the user's actual photo-and-voice route. Done and Back use
+    // the native recorder stop/save path, not a separate save or dialog.
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    const images=await page.evaluate(()=>Array.from({length:5},(_,i)=>{
+      const c=document.createElement('canvas');c.width=80;c.height=80;
+      const draw=c.getContext('2d');draw.fillStyle='rgb('+String(i*40+7)+',120,180)';
+      draw.fillRect(0,0,80,80);return c.toDataURL('image/png').split(',')[1];
+    }));
+    await page.locator('#photoInput').setInputFiles(images.map((image,i)=>({name:'rec-action-'+i+'.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})));
+    const snapshot=()=>page.evaluate(async()=>{
+      const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+      const g=d.catalog.find(g=>g.media.length===5);
+      if(!g)return null;
+      const original=key=>d.originals.find(([k])=>k===key)?.[1];
+      const digest=async key=>{const b=original(key);if(!(b instanceof Blob))throw Error('Missing original');return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
+      return {id:g.id,media:g.media,photos:await Promise.all(g.media.map(digest)),voice:g.voice||null,voiceHash:g.voice?await digest(g.voice):null};
+    });
+    await page.waitForFunction(async()=>{
+      const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+      return d.catalog.some(g=>g.media.length===5&&g.media.every(key=>d.originals.some(([k,b])=>k===key&&b instanceof Blob)));
+    },null,{timeout:15000});
+    const before=await snapshot();assert.ok(before&&!before.voice);
+    const open=page.locator('[data-open="'+before.id+'"]');
+    if(await open.count())await open.click();
+    await page.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .tile').length===5,null,{timeout:25000});
+    await page.locator('#speak').click();
+    await assertRecorderActions(page,'idle');
+    await page.locator('#taleraV61RecStart').click();await assertRecorderActions(page,'recording');
+    await page.waitForTimeout(1400);
+    await page.locator('#taleraV61RecClose').click();
+    await page.locator('#taleraV61RecControls').waitFor({state:'detached',timeout:20000});
+    const after=await snapshot();
+    assert.equal(after.id,before.id);assert.deepEqual(after.media,before.media);assert.deepEqual(after.photos,before.photos);
+    assert.ok(after.voice&&after.voiceHash,'Done must finish native recording and save original audio before closing');
+    for(const viewport of [{width:320,height:568},{width:390,height:844},{width:430,height:932}]){
+      await page.setViewportSize(viewport);await assertVoiceCardNoOverlap(page);
+    }
+    await page.locator('#speak').click();await assertRecorderActions(page,'idle');
+    await page.locator('#taleraV61RecBack').click();
+    await page.locator('#taleraV61RecControls').waitFor({state:'detached'});
+    assert.deepEqual(await snapshot(),after,'Idle Back does not change the saved original recording or photos');
+    await page.locator('#speak').click();await page.locator('#taleraV61RecStart').click();
+    await assertRecorderActions(page,'recording');await page.waitForTimeout(1400);
+    await page.locator('#taleraV61RecBack').click();
+    await page.locator('#taleraV61RecControls').waitFor({state:'detached',timeout:20000});
+    const backSaved=await snapshot();
+    assert.equal(backSaved.id,before.id);assert.deepEqual(backSaved.media,before.media);assert.deepEqual(backSaved.photos,before.photos);
+    assert.ok(backSaved.voice&&backSaved.voice!==after.voice&&backSaved.voiceHash,'Back in active capture saves before returning');
+    console.log('TALERA_RECORDER_PRIMARY_ACTION_BACK_AND_VOICE_CARD_PASS',JSON.stringify({voiceOnly:true,fivePhotoMemory:true,back:true,directDone:true,explicitStop:true,originalMediaIdsAndBytes:true,viewports:[320,390,430],physicalIphoneAccepted:false}));
   }finally{await ctx.close()}
 }

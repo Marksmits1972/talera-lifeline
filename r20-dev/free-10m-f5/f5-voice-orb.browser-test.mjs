@@ -187,14 +187,20 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
       const digest=async key=>{const b=original(key);if(!(b instanceof Blob))throw Error('Missing original');return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
       return {id:g.id,media:g.media,photos:await Promise.all(g.media.map(digest)),voice:g.voice||null,voiceHash:g.voice?await digest(g.voice):null};
     });
-    await page.waitForFunction(async()=>{
-      const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-      return d.catalog.some(g=>g.media.length===5&&g.media.every(key=>d.originals.some(([k,b])=>k===key&&b instanceof Blob)));
-    },null,{timeout:15000});
-    const before=await snapshot();assert.ok(before&&!before.voice);
+    // waitForFunction treats a Promise itself as truthy in some browser
+    // runners. Poll the real asynchronous IndexedDB result on the test side,
+    // and assert the exact original bytes only after import commits.
+    let before=null;
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      before=await snapshot();
+      if(before)break;
+      await page.waitForTimeout(100);
+    }
+    assert.ok(before&&!before.voice,'Five imported originals must exist in the persisted draft before recording');
     const open=page.locator('[data-open="'+before.id+'"]');
     if(await open.count())await open.click();
-    await page.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .tile').length===5,null,{timeout:25000});
+    await page.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .talera-v9-remove-media').length===5,null,{timeout:25000});
     await page.locator('#speak').click();
     await assertRecorderActions(page,'idle');
     await page.locator('#taleraV61RecStart').click();await assertRecorderActions(page,'recording');

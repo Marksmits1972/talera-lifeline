@@ -191,6 +191,8 @@ function startupFixture(){
  f.plays[0].reject(Object.assign(Error('stale native play'),{name:'NotSupportedError'}));await f.micro();
  f.video.onerror(); // queued old error event, no current MediaError
  assert.equal(f.timers.size,1);assert.ok(!f.events.includes('fallback'));
+ assert.equal(f.plays.length,1,'Retry must select native source before requesting play again');
+ f.video.onloadedmetadata();assert.equal(f.plays.length,2);
  f.ready();f.plays[1].resolve();await f.micro();assert.equal(f.timers.size,0);
  assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
  // A real error after the first frame must use the existing fallback, NOT restart playback.

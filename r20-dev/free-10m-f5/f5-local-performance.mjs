@@ -436,7 +436,11 @@ export function optimizeExistingPresentation(html){
             url=URL.createObjectURL(original);ordinaryVideoUrl=url;
             playPending=false;
             video.onerror=onNativeError;video.onloadedmetadata=start;video.onloadeddata=startup.ready;
-            video.src=url;video.load();start();
+            // Recovery must not repeat the stalled play-while-selecting
+            // sequence. The same native element first selects and reads
+            // metadata; its existing onloadedmetadata handler starts play.
+            // Healthy starts remain unchanged, and this attempt is bounded.
+            video.src=url;video.load();
           }
         });
         // A queued error from the aborted resource may arrive after load()

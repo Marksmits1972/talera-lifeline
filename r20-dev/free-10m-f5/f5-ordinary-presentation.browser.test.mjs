@@ -2228,8 +2228,29 @@ async function testTimelineLoupe(){
   console.log('TALERA_NATIVE_EMPTY_WINDOW_AND_RETURN_PASS');
   await load(page,plain,3);
   assert.equal((await page.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex)),0);
-  const first=await centerPixel(page);
-  assert.ok(dominant(first,0),'FIRST PHOTO IS NOT VISIBLE RED: '+JSON.stringify(first));
+  // _photoLoading is the ordered-frame data flag, not a browser-compositor
+  // signal. Verify the real red photo pixels, including a strict, measured
+  // bound after data readiness. Never substitute DOM metadata for painting.
+  const photoPaintStart=performance.now(),firstSamples=[];
+  let first;
+  do{
+    assert.equal(await page.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex),0,
+      'First photo must still be selected while observing the compositor');
+    first=await centerPixel(page);
+    firstSamples.push({ms:Math.round(performance.now()-photoPaintStart),pixels:first.upper});
+    if(dominant(first,0))break;
+    await page.waitForTimeout(16);
+  }while(performance.now()-photoPaintStart<1000);
+  const firstPaintState=await page.evaluate(()=>{
+    const m=window.__taleraTimelineRuntime.currentMemory(),stage=document.getElementById('photoStage');
+    return {storyId:m?.storyId,index:m?._photoIndex,frames:m?._zeroFrames?.length,
+      imageIsBlob:m?.image?.startsWith('blob:'),stageVisibility:getComputedStyle(stage).visibility,
+      layers:[...stage.querySelectorAll('.photo-layer img')].map(i=>({id:i.id,complete:i.complete,
+        natural:i.naturalWidth,selected:i.src===m?.image,opacity:getComputedStyle(i.parentElement).opacity}))};
+  });
+  console.log('TALERA_ORDINARY_FIRST_COMPOSITOR_PIXELS',JSON.stringify({samples:firstSamples,state:firstPaintState}));
+  assert.ok(dominant(first,0)&&performance.now()-photoPaintStart<1200,
+    'FIRST PHOTO IS NOT VISIBLE RED WITHIN BOUNDED PAINT: '+JSON.stringify({first,firstSamples,firstPaintState}));
   // The actual rendered first photo remains for substantially longer than
   // the former 2.5 s interval and advances only after the new 10 s interval.
   const index=()=>page.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex);

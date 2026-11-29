@@ -1136,8 +1136,8 @@ function rebuildDirectOrdinaryPresentation(html){
   // The authenticated prewarm uses the same confirmed-frame acquisition as
   // the editor and library. Keep the existing guest/legacy fallback and
   // original presentation scheduling; only the optional image producer changes.
-  once("    src=await presentationLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    const blob=await new Promise(resolve=>{",
-    "    const ownMaker=typeof store.makeVideoPoster==='function';\n    let blob;\n    if(ownMaker){\n      const original=await presentationLibrary.blob(frame.key);\n      blob=await store.makeVideoPoster(original);\n    }else{\n    src=await presentationLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    blob=await new Promise(resolve=>{",
+  once("    src=await window.TaleraLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    const blob=await new Promise(resolve=>{",
+    "    const ownMaker=typeof store.makeVideoPoster==='function';\n    let blob;\n    if(ownMaker){\n      const original=await window.TaleraLibrary.blob(frame.key);\n      blob=await store.makeVideoPoster(original);\n    }else{\n    src=await window.TaleraLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    blob=await new Promise(resolve=>{",
     'CONFIRMED_OWN_PREWARM_FRAME');
   once("      v.src=src;v.load();\n    });\n    if(!blob?.size||!loaded.has(memory.id))return;",
     "      v.src=src;v.load();\n    });\n    }\n    if(!blob?.size||!loaded.has(memory.id))return;",

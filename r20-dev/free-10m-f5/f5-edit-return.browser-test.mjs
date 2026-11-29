@@ -415,6 +415,63 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    await go('/tell');
   }
   console.log('TALERA_EDITOR_ACTUAL_MIXED_VIDEO_CACHED_AND_NATIVE_PREVIEW_PASS');
+  // Old published memories from before the thumbnail existed: the REAL
+  // account-local Home library, not the editor, repairs the missing cache.
+  // Existing JPEG, corrupted JPEG, and missing JPEG are distinct cases.
+  const legacyPosters=await page.evaluate(async videoBytes=>{
+   const mem=window.TaleraMemories,rows=[];
+   const canvas=document.createElement('canvas');canvas.width=80;canvas.height=80;
+   const c=canvas.getContext('2d');c.fillStyle='green';c.fillRect(0,0,80,80);
+   const good=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'));
+   const photo=new File([good],'old-photo.jpg',{type:'image/jpeg'});
+   for(const state of ['valid','invalid','missing']){
+    const video=new File([Uint8Array.from(atob(videoBytes),x=>x.charCodeAt(0))],'old-video-'+state+'.mp4',{type:'video/mp4'});
+    const row=await mem.save({title:'Library repair '+state,date:'2026-11-29',text:'Old original remains untouched'},[photo,video]);
+    const key=row.items[1].key;
+    if(state==='valid')await mem.draftWriteRows([[key+':phone-v1',good]]);
+    if(state==='invalid')await mem.draftWriteRows([[key+':phone-v1',new Blob(['corrupt'],{type:'image/jpeg'})]]);
+    rows.push({id:row.id,key,state,row:JSON.stringify(row),good:[...new Uint8Array(await good.arrayBuffer())]});
+   }
+   return rows;
+  },videoBytes);
+  await go('/mijn-leven');
+  await page.evaluate(()=>window.TaleraMemories.list());
+  await page.waitForFunction(async fixtures=>{
+   const mem=window.TaleraMemories;
+   for(const f of fixtures.filter(x=>x.state!=='valid')){
+    const b=await mem.blob(f.key+':phone-v1');if(!(b instanceof Blob)||b.type!=='image/jpeg')return false;
+    const url=URL.createObjectURL(b);
+    try{
+     const img=new Image();img.src=url;await img.decode();
+     const c=document.createElement('canvas');c.width=c.height=1;const ctx=c.getContext('2d');
+     ctx.drawImage(img,0,0,1,1);const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+     if(!(b>100&&b>r+50&&b>g+50))return false;
+    }catch(_){return false}finally{URL.revokeObjectURL(url)}
+   }
+   return true;
+  },legacyPosters,{timeout:45000});
+  const verifyLibrary=()=>page.evaluate(async fixtures=>{
+   const mem=window.TaleraMemories,results=[];
+   for(const f of fixtures){
+    const row=await mem.get(f.id),original=await mem.blob(f.key),still=await mem.blob(f.key+':phone-v1');
+    results.push({state:f.state,row:JSON.stringify(row),bytes:[...new Uint8Array(await original.arrayBuffer())],
+     poster:[...new Uint8Array(await still.arrayBuffer())]});
+   }
+   return results;
+  },legacyPosters);
+  const repaired=await verifyLibrary();
+  for(const [i,f] of legacyPosters.entries()){
+   assert.equal(repaired[i].row,f.row,'Background repair never updates story/catalog or IDs');
+   assert.deepEqual(Buffer.from(repaired[i].bytes),Buffer.from(videoBytes,'base64'),'Original video untouched');
+   if(f.state==='valid')assert.deepEqual(repaired[i].poster,f.good,'Existing good poster kept byte-for-byte');
+  }
+  // A full new document must read the already persisted cache; no editor
+  // save or re-import was invoked. All prior data and the same account stay.
+  await go('/mijn-leven');
+  assert.deepEqual(await verifyLibrary(),repaired,'Repaired stills persist across fresh library entry');
+  console.log('TALERA_LIBRARY_AUTOMATIC_OLD_VIDEO_MISSING_AND_INVALID_JPEG_REPAIRED_PASS',browser.browserType().name());
+  await go('/tell');
+
   // New one-photo memory follows the owner's ordinary path, including the
   // native file INPUT, actual writing overlay and real Place click. Browser
   // events here test return/layout only, not a physical iPhone camera.
@@ -445,6 +502,24 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   const label=await page.locator('#publish').textContent();
   assert.ok(!['Opslaan','Save','Speichern','Enregistrer','Guardar'].includes(label.trim()),'New memory must use Place, not Save: '+label);
   console.log('TALERA_EDITOR_CLEAN_LAYOUT_DIRECT_TAG_SELECTION_EXISTING_SAVE_NEW_PLACE_PASS',JSON.stringify({browser:browser.browserType().name(),realAccountLocalLibrary:true}));
+  // The editor sees that same persisted canonical JPEG immediately, even
+  // if its own native video decoder would fail. No save is needed.
+  const repairedLegacy=legacyPosters.find(f=>f.state==='missing');
+  await go('/tell?edit='+encodeURIComponent(repairedLegacy.id));
+  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+  await page.waitForFunction(()=>{
+   const tile=document.querySelectorAll('.talera-work-tiles .tile')[1],img=tile?.querySelector('img');
+   return img?.complete&&img.naturalWidth>0&&!tile.querySelector('video.talera-v61-native-cover');
+  },null,{timeout:15000});
+  const linkedPoster=await page.evaluate(async f=>{
+   const mem=window.TaleraMemories,drafts=await mem.blob('talera-v4-work:manifest');
+   const draft=drafts.find(x=>x.existing===f.id),draftId=draft.media[1];
+   if(draft.canonicalByDraft[draftId]!==f.key)return null;
+   const b=await mem.blob('talera-v4-work:preview:'+draftId);
+   return b?[...new Uint8Array(await b.arrayBuffer())]:null;
+  },repairedLegacy);
+  assert.deepEqual(linkedPoster,repaired.find(x=>x.state==='missing').poster,'Existing editor reuses the repaired library JPEG without saving');
+  console.log('TALERA_LIBRARY_REPAIRED_POSTER_REUSED_ON_EDIT_WITHOUT_SAVE_PASS',browser.browserType().name());
   assert.deepEqual(errors,[],'No actual script errors');
   console.log('TALERA_EDIT_RETURN_ACTUAL_PENCIL_EYE_SAME_ID_POSITION_ORIGINAL_BYTES_AND_DRAFT_PASS',JSON.stringify({browser:browser.browserType().name(),twoSameDayStories:true,headerEye:true,transparentBackground:true}));
  }finally{await ctx.close()}

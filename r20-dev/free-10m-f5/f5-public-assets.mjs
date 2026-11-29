@@ -1,3 +1,4 @@
+import {installLibraryVideoPosters} from './f5-library-video-posters.mjs';
 import {publicGuestUrl,rewriteWelcomeLink,stripLegacyDesignOpenGraph} from './f5-domain-links.mjs';
 import {PREVIEW_SIZE,PREVIEW_LIMIT,validCompactJPEG,sanitizeCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {installCharacteristicSearchHome,installCharacteristicSearchPresentation} from './f5-topic-search.mjs';
@@ -1128,8 +1129,7 @@ function rebuildDirectOrdinaryPresentation(html){
   once("       if(frames[coverIndex]?.kind==='video'&&!frames[coverIndex].url)\n         void taleraClosedMakeCover(memory,frames[coverIndex],coverIndex,urls);",
     "       if(frames[0]?.kind==='video'&&!frames[0].url)\n         void taleraClosedMakeCover(memory,frames[0],0,urls);\n       if(coverIndex!==0&&frames[coverIndex]?.kind==='video'&&!frames[coverIndex].url)\n         void taleraClosedMakeCover(memory,frames[coverIndex],coverIndex,urls);",
     'FIRST_VIDEO_COVER_FALLBACK');
-  // Reuse the existing scoped files store: one derived video still, never a video copy.
-  once("window.TaleraMemories={save:save,list:list,get:get,blob:blob,mediaUrl:mediaUrl,displayUrl:displayUrl,birthday:birthday,setBirthday:setBirthday,retime:retime,audit:audit,remove:remove,setTags:setTags,localOnly:true};","// Original video files are immutable. Only an optional derived :phone-v1 JPEG\n// may be cached in the SAME account-scoped IndexedDB files store.\nasync function cacheVideoPoster(mediaKey,still){\n const key=String(mediaKey||'');\n if(!/^local-[a-z0-9-]+:\\d+$/i.test(key)||!(still instanceof Blob)||\n    !still.size||still.size>1500000||\n    !String(still.type).startsWith('image/'))return false;\n const storyId=key.slice(0,key.lastIndexOf(':')),row=await get(storyId);\n if(row?.source!=='pwa-local'||!(row.items||[]).some(\n   item=>item.kind==='video'&&item.key===key))return false;\n const posterKey=key+':phone-v1',originalPoster=await blob(posterKey);\n if(originalPoster instanceof Blob&&originalPoster.size&&\n    String(originalPoster.type).startsWith('image/'))return true;\n const db=await open(),tx=db.transaction('files','readwrite'),finished=done(tx);\n tx.objectStore('files').put({key:posterKey,blob:still});\n await finished;\n return true;\n}\nwindow.TaleraMemories={save:save,list:list,get:get,blob:blob,mediaUrl:mediaUrl,displayUrl:displayUrl,birthday:birthday,setBirthday:setBirthday,retime:retime,audit:audit,remove:remove,setTags:setTags,cacheVideoPoster:cacheVideoPoster,localOnly:true};",'CACHE_PREVIEW_SAME_LOCAL_DB');
+  // The shared library-level cache writer is installed on all authenticated routes below.
   once("async function taleraClosedMakeCover(memory,frame,index,urls){","async function taleraClosedMakeCover(memory,frame,index,urls,prewarm=false){",'PREWARM_NATIVE_FRAME');
   once("    if(!blob?.size||!loaded.has(memory.id))return;","    if(!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;",'PREWARM_BEFORE_REGISTER');
   once("    urls.push(cover);memory.previewImage=cover;memory.photos[index]=cover;\n    if(index===0)memory.thumbnail=cover;","    if(prewarm)memory._taleraFirstWarm={key:frame.key,url:cover};\n    else urls.push(cover);\n    memory.previewImage=cover;\n    if(Array.isArray(memory.photos))memory.photos[index]=cover;\n    if(index===0)memory.thumbnail=cover;",'KEEP_SINGLE_VIDEO_COVER_URL');
@@ -2336,6 +2336,7 @@ for(const [route,filename] of Object.entries(routes)){
    readFileSync(path.join(delivery,'generated','reference-tell.html'),'utf8'));
  else html=installOriginalPayloadReader(html);
  html=installCapturePlaceCatalog(html,route);
+ html=installLibraryVideoPosters(html,route);
  html=installMemoryLocationStore(html);
  if(route==='/tell')html=installMemoryLocationEditor(html);
  if(route==='/present')html=installCapturePlacePresentation(html);

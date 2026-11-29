@@ -123,6 +123,57 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
  one('function workView(){',String.raw`function taleraMemoryTranslate(root){
   for(const el of root.querySelectorAll('[data-memory-text]'))window.TaleraI18n.setText(el,'core.tell.memoryFirst.'+el.dataset.memoryText);
  }
+ // Only the mobile editor is split into a scrolling body and an in-flow
+ // action row. Keep the same work parent, buttons, IDs, event listeners and
+ // draft owner; never clone a button or change its disabled/hidden state.
+ function taleraMemoryDockUnwrap(work){
+  const content=work?.querySelector(':scope > .talera-memory-scroll');
+  if(!content)return;
+  const toolbar=work.querySelector(':scope > .talera-r16-toolbar');
+  const after=content._taleraDockAfter||new Set();
+  let last=toolbar;
+  for(const node of [...content.childNodes]){
+   if(after.has(node)&&last){last.after(node);last=node}else work.insertBefore(node,content);
+  }
+  content.remove();work.classList.remove('talera-memory-dock');
+ }
+ function taleraMemoryDockSync(){
+  const work=main.querySelector('.work.talera-r16-editor.talera-memory-first');
+  if(!work)return;
+  if(!window.matchMedia('(max-width:1023px),(hover:none),(pointer:coarse)').matches||document.body.classList.contains('talera-v61-inline-recording')){
+   taleraMemoryDockUnwrap(work);return;
+  }
+  const toolbar=work.querySelector(':scope > .talera-r16-toolbar');
+  if(!toolbar||!toolbar.querySelector('#publish'))return;
+  let content=work.querySelector(':scope > .talera-memory-scroll');
+  if(!content){
+   content=document.createElement('div');content.className='talera-memory-scroll';
+   const children=[...work.childNodes];
+   content._taleraDockAfter=new Set(children.slice(children.indexOf(toolbar)+1));
+   work.insertBefore(content,toolbar);
+   for(const node of children)if(node!==toolbar)content.append(node);
+   work.classList.add('talera-memory-dock');
+  }
+ }
+ // Schedule a single structural/geometry check after the native picker or
+ // app resumes. Never reload, re-render the editor, or restart any save.
+ let taleraMemoryDockScheduled=false,taleraMemoryDockListening=false;
+ function taleraMemoryDockSchedule(){
+  if(taleraMemoryDockScheduled)return;taleraMemoryDockScheduled=true;
+  requestAnimationFrame(()=>{taleraMemoryDockScheduled=false;taleraMemoryDockSync()});
+ }
+ function taleraMemoryDockListen(){
+  if(taleraMemoryDockListening)return;taleraMemoryDockListening=true;
+  window.addEventListener('resize',taleraMemoryDockSchedule,{passive:true});
+  window.visualViewport?.addEventListener('resize',taleraMemoryDockSchedule,{passive:true});
+  window.addEventListener('pageshow',taleraMemoryDockSchedule);
+  window.addEventListener('focus',taleraMemoryDockSchedule);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)taleraMemoryDockSchedule()});
+  const pickerReturn=e=>{if(e.target instanceof HTMLInputElement&&e.target.type==='file')taleraMemoryDockSchedule()};
+  document.addEventListener('change',pickerReturn,true);
+  document.addEventListener('cancel',pickerReturn,true);
+  new MutationObserver(taleraMemoryDockSchedule).observe(document.body,{attributes:true,attributeFilter:['class']});
+ }
  function taleraMemoryRefresh(g){
   const tr=(el,key,params)=>window.TaleraI18n.setText(el,'core.tell.memoryFirst.'+key,params);
   const speak=$('speak'),write=$('write');if(!speak||!write)return;
@@ -131,7 +182,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
   const hasVoice=!!g.voice;
   card.classList.toggle('has-voice',hasVoice);
   const work=card.closest('.talera-memory-first'),hero=work?.querySelector('.talera-memory-hero'),tiles=work?.querySelector('.talera-work-tiles'),actions=work?.querySelector('.talera-memory-actions');
-  if(work&&hero&&tiles&&actions&&hasVoice&&!g.media.length&&card.parentElement!==work){hero.after(card);card.after(tiles);tiles.after(actions)}
+  if(work&&hero&&tiles&&actions&&hasVoice&&!g.media.length&&card.parentElement!==hero.parentElement){hero.after(card);card.after(tiles);tiles.after(actions)}
   if(work&&actions&&(!hasVoice||g.media.length)&&card.parentElement!==actions)actions.prepend(card);
   tr(speak,hasVoice?'spoken':g.media.length?'tellPhotos':'tellStory');window.TaleraI18n.setTextAttribute(speak,'aria-label','core.tell.memoryFirst.'+(hasVoice?'spoken':g.media.length?'tellPhotos':'tellStory'));
   const hint=card.querySelector('.talera-memory-story-hint');
@@ -177,11 +228,13 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
   if(g.media.length){window.TaleraI18n.setText(count,'core.tell.memoryFirst.mediaCount',{count:g.media.length});tiles.append(count)}
   window.TaleraI18n.setTextAttribute($('title'),'placeholder','core.tell.memoryFirst.title');
   taleraMemoryRefresh(g);
+  taleraMemoryDockListen();taleraMemoryDockSync();
  }
  function workView(){`,'WORK_HELPERS');
  one('taleraV16InstallToolbar(g);','taleraV16InstallToolbar(g);taleraMemoryFirst(g);','WORK_LAYOUT');
- one("input.blur();overlay.remove();","input.blur();overlay.remove();taleraMemoryRefresh(g);",'WRITER_RETURN');
- one('taleraZeroSession=null;\n    if($(\'draft\'))','taleraZeroSession=null;\n    taleraMemoryRefresh(g);\n    if($(\'draft\'))','RECORDER_RETURN');
+ one("input.blur();overlay.remove();","input.blur();overlay.remove();taleraMemoryRefresh(g);taleraMemoryDockSchedule();",'WRITER_RETURN');
+ one('taleraZeroSession=null;\n    if($(\'draft\'))','taleraZeroSession=null;\n    taleraMemoryRefresh(g);taleraMemoryDockSchedule();\n    if($(\'draft\'))','RECORDER_RETURN');
+ one('function openZeroPlayer(g){','function openZeroPlayer(g){taleraMemoryDockUnwrap(main.querySelector(\".work.talera-memory-dock\"));taleraMemoryDockSchedule();','DOCK_RECORDER_UNWRAP');
  return refineMemoryRecorderActions(html.replace('</head>',memoryFirstCss+'</head>'));
 }
 
@@ -333,6 +386,17 @@ body.talera-v61-inline-recording .talera-memory-first :is(.talera-memory-hero,.t
  #taleraWriterOverlay #taleraWriterPhotos:not([hidden]){display:grid!important;grid-template-columns:none!important;grid-template-rows:52px!important;grid-auto-columns:52px!important;grid-auto-flow:column!important;overflow-x:auto!important;overflow-y:hidden!important;gap:7px!important;padding:5px 2px!important;margin-bottom:6px!important}
  #taleraWriterOverlay #taleraWriterPhotos .talera-writer-thumbnail{aspect-ratio:1!important;max-height:52px!important}
  #taleraWriterOverlay #taleraWriterText{font-size:16px!important}
+}
+/* Mobile work editor only. The original toolbar is now a normal in-flow
+   sibling of the scrolling content, not a fixed/sticky descendant. */
+@media(max-width:1023px),(hover:none),(pointer:coarse){
+ body:not(.talera-v61-inline-recording) #app:has(#main .talera-memory-dock){height:100dvh!important;min-height:0!important;max-height:100dvh!important;box-sizing:border-box!important;overflow:hidden!important;display:flex!important;flex-direction:column!important}
+ body:not(.talera-v61-inline-recording) #app:has(#main .talera-memory-dock)>header.top{position:relative!important;inset:auto!important;flex:0 0 auto!important;transform:none!important}
+ body:not(.talera-v61-inline-recording) #app:has(#main .talera-memory-dock) #main{flex:1 1 0!important;min-height:0!important;overflow:visible!important;margin-bottom:0!important;padding-bottom:0!important;box-sizing:border-box!important}
+ body:not(.talera-v61-inline-recording) #app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first.talera-memory-dock{flex:1 1 0!important;min-height:0!important;max-height:100%!important;gap:0!important;overflow:visible!important;box-sizing:border-box!important}
+ body:not(.talera-v61-inline-recording) #app #main .talera-memory-dock>.talera-memory-scroll{display:flex;flex-direction:column;gap:10px;flex:1 1 0;min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;box-sizing:border-box}
+ body:not(.talera-v61-inline-recording) #app #main .talera-memory-scroll>*{flex-shrink:0}
+ body:not(.talera-v61-inline-recording) #app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first.talera-memory-dock>.talera-r16-toolbar{position:relative!important;inset:auto!important;transform:none!important;flex:0 0 auto!important;width:100%!important;max-width:none!important;margin:0!important;z-index:auto!important;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}
 }
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){
  body:not(.talera-v61-inline-recording) #app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)!important;grid-auto-rows:min-content!important}

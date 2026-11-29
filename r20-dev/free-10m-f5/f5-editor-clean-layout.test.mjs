@@ -1,6 +1,7 @@
 import {translate} from './f5-language.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import {simplifyTellMemoryEditor} from './f5-editor-clean-layout.mjs';
 
 // Source-contract fixture from the observed original editor anchors (not a
@@ -143,3 +144,41 @@ test('desktop workbench, writer and recorder styling is desktop-only; location a
  assert.equal(fixture({existing:'local-12345678',edit:'?edit=local-12345678'}).publish.textContent,'Opslaan');
 });
 
+
+// Source-contract tests: actual injected editor helper, DOM test-double only.
+const dockSource=readFileSync(new URL('./f5-memory-first-editor.mjs',import.meta.url),'utf8');
+const helpers=dockSource.slice(dockSource.indexOf(' function taleraMemoryDockUnwrap(work){'),dockSource.indexOf(' function taleraMemoryRefresh(g){'));
+class Node {
+ constructor(name,cls=''){this.name=name;this.children=[];this.parent=null;this.classes=new Set(cls.split(' ').filter(Boolean));this.classList={contains:k=>this.classes.has(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k)};}
+ get childNodes(){return this.children}get firstChild(){return this.children[0]}
+ get className(){return [...this.classes].join(' ')}set className(v){this.classes=new Set(v.split(' '))}
+ get previousElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)-1]}
+ insertBefore(n,ref){n.remove();const i=ref==null?this.children.length:this.children.indexOf(ref);assert.ok(i>=0);this.children.splice(i,0,n);n.parent=this;}
+ append(n){this.insertBefore(n,null)}
+ after(n){this.parent.insertBefore(n,this.parent.children[this.parent.children.indexOf(this)+1]??null)}
+ remove(){if(this.parent){this.parent.children.splice(this.parent.children.indexOf(this),1);this.parent=null}}
+ querySelector(sel){const direct=sel.startsWith(':scope > ');sel=sel.replace(':scope > ','');const matches=n=>sel.startsWith('#')?n.name===sel.slice(1):sel.split('.').filter(Boolean).every(k=>n.classes.has(k));for(const c of this.children){if(matches(c))return c;if(!direct){const r=c.querySelector(sel);if(r)return r}}return null}
+}
+function dockFixture(){
+ const body=new Node('body'),main=new Node('main'),work=new Node('work','work talera-r16-editor talera-memory-first');main.append(work);body.append(main);
+ const originals=[new Node('hero'),new Node('tiles'),new Node('details'),new Node('tags'),new Node('toolbar','talera-r16-toolbar'),new Node('error')];for(const x of originals)work.append(x);
+ const toolbar=originals[4],button=new Node('publish');button.disabled=true;button.handler=()=>42;toolbar.append(button);
+ const handlers=new Map(),frames=[];const add=(k,f)=>{assert.ok(!handlers.has(k),`duplicated listener: ${k}`);handlers.set(k,f)};
+ let mobile=true;let observe;const win={addEventListener:add,visualViewport:{addEventListener:(k,f)=>add('vv:'+k,f)},matchMedia:()=>({matches:mobile})};
+ const doc={body,hidden:false,createElement:n=>new Node(n),addEventListener:(k,f)=>add('doc:'+k,f)};
+ const api=new Function('main','window','document','requestAnimationFrame','MutationObserver','HTMLInputElement',helpers+'\nreturn {sync:taleraMemoryDockSync,listen:taleraMemoryDockListen,schedule:taleraMemoryDockSchedule};')(main,win,doc,f=>frames.push(f),class {constructor(fn){observe=fn}observe(){}},class{});
+ const flush=()=>{while(frames.length)frames.shift()()};
+ return {body,main,work,originals,toolbar,button,handlers,api,flush,frames,setMobile:v=>mobile=v,mutate:()=>observe()};
+}
+test('one existing dock; original button ID, disabled state and handler retained; repeated resume does not remount',()=>{
+ const f=dockFixture();f.api.listen();f.api.listen();f.api.sync();const content=f.work.querySelector(':scope > .talera-memory-scroll');assert.ok(content);assert.deepEqual(f.work.children,[content,f.toolbar]);assert.equal(f.work.querySelector('#publish'),f.button);assert.equal(f.button.disabled,true);assert.equal(f.button.handler(),42);
+ f.handlers.get('pageshow')();f.handlers.get('focus')();f.handlers.get('vv:resize')();assert.equal(f.frames.length,1);f.flush();assert.equal(f.work.querySelector(':scope > .talera-memory-scroll'),content);assert.deepEqual(content.children,f.originals.filter(n=>n!==f.toolbar));
+});
+test('recording and desktop revert original direct child order, then return without cloning or enabling action',()=>{
+ const f=dockFixture();f.api.listen();f.api.sync();f.body.classList.add('talera-v61-inline-recording');f.mutate();f.flush();assert.deepEqual(f.work.children,f.originals);assert.equal(f.work.querySelector('#publish'),f.button);
+ f.body.classList.remove('talera-v61-inline-recording');f.mutate();f.flush();assert.equal(f.work.querySelector('#publish'),f.button);assert.equal(f.button.disabled,true);
+ f.setMobile(false);f.handlers.get('resize')();f.flush();assert.deepEqual(f.work.children,f.originals);f.setMobile(true);f.handlers.get('resize')();f.flush();assert.deepEqual(f.work.children.map(x=>x.name),['div','toolbar']);assert.equal(f.work.querySelector('#publish'),f.button);
+});
+test('normal-flow bottom dock CSS and independent scrolling body; no changed storage action',()=>{
+ const css=dockSource.split('/* Mobile work editor only.')[1].split('@media(min-width:1024px)')[0];assert.match(css,/\.talera-memory-scroll\{[^}]*overflow-y:auto/);assert.match(css,/\.talera-r16-toolbar\{position:relative!important;inset:auto!important;transform:none!important;/);assert.doesNotMatch(helpers,/\.disabled\s*=|\.hidden\s*=|saveDraft\(|publish\.click\(|location.reload/);
+});

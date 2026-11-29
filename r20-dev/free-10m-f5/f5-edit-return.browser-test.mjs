@@ -17,6 +17,36 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    assert.equal(res.status(),200,'Actual authenticated route '+pathname);
    await page.waitForFunction(()=>!!window.TaleraMemories?.get);
   };
+  // Do not let a locator click/scroll rescue an off-screen button. Check
+  // original element, layout, real hit target and actual screenshot pixels.
+  const assertEditorDock=async({ready=true}={})=>{
+   await page.waitForFunction(ready=>{
+    const b=document.getElementById('publish'),dock=b?.closest('.talera-r16-toolbar'),work=dock?.parentElement,content=work?.querySelector(':scope > .talera-memory-scroll');
+    if(!b||!dock||!content||!work.classList.contains('talera-memory-dock'))return false;
+    const r=b.getBoundingClientRect(),v=window.visualViewport,top=v?.offsetTop||0,bottom=top+(v?.height||innerHeight),cs=getComputedStyle(dock),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return document.querySelectorAll('#publish').length===1&&getComputedStyle(content).overflowY==='auto'&&!content.contains(b)&&!['fixed','sticky'].includes(cs.position)&&r.width>0&&r.height>=44&&r.top>=top&&r.bottom<=bottom+.5&&(b===target||b.contains(target))&&(!ready||!b.disabled);
+   },ready,{timeout:12000});
+   const box=await page.locator('#publish').boundingBox();
+   const shot=await page.screenshot({type:'png',scale:'css'});
+   const pixels=await page.evaluate(async ({image,box})=>{
+    const img=new Image();img.src='data:image/png;base64,'+image;await img.decode();
+    const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+    const pixel=ctx.getImageData(Math.floor(box.x+16),Math.floor(box.y+box.height/2),1,1).data;
+    return Array.from(pixel);
+   },{image:shot.toString('base64'),box});
+   if(ready)assert.ok(pixels[0]<45&&pixels[1]<65&&pixels[2]<105,'Ready primary action not painted navy: '+JSON.stringify({box,pixels}));
+  };
+  const exercisePickerReturn=async()=>{
+   const old=page.viewportSize();
+   for(const viewport of [{width:320,height:568},{width:390,height:460},{width:430,height:932},old]){
+    await page.setViewportSize(viewport);
+    await page.evaluate(()=>{window.dispatchEvent(new Event('pageshow'));document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));document.querySelector('.talera-memory-first input[type=file]')?.dispatchEvent(new Event('cancel',{bubbles:true}))});
+    await assertEditorDock();
+    await page.evaluate(()=>{const c=document.querySelector('.talera-memory-scroll');c.scrollTop=c.scrollHeight});
+    await assertEditorDock();
+   }
+   await page.evaluate(()=>{document.querySelector('.talera-memory-scroll').scrollTop=0});
+  };
   await go('/tell');
   assert.equal(await eye.count(),0,'No eye on ordinary editor entry');
   const ids=await page.evaluate(async()=>{
@@ -147,6 +177,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     return {actual:document.getElementById('publish').textContent.trim(),expected:({nl:'Opslaan',en:'Save',de:'Speichern',fr:'Enregistrer',es:'Guardar'})[lang]||'Opslaan'};
    });
    assert.equal(saveLabel.actual,saveLabel.expected,'Existing pencil edit must say Save in the current language');
+   await assertEditorDock();
    assert.equal(await page.locator('#app header.top strong').isVisible(),true,'Approved memory-first work editor retains TALERA logo');
    assert.equal(await page.locator('#taleraMemoryTagsDialog').count(),0,'No extra panel until the owner opens characteristics');
    if(i===0){
@@ -165,6 +196,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     await page.locator('#taleraV61RecControls').waitFor({state:'detached'});
     assert.equal(await page.locator('.talera-work-tiles .talera-v9-remove-media').count(),6);
     assert.ok(await eye.isVisible(),'Back preserves same existing story editing context');
+    await exercisePickerReturn();
     console.log('TALERA_PHOTO_RECORDER_VISIBLE_BACK_SAME_EDITOR_PASS',JSON.stringify({browser:browser.browserType().name(),photoCount:6}));
     const toggle=page.locator('.talera-tags-toggle'),panel=page.locator('.talera-tags-panel'),publish=page.locator('#publish');
     assert.equal(await page.locator('.talera-work-tiles .talera-v9-remove-media').count(),6);
@@ -344,9 +376,32 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    await go('/tell');
   }
   console.log('TALERA_EDITOR_ACTUAL_MIXED_VIDEO_CACHED_AND_NATIVE_PREVIEW_PASS');
+  // New one-photo memory follows the owner's ordinary path, including the
+  // native file INPUT, actual writing overlay and real Place click. Browser
+  // events here test return/layout only, not a physical iPhone camera.
+  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=80;const x=c.getContext('2d');x.fillStyle='#1177cc';x.fillRect(0,0,80,80);return c.toDataURL('image/png').split(',')[1]});
+  const photo=Buffer.from(png,'base64');
+  await page.locator('#photoInput').setInputFiles({name:'editor-dock-return.png',mimeType:'image/png',buffer:photo});
+  await page.locator('.talera-memory-first .talera-work-tiles .tile').waitFor({state:'visible',timeout:20000});
+  await assertEditorDock();
+  await page.locator('#write').click();
+  await page.locator('#taleraWriterText').fill('TALERA dock return synthetic text');
+  await page.locator('#taleraWriterDone').click();
+  await page.locator('#taleraWriterOverlay').waitFor({state:'detached',timeout:12000});
+  await exercisePickerReturn();
+  await page.locator('#publish').click();
+  await pollDb(async ({png})=>{
+   const mem=window.TaleraMemories;if(!mem?.list)return false;
+   const row=(await mem.list()).find(r=>r.text==='TALERA dock return synthetic text');if(!row||row.items?.length!==1)return false;
+   const b=await mem.blob(row.items[0].key),actual=new Uint8Array(await b.arrayBuffer()),expected=Uint8Array.from(atob(png),x=>x.charCodeAt(0));
+   return actual.length===expected.length&&actual.every((x,i)=>x===expected[i]);
+  },{png},20000,'Real Place after photo and writer return did not retain original bytes and text');
+  console.log('TALERA_EDITOR_DOCK_RETURN_REAL_SAVE_AND_PLACE_PASS',JSON.stringify({browser:browser.browserType().name(),actualPaint:true,actualHitTarget:true,physicalIphoneAccepted:false}));
+  await go('/tell');
   await page.locator('#without').click();
   await page.locator('#taleraV61RecClose').click();
   await page.locator('#publish').waitFor({state:'visible'});
+  await assertEditorDock({ready:false});
   assert.equal(await eye.count(),0,'No eye on new memory');
   const label=await page.locator('#publish').textContent();
   assert.ok(!['Opslaan','Save','Speichern','Enregistrer','Guardar'].includes(label.trim()),'New memory must use Place, not Save: '+label);

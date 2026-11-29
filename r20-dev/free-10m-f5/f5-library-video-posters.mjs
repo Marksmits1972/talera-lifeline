@@ -107,7 +107,32 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
    return await commit(key,still,previous);
   }catch(_){return false}
  };
- if(route!=='/mijn-leven'&&route!=='/tell')return; // Never start a decoder inside either presentation motor.
+ // A genuinely playing original can supply its own still when the
+ // independent Home repair was interrupted. Observe the existing video only.
+ // Never seek, pause, replace, reload or create a player here.
+ if(route==='/present')store.cachePlayingVideoPoster=async(key,video,isCurrent)=>{
+  const valid=()=>typeof isCurrent==='function'&&isCurrent()&&document.visibilityState!=='hidden'&&
+    video?.isConnected&&video.readyState>=2&&!video.seeking&&video.videoWidth>0&&video.videoHeight>0;
+  let canvas;
+  try{
+   if(typeof key!=='string'||!valid())return false;
+   const previous=await snapshot(key);
+   if(!previous||!valid())return false;
+   const state=await inspectPoster(rawBlob(previous.poster));
+   if(state===true)return true;
+   if(state!==false||!valid())return false;
+   const factor=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
+   canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(video.videoWidth*factor));canvas.height=Math.max(1,Math.round(video.videoHeight*factor));
+   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+   const still=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
+   // The pixels were captured while the exact original was current.
+   // The existing guarded writer rechecks the canonical original and sidecar.
+   return await commit(key,still,previous);
+  }catch(_){return false}
+  finally{if(canvas){canvas.width=0;canvas.height=0}}
+ };
+ if(route!=='/mijn-leven')return; // Do not start a second decoder inside either player or recorder.
  // Same first-frame technique as the existing editor/presentation: a real,
  // muted native video frame, downscaled to a small JPEG, not a placeholder.
  // One decoder, local object URL only, cleaned on every exit.
@@ -158,47 +183,6 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
     url=URL.createObjectURL(original);document.body.appendChild(video);video.src=url;video.load();
    }catch(_){finish(null)}
   });
- }
- // Existing editor: request just the canonical video that is still missing a
- // cover after its native tile has had a chance to decode. Serialize all
- // fallback requests and cancel on navigation/hidden state. No library-wide
- // scan or independent decoder while either presentation motor is active.
- if(route==='/tell'){
-  let pending=Promise.resolve(),epoch=0,controller=null;
-  const cancel=()=>{epoch++;controller?.abort()};
-  const canRepair=()=>document.visibilityState!=='hidden'&&!document.body.classList.contains('talera-v61-inline-recording')&&!document.getElementById('taleraWriterOverlay');
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')cancel()});
-  window.addEventListener('pagehide',cancel);
-  store.repairVideoPoster=key=>{
-   const requestedEpoch=epoch;
-   if(typeof key!=='string'||!key||!canRepair())return Promise.resolve(null);
-   const work=async()=>{
-    if(epoch!==requestedEpoch||!canRepair())return null;
-    const task=new AbortController();controller=task;const signal=task.signal;
-    const observer=new MutationObserver(()=>{if(!canRepair())task.abort()});
-    observer.observe(document.body,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
-    try{
-     const previous=await snapshot(key);
-     if(!previous||!active(signal))return null;
-     const existing=rawBlob(previous.poster),state=await inspectPoster(existing,signal);
-     if(state===true)return existing;
-     if(state!==false||!active(signal))return null;
-     const original=await store.blob(key);
-     if(!(original instanceof Blob)||!original.size||!active(signal))return null;
-     const still=await capture(original,signal);
-     if(!still||!active(signal))return null;
-     await commit(key,still,previous,signal);
-     const current=await snapshot(key);
-     if(!current||current.signature!==previous.signature||!active(signal))return null;
-     const cached=rawBlob(current.poster);
-     return await inspectPoster(cached,signal)===true?cached:null;
-    }catch(_){return null}finally{observer.disconnect();if(controller===task)controller=null}
-   };
-   const result=pending.then(work,work);
-   pending=result.then(()=>{},()=>{});
-   return result;
-  };
-  return;
  }
  const queue=new Map(),checked=new Set();let timer=null,job=null,suspended=document.visibilityState==='hidden';
  const enqueue=catalog=>{

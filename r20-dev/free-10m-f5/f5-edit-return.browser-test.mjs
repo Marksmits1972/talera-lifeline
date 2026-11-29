@@ -415,6 +415,46 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    await go('/tell');
   }
   console.log('TALERA_EDITOR_ACTUAL_MIXED_VIDEO_CACHED_AND_NATIVE_PREVIEW_PASS');
+  // An existing story can be reopened before its Home decoder completed.
+  // Playback of its third original is real; use its real decoded frame,
+  // not a second video decoder or a fabricated placeholder.
+  const playingPoster=await page.evaluate(async videoBytes=>{
+   const mem=window.TaleraMemories,c=document.createElement('canvas');
+   c.width=c.height=80;const ctx=c.getContext('2d');
+   ctx.fillStyle='red';ctx.fillRect(0,0,80,80);
+   const a=new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],'playing-repair-a.png',{type:'image/png'});
+   ctx.fillStyle='green';ctx.fillRect(0,0,80,80);
+   const b=new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],'playing-repair-b.png',{type:'image/png'});
+   const v=new File([Uint8Array.from(atob(videoBytes),x=>x.charCodeAt(0))],'playing-repair-third.mp4',{type:'video/mp4'});
+   const row=await mem.save({title:'Playing third video repair',date:'2026-11-29',text:'Original stays untouched'},[a,b,v]);
+   return {id:row.id,key:row.items[2].key};
+  },videoBytes);
+  await go('/present?memory='+encodeURIComponent(playingPoster.id));await selected(playingPoster.id);
+  assert.equal(await page.evaluate(async f=>!!(await window.TaleraMemories.blob(f.key+':phone-v1')),playingPoster),false,'Third video starts without a poster');
+  await page.evaluate(()=>{const m=window.__taleraTimelineRuntime.currentMemory();window.__taleraOrdinarySelectPhoto(m.id,2,true)});
+  await pollDb(async f=>{
+   const mem=window.TaleraMemories,still=await mem.blob(f.key+':phone-v1');
+   if(!(still instanceof Blob)||still.type!=='image/jpeg')return false;
+   const url=URL.createObjectURL(still);
+   try{
+    const img=new Image();img.src=url;await img.decode();
+    const c=document.createElement('canvas');c.width=c.height=1;const ctx=c.getContext('2d');
+    ctx.drawImage(img,0,0,1,1);const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+    return b>100&&b>r+50&&b>g+50;
+   }catch(_){return false}finally{URL.revokeObjectURL(url)}
+  },playingPoster,20000,'Playing original did not provide its actual blue thumbnail');
+  await go('/tell?edit='+encodeURIComponent(playingPoster.id));
+  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+  await page.waitForFunction(()=>{
+   const tile=document.querySelectorAll('.talera-work-tiles .tile')[2],img=tile?.querySelector('img');
+   return img?.complete&&img.naturalWidth>0&&!tile.querySelector('video.talera-v61-native-cover');
+  },null,{timeout:15000});
+  const playingBytes=await page.evaluate(async f=>[...new Uint8Array(await (await window.TaleraMemories.blob(f.key)).arrayBuffer())],playingPoster);
+  assert.deepEqual(Buffer.from(playingBytes),Buffer.from(videoBytes,'base64'),'Passive poster capture preserves original video bytes');
+  console.log('TALERA_PLAYING_THIRD_ORIGINAL_REPAIRS_EDITOR_POSTER_PASS',browser.browserType().name());
+  await page.locator('#publish').click();
+  await pollDb(async id=>!(await window.TaleraMemories.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id),playingPoster.id,20000,'Actual normal Save left the mixed story pending');
+  await go('/tell');
   // Old published memories from before the thumbnail existed: the REAL
   // account-local Home library, not the editor, repairs the missing cache.
   // Existing JPEG, corrupted JPEG, and missing JPEG are distinct cases.
@@ -434,52 +474,6 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    }
    return rows;
   },videoBytes);
-  // The user can reopen a saved memory before Home's optional decoder
-  // completes. Use a real mixed memory with two photos and a third video.
-  // Simulate an interrupted editor-native decoder, not a fake JPEG.
-  const rapid=await page.evaluate(async videoBytes=>{
-   const mem=window.TaleraMemories;
-   const c=document.createElement('canvas');c.width=c.height=80;
-   c.getContext('2d').fillRect(0,0,80,80);
-   const photo=new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],'rapid-photo.png',{type:'image/png'});
-   const video=new File([Uint8Array.from(atob(videoBytes),x=>x.charCodeAt(0))],'rapid-video.mp4',{type:'video/mp4'});
-   c.getContext('2d').fillStyle='red';c.getContext('2d').fillRect(0,0,80,80);
-   const photo2=new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],'rapid-photo-2.png',{type:'image/png'});
-   const row=await mem.save({title:'Rapid reopen missing third thumbnail',date:'2026-11-29',text:'Original remains untouched'},[photo,photo2,video]);
-   return {id:row.id,key:row.items[2].key,row:JSON.stringify(row)};
-  },videoBytes);
-  await page.addInitScript(id=>{
-   if(location.pathname!=='/tell'||new URLSearchParams(location.search).get('edit')!==id)return;
-   const load=HTMLMediaElement.prototype.load;
-   HTMLMediaElement.prototype.load=function(){
-    if(this.classList.contains('talera-v61-native-cover')&&this.hasAttribute('src')){
-     this.removeAttribute('src');this.dispatchEvent(new Event('error'));return;
-    }
-    return load.call(this);
-   };
-  },rapid.id);
-  // Direct reopen intentionally gives no Home repair time.
-  await go('/tell?edit='+encodeURIComponent(rapid.id));
-  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
-  await page.waitForFunction(()=>{
-   const tile=document.querySelectorAll('.talera-work-tiles .tile')[2],img=tile?.querySelector('img');
-   if(!img?.complete||!img.naturalWidth)return false;
-   const c=document.createElement('canvas');c.width=c.height=1;
-   const ctx=c.getContext('2d');ctx.drawImage(img,0,0,1,1);const [r,g,b]=ctx.getImageData(0,0,1,1).data;
-   return b>100&&b>r+50&&b>g+50;
-  },null,{timeout:25000});
-  const rapidResult=await page.evaluate(async f=>{
-   const mem=window.TaleraMemories,row=await mem.get(f.id),original=await mem.blob(f.key),poster=await mem.blob(f.key+':phone-v1');
-   return {row:JSON.stringify(row),bytes:[...new Uint8Array(await original.arrayBuffer())],poster:poster?.type};
-  },rapid);
-  assert.equal(rapidResult.poster,'image/jpeg','Immediate editor reopen repairs canonical poster without Save');
-  assert.equal(rapidResult.row,rapid.row,'Rapid thumbnail repair never updates catalog');
-  assert.deepEqual(Buffer.from(rapidResult.bytes),Buffer.from(videoBytes,'base64'),'Rapid thumbnail repair leaves original bytes intact');
-  console.log('TALERA_LIBRARY_RAPID_SAVED_THIRD_VIDEO_REOPEN_REPAIRED_WITHOUT_SAVE_PASS',browser.browserType().name());
-  // Only after proving no Save was required, close the synthetic test draft
-  // via the existing normal Save path so later tests start exactly as before.
-  await page.locator('#publish').click();
-  await pollDb(async id=>!(await window.TaleraMemories.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id),rapid.id,20000,'Rapid edit draft cleanup failed after proof');
   await go('/mijn-leven');
   await page.evaluate(()=>window.TaleraMemories.list());
   await pollDb(async fixtures=>{

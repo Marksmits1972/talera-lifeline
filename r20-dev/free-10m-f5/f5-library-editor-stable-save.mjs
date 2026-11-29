@@ -336,7 +336,18 @@ export function exposeCompleteMemoryDelete(html){
    event.preventDefault();event.stopPropagation();
    if(busy)return;
    if(!panel.hidden){closeMenu();return}
+   panel.style.top='44px';panel.style.bottom='auto';
    panel.hidden=false;toggle.setAttribute('aria-expanded','true');
+   // Keep the existing overlay within the mobile editor scrollport.
+   // If its usual lower placement would be clipped, open above the dots.
+   // The editor's layout and all existing deletion handlers stay unchanged.
+   const scroll=menu.closest('.talera-memory-scroll');
+   if(scroll){
+    const bounds=scroll.getBoundingClientRect(),anchor=menu.getBoundingClientRect(),height=panel.getBoundingClientRect().height;
+    if(anchor.bottom+height>bounds.bottom&&anchor.top-height>=bounds.top){
+     panel.style.top='auto';panel.style.bottom='44px';
+    }
+   }
    document.addEventListener('pointerdown',outside,true);
    document.addEventListener('keydown',escape,true);
   });

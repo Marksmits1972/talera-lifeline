@@ -257,6 +257,15 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    await page.setViewportSize({width,height});
    const tags=page.locator('.talera-tags-toggle');
    const publish=page.locator('.talera-r16-toolbar #publish');
+   // A viewport change can cross the desktop/mobile layout boundary.
+   // Wait for the actual mobile in-flow dock before comparing geometry.
+   await page.waitForFunction(()=>{
+    const b=document.getElementById('publish'),dock=b?.closest('.talera-r16-toolbar');
+    if(!dock?.parentElement?.classList.contains('talera-memory-dock'))return false;
+    const r=b.getBoundingClientRect();
+    return getComputedStyle(dock).position==='relative'&&r.top>=0&&r.bottom<=innerHeight+1;
+   });
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const fixedBefore=await publish.boundingBox();
    await tags.scrollIntoViewIfNeeded();
    await tags.click();
@@ -274,7 +283,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    });
    assert.ok(!pub.disabled&&pub.rgb==='rgb(7, 26, 61)'&&pub.hit,'Existing Save remains the reachable primary action '+JSON.stringify(pub));
    const fixedAfter=await publish.boundingBox();
-   assert.ok(fixedBefore&&fixedAfter&&Math.abs(fixedBefore.y-fixedAfter.y)<2,'Expanded characteristics must leave Save at the same fixed position');
+   assert.ok(fixedBefore&&fixedAfter&&Math.abs(fixedBefore.y-fixedAfter.y)<2,'Expanded characteristics must leave Save at the same dock position '+JSON.stringify({width,height,fixedBefore,fixedAfter}));
    // Dialog has closed. Enter the original writer.
    await page.locator('#write').click();
    await writer.waitFor({state:'visible'});

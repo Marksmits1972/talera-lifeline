@@ -1241,10 +1241,20 @@ try{
      const r=document.querySelector(selector)?.getBoundingClientRect();
      return r?[r.top,r.height]:null;
     }));
+  // A user first scrolls to reveal the dots on a short screen. Capture
+  // geometry after that scroll; opening the overlay itself must still
+  // leave every editor control and the in-flow action dock in place.
+  await toggle.scrollIntoViewIfNeeded();
   const initial=await positions();
   await toggle.click();await button.waitFor({state:'visible'});
   assert.equal(await toggle.getAttribute('aria-expanded'),'true');
   assert.deepEqual(await positions(),initial,'Options overlay must not shift existing editor controls');
+  assert.ok(await button.evaluate(b=>{
+   const scroll=b.closest('.talera-memory-scroll');
+   if(!scroll)return true;
+   const r=b.getBoundingClientRect(),s=scroll.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+   return r.top>=s.top-1&&r.bottom<=s.bottom+1&&(target===b||b.contains(target));
+  }),'Options overlay must remain visible and clickable above the action dock');
   await toggle.click();assert.equal(await button.isVisible(),false);
   await toggle.click();await button.waitFor({state:'visible'});
   let cancelled=false;

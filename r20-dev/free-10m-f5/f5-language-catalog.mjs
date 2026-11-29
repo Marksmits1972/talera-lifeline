@@ -2,6 +2,8 @@
 // Each interface position has its own independently editable key across the five languages.
 export const languageCatalog=Object.freeze({
  "nl": {
+  "core.tell.batchMedia.title": "Media toevoegen",
+  "core.tell.batchMedia.cancelling": "Annuleren…",
   "core.tell.memoryFirst.eyebrow": "JOUW HERINNERING",
   "core.tell.memoryFirst.question": "Hoe wil je jouw herinnering vertellen?",
   "core.tell.memoryFirst.withPhotos": "Met foto’s",
@@ -1485,6 +1487,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Handmatig ingevuld"
  },
  "en": {
+  "core.tell.batchMedia.title": "Adding media",
+  "core.tell.batchMedia.cancelling": "Cancelling…",
   "core.tell.memoryFirst.eyebrow": "YOUR MEMORY",
   "core.tell.memoryFirst.question": "How would you like to tell your memory?",
   "core.tell.memoryFirst.withPhotos": "With photos",
@@ -2968,6 +2972,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Entered manually"
  },
  "de": {
+  "core.tell.batchMedia.title": "Medien hinzufügen",
+  "core.tell.batchMedia.cancelling": "Wird abgebrochen…",
   "core.tell.memoryFirst.eyebrow": "DEINE ERINNERUNG",
   "core.tell.memoryFirst.question": "Wie möchtest du deine Erinnerung erzählen?",
   "core.tell.memoryFirst.withPhotos": "Mit Fotos",
@@ -4451,6 +4457,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Manuell eingegeben"
  },
  "fr": {
+  "core.tell.batchMedia.title": "Ajout de médias",
+  "core.tell.batchMedia.cancelling": "Annulation…",
   "core.tell.memoryFirst.eyebrow": "VOTRE SOUVENIR",
   "core.tell.memoryFirst.question": "Comment souhaitez-vous raconter votre souvenir ?",
   "core.tell.memoryFirst.withPhotos": "Avec des photos",
@@ -5934,6 +5942,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Saisi manuellement"
  },
  "es": {
+  "core.tell.batchMedia.title": "Añadiendo archivos",
+  "core.tell.batchMedia.cancelling": "Cancelando…",
   "core.tell.memoryFirst.eyebrow": "TU RECUERDO",
   "core.tell.memoryFirst.question": "¿Cómo quieres contar tu recuerdo?",
   "core.tell.memoryFirst.withPhotos": "Con fotos",

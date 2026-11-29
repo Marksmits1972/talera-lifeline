@@ -2,6 +2,7 @@
 // existing memory records, presentation, narration or sharing.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {installBatchImportProgress} from './f5-media-import-progress.mjs';
 const modulePath='/__clean/talera-video-quality.mjs';
 function once(s,a,b,reason){
  assert.equal(s.split(a).length,2,reason);
@@ -82,8 +83,8 @@ export function installVideoQualityEditor(html){
  const created="showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message);notifyImportStatus()});\n }catch(e)";
  html=once(html,created,created.replace("\n }catch(e)","\n  void saved.then(taleraReportVideoFallback).catch(()=>{});\n }catch(e)"),'VIDEO_CREATE_COMPLETION_DRIFT');
  // Fetch only public application code; import itself does not load the codec.
- return once(html,'</head>',
- '<script type="module" src="'+modulePath+'"></script></head>','VIDEO_EDITOR_HEAD_DRIFT');
+ return installBatchImportProgress(once(html,'</head>',
+ '<script type="module" src="'+modulePath+'"></script></head>','VIDEO_EDITOR_HEAD_DRIFT'));
 }
 export function installVideoQualityMenu(source){
  // Keep the existing general settings card, compact desktop sheet and empty

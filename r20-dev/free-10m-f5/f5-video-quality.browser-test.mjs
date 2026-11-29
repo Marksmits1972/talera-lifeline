@@ -28,6 +28,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await openRestoredDraft();
  };
+ let largeDecodeFailure=null;
  const before=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  const input=path.join(generated,'video-quality-fixture.mp4');
  execFileSync('ffmpeg',['-y','-f','lavfi','-i','testsrc2=s=1440x810:r=24:d=2','-f','lavfi','-i','sine=frequency=440:duration=2',
@@ -113,7 +114,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    };
    const draft=await digest(f),row=await mem.save({title:'Large synthetic local original',date:'2026-11-23',text:'synthetic'},[f]);
    const saved=await mem.blob(row.items[0].key);
-   return {draft,saved:await digest(saved),size:saved.size,key:row.items[0].key};
+   return {draft,saved:await digest(saved),size:saved.size,key:row.items[0].key,storyId:row.id};
   },{name:path.basename(large),size});
   const expected=[],readFd=openSync(large,'r'),buffer=Buffer.alloc(4194304);
   try{
@@ -133,22 +134,36 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
     const h=await crypto.subtle.digest('SHA-256',await f.slice(i,i+4194304).arrayBuffer());
     hashes.push(Array.from(new Uint8Array(h),v=>v.toString(16).padStart(2,'0')).join(''));
    }
-   const v=document.createElement('video'),url=URL.createObjectURL(f);
-   let playable=false;
-   try{
-    v.muted=true;v.playsInline=true;
-    playable=await new Promise(resolve=>{
-     const timer=setTimeout(()=>resolve(false),30000);
-     v.onloadeddata=()=>{clearTimeout(timer);resolve(v.videoWidth>0&&v.videoHeight>0)};
-     v.onerror=()=>{clearTimeout(timer);resolve(false)};
-     v.src=url;v.load();
-    });
-   }finally{v.removeAttribute('src');URL.revokeObjectURL(url)}
-   return {size:f.size,hashes,playable};
+   // Compare the old detached test harness with a DOM-attached decoder. The
+   // exact byte and original detached-decode assertion remain in force.
+   async function probe(attached){
+    const v=document.createElement('video'),url=URL.createObjectURL(f),events=[];
+    const state=event=>({event,ready:v.readyState,network:v.networkState,width:v.videoWidth,height:v.videoHeight,
+      currentTime:v.currentTime,error:v.error?.code||null,message:v.error?.message?.slice(0,200)||null,connected:v.isConnected});
+    let playable=false;
+    try{
+     v.muted=true;v.playsInline=true;
+     if(attached){v.defaultMuted=true;v.preload='auto';v.setAttribute('muted','');v.setAttribute('playsinline','');v.style.cssText='position:fixed;left:0;top:0;width:96px;height:96px;opacity:.001;pointer-events:none';document.body.appendChild(v)}
+     playable=await new Promise(resolve=>{
+      let finished=false;
+      const finish=ok=>{if(finished)return;finished=true;clearTimeout(timer);resolve(ok)};
+      const timer=setTimeout(()=>{events.push(state('timeout'));finish(false)},30000);
+      for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','stalled','abort','error'])v.addEventListener(name,()=>{
+       events.push(state(name));if(name==='loadeddata')finish(v.videoWidth>0&&v.videoHeight>0);if(name==='error')finish(false);
+      });
+      v.src=url;v.load();
+     });
+    }finally{v.pause();v.removeAttribute('src');v.load();v.remove();URL.revokeObjectURL(url)}
+    return {playable,events:events.slice(0,20)};
+   }
+   const detached=await probe(false);
+   const attached=detached.playable?null:await probe(true);
+   return {size:f.size,hashes,detached,attached};
   },hashes.key);
   assert.equal(persisted.size,size);assert.deepEqual(persisted.hashes,expected);
-  assert.ok(persisted.playable,'Stored large original does not decode after reload');
-  console.log('TALERA_VIDEO_QUALITY_187500000_REAL_PICKER_AND_STORAGE_PASS',JSON.stringify({webkit,reloaded:true,playable:true}));
+  console.log('TALERA_LARGE_VIDEO_DECODE_DIAGNOSTICS',JSON.stringify({webkit,detached:persisted.detached,attached:persisted.attached,chunkSha256Exact:true}));
+  if(!persisted.detached.playable)largeDecodeFailure='Stored large original does not decode after reload (detached diagnostic)';
+  else console.log('TALERA_VIDEO_QUALITY_187500000_REAL_PICKER_AND_STORAGE_PASS',JSON.stringify({webkit,reloaded:true,playable:true}));
   // Exercise the shipped backup/archive and restore adapter on the same
   // authenticated fixture. A disposable restore DB is only test data in
   // this browser context, not another app, account or public origin.
@@ -182,8 +197,80 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   },hashes.key);
   assert.deepEqual(backup,{size,stories:1});
   console.log('TALERA_LARGE_VIDEO_EXISTING_BACKUP_RESTORE_PASS',JSON.stringify({webkit,size}));
+  // Independently require the existing real product player to decode the
+  // saved memory on the same app, after leaving the restored editor. No
+  // second player route, alternate app, data mutation or synthetic fallback.
+  await page.addInitScript(()=>{
+   if(location.pathname!=='/present')return;
+   window.__taleraLargeNativeTrace=[];
+   for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','abort','error'])document.addEventListener(name,event=>{
+    const v=event.target;if(!v?.matches?.('video.talera-v61-inline-video'))return;
+    window.__taleraLargeNativeTrace.push({event:name,storyId:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId||null,
+     ready:v.readyState,network:v.networkState,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,
+     message:v.error?.message?.slice(0,200)||null,originalBlob:v.currentSrc.startsWith('blob:'),connected:v.isConnected});
+   },true);
+  });
+  let productDecoded=false,productError=null;
+  await page.goto(origin+'/present?memory='+encodeURIComponent(hashes.storyId),{waitUntil:'domcontentloaded'});
+  try{
+   await page.waitForFunction(id=>window.__taleraLargeNativeTrace?.some(x=>x.storyId===id&&x.originalBlob&&x.connected&&x.ready>=2&&x.width>0&&x.height>0),hashes.storyId,{timeout:45000});
+   productDecoded=true;
+  }catch(error){productError=error.message.slice(0,160)}
+  const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);
+  console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
+  if(!productDecoded)largeDecodeFailure=(largeDecodeFailure?largeDecodeFailure+'; ':'')+'Existing presentation player did not decode the saved large original';
+  await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+  await openRestoredDraft();
+  await awaitDraft(3);
+ }
+ // A single actual picker selection with one small photo and one larger
+ // video, not two separate imports. The original save and existing group
+ // cap remain in force; all prior bytes and identifiers are still checked.
+ {
+  await choose('original');
+  const png=await page.evaluate(async()=>{
+   const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#d87d23';ctx.fillRect(0,0,12,12);
+   const b=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   return [...new Uint8Array(await b.arrayBuffer())];
+  });
+  const photo=Buffer.from(png),padding=Buffer.alloc(10*1024*1024);
+  padding.writeUInt32BE(padding.length,0);padding.write('free',4);
+  const video=Buffer.concat([bytes,padding]);
+  await page.evaluate(()=>{
+   window.__taleraBatchTest={values:[],panels:0,visible:false};
+   let prior=null;
+   new MutationObserver(()=>{
+    const panel=document.querySelector('.talera-batch-progress');
+    if(panel&&panel!==prior){window.__taleraBatchTest.panels++;prior=panel}
+    if(!panel)return;
+    const ring=panel.querySelector('[role=progressbar]'),v=ring.getAttribute('aria-valuenow');
+    if(v!==null&&Number(v)!==window.__taleraBatchTest.values.at(-1))window.__taleraBatchTest.values.push(Number(v));
+    if(panel.getBoundingClientRect().width>100)window.__taleraBatchTest.visible=true;
+   }).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  });
+  await page.locator('#taleraV9AddMediaInput').setInputFiles([
+   {name:'batch-mixed-photo.png',mimeType:'image/png',buffer:photo},
+   {name:'batch-mixed-video.mp4',mimeType:'video/mp4',buffer:video}
+  ]);
+  await awaitDraft(5);
+  await page.locator('.talera-batch-progress').waitFor({state:'detached',timeout:30000});
+  const outcome=await page.evaluate(async()=>{
+   const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+   const files=[];
+   for(const [,f] of d.originals.filter(([,f])=>f.name.startsWith('batch-mixed-')))files.push([f.name,Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('')]);
+   return {...window.__taleraBatchTest,files};
+  });
+  assert.equal(outcome.panels,1,'One overlay for the whole selection');
+  assert.ok(outcome.visible,'The overlay must be visible');
+  assert.equal(outcome.values.at(-1),100);
+  assert.ok(outcome.values.some(v=>v>0&&v<99),'Actual intermediate progress required');
+  assert.deepEqual(outcome.values,[...outcome.values].sort((a,b)=>a-b));
+  assert.deepEqual(Object.fromEntries(outcome.files),{'batch-mixed-photo.png':createHash('sha256').update(photo).digest('hex'),'batch-mixed-video.mp4':createHash('sha256').update(video).digest('hex')});
+  console.log('TALERA_BATCH_MIXED_SELECTION_REAL_PROGRESS_PASS',JSON.stringify({webkit,values:outcome.values}));
  }
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');
+ assert.equal(largeDecodeFailure,null,largeDecodeFailure||'Large original decode');
 }

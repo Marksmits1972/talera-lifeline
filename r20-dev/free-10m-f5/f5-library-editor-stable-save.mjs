@@ -248,12 +248,12 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
  // Editor concept writes are now owned by the SAME account-local library.
  // Existing keys, stored Blob values and transaction semantics stay identical.
  exact("window.TaleraMemories={save:save,updateCues:setNarrationCuesForStory,",
-   "async function writeDraftRows(rows){\n"+
+   "async function writeDraftRows(rows,onProgress){\n"+
    " if(!Array.isArray(rows)||rows.some(x=>!Array.isArray(x)||x.length!==2||typeof x[0]!=='string'||!x[0]))\n"+
    "  throw Error('Ongeldige conceptbestanden voor de bibliotheek.');\n"+
    " if(!rows.length)return;\n"+
    " const encoded=[];\n"+
-   " for(const [key,value] of rows)encoded.push(await taleraPayload.encodeInline({key,blob:value}));\n"+
+   " for(const [key,value] of rows)encoded.push(await taleraPayload.encodeInline({key,blob:value},typeof onProgress==='function'?(done,total)=>onProgress(key,done,total):undefined));\n"+
    " const db=await open(),tx=db.transaction('files','readwrite'),finished=done(tx);\n"+
    " for(const row of encoded)tx.objectStore('files').put(row);\n"+
    " await finished;\n"+
@@ -275,7 +275,7 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
    "draftWriteRows:writeDraftRows,draftDeleteKeys:deleteDraftKeys,draftReadPayload:readDraftPayload,",
    "DRAFT_LIBRARY_OWNER");
  exact("async function writeFiles(entries){const db=await dbOpen();try{const t=db.transaction('files','readwrite'),d=done(t);for(const [id,file] of entries)t.objectStore('files').put({key:PREFIX+id,blob:file});await d}finally{db.close()}}",
-   "let taleraDraftCatalogReadable=false;\nasync function writeFiles(entries){if(!taleraDraftCatalogReadable)throw Error('Concepten konden niet veilig worden geladen. Bestaande concepten blijven behouden.');return mem.draftWriteRows(entries.map(([id,file])=>[PREFIX+id,file]))}",
+   "let taleraDraftCatalogReadable=false;\nasync function writeFiles(entries,onProgress){if(!taleraDraftCatalogReadable)throw Error('Concepten konden niet veilig worden geladen. Bestaande concepten blijven behouden.');return mem.draftWriteRows(entries.map(([id,file])=>[PREFIX+id,file]),typeof onProgress==='function'?(key,done,total)=>onProgress(key.slice(PREFIX.length),done,total):undefined)}",
    "DRAFT_WRITE_GATEWAY");
  exact("async function deleteFiles(ids){if(!ids.length)return;const db=await dbOpen();try{const t=db.transaction('files','readwrite'),d=done(t);ids.forEach(id=>t.objectStore('files').delete(PREFIX+id));await d}finally{db.close()}}",
    "async function deleteFiles(ids){if(!taleraDraftCatalogReadable)throw Error('Concepten konden niet veilig worden geladen. Bestaande concepten blijven behouden.');return mem.draftDeleteKeys(ids.map(id=>PREFIX+id))}",

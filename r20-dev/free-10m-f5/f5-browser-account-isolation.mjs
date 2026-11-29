@@ -3154,6 +3154,8 @@ try{
      // A real original-library story with multiple photos, its own voice
      // and video files, and time-coded narration must share ALL file bytes
      // in the original order, not a reduced poster snapshot.
+     await sharePage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+     await sharePage.waitForFunction(()=>typeof window.TaleraMemories?.draftWriteRows==='function',null,{timeout:20000});
      const completeFixture=await sharePage.evaluate(async()=>{
        const photo=async(color,name)=>{
          const canvas=document.createElement('canvas');
@@ -3405,6 +3407,8 @@ try{
 
      // Six authentic library video records and their six already cached stills.
      // These byte-transport fixtures test THE real app/guest code, not codec playback.
+     await sharePage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+     await sharePage.waitForFunction(()=>typeof window.TaleraMemories?.draftWriteRows==='function',null,{timeout:20000});
      const sixVideos=await sharePage.evaluate(async()=>{
        const files=[];
        for(let i=0;i<6;i++){

@@ -153,8 +153,8 @@ console.log('TALERA_CANONICAL_ORIGINAL_SINGLE_FLIGHT_PASS');
 // A simulated native startup error / non-settling play promise must not
 // trigger another IDB read, change the node or allow an obsolete restart.
 const ordinaryStartup=slice(present,'  let f5OrdinaryStartupCancel=null;','  function showPhoto(memory,index,manual=false){');
-function startupFixture(){
- const original=new Blob(['original bytes'],{type:'video/mp4'}),timers=new Map(),events=[],plays=[];
+function startupFixture(type='video/quicktime'){
+ const original=new File(['original bytes'],type==='video/quicktime'?'original.mov':'original.mp4',{type,lastModified:1700000000000}),timers=new Map(),events=[],plays=[],urlBlobs=[];
  let next=0,reads=0,created=0,current;
  const memory={id:'one',_photoIndex:0,_zeroFrames:[{kind:'video',key:'original-id'}],photos:['placeholder']};
  current=memory;
@@ -174,12 +174,12 @@ function startupFixture(){
  const ordinaryMemory=()=>true,ordinarySoundHint=()=>{},clearOrdinaryVideoBridge=()=>{},showPhoto=()=>{};
  ${ordinaryStartup}
  return {play:playOrdinaryVideo,close:closeOrdinaryVideo};`)(window,document,{
-  createObjectURL(b){assert.strictEqual(b,original);const url='blob:fixture-'+(++next);events.push('create:'+url);return url},
+  createObjectURL(b){if(!urlBlobs.length||type!=='video/quicktime')assert.strictEqual(b,original);else{assert.ok(b instanceof Blob&&!(b instanceof File));assert.notStrictEqual(b,original);assert.equal(b.size,original.size);assert.equal(b.type,original.type)}urlBlobs.push(b);const url='blob:fixture-'+(++next);events.push('create:'+url);return url},
   revokeObjectURL:u=>events.push('revoke:'+u)
  },fn=>{const id=++next;timers.set(id,fn);return id},id=>timers.delete(id),{currentMemory:()=>current},{},Blob);
  const tick=()=>{const first=timers.entries().next().value;assert.ok(first,'Expected one bounded startup timer');timers.delete(first[0]);first[1]()};
  const micro=()=>new Promise(r=>setImmediate(r));
- return {api,memory,video,plays,events,timers,tick,micro,metrics:()=>({reads,created}),
+ return {api,memory,video,plays,events,timers,tick,micro,original,urlBlobs,metrics:()=>({reads,created}),
   switchAway:()=>{current={id:'other'}},ready:()=>{video.readyState=4;video.videoWidth=96;video.onloadeddata?.()}};
 }
 {
@@ -188,6 +188,8 @@ function startupFixture(){
  const first=f.video.src;f.video.error={code:4};f.video.onerror();assert.notEqual(f.video.src,first);
  assert.ok(f.events.indexOf('remove:'+first)<f.events.indexOf('revoke:'+first));
  assert.deepEqual(f.metrics(),{reads:1,created:1});assert.equal(f.timers.size,1);
+ assert.deepEqual(new Uint8Array(await f.urlBlobs[1].arrayBuffer()),new Uint8Array(await f.original.arrayBuffer()));
+ assert.equal(f.original.name,'original.mov');assert.equal(f.original.lastModified,1700000000000);
  f.plays[0].reject(Object.assign(Error('stale native play'),{name:'NotSupportedError'}));await f.micro();
  f.video.onerror(); // queued old error event, no current MediaError
  assert.equal(f.timers.size,1);assert.ok(!f.events.includes('fallback'));
@@ -199,8 +201,8 @@ function startupFixture(){
  f.video.error={code:3};f.video.onerror();assert.ok(f.events.includes('fallback'));assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
 }
 {
- const f=startupFixture();f.api.play(f.memory,0);await f.micro();
- f.tick();assert.equal(f.timers.size,1);f.tick();assert.equal(f.timers.size,0);
+ const f=startupFixture('video/mp4');f.api.play(f.memory,0);await f.micro();
+ f.tick();assert.strictEqual(f.urlBlobs[1],f.original,'MP4 retains its existing File retry');assert.equal(f.timers.size,1);f.tick();assert.equal(f.timers.size,0);
  assert.ok(f.events.includes('fallback'));assert.deepEqual(f.metrics(),{reads:1,created:1});
  assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
 }
@@ -210,7 +212,7 @@ function startupFixture(){
  f.plays[0].reject(Object.assign(Error('late error'),{name:'NotSupportedError'}));await f.micro();
  assert.equal(f.events.filter(x=>x.startsWith('create:')).length,1);assert.ok(!f.events.includes('fallback'));
 }
-console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
+console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, QuickTime-only byte-identical full-range retry Blob, MP4 retains existing File retry, preserved source File metadata, safe URL release, late play ignored, no restart after first frame');
 
 // Exact optional-poster functions serialized into the authenticated app.
 // A native file read may be canceled by pagehide while a real video starts.

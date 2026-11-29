@@ -4216,6 +4216,8 @@ async function testTimelineLoupe(){
       retryOnly.includes('video.src=url;video.load();')&&
       !retryOnly.includes('video.src=url;video.load();start()')&&
       retryOnly.includes('video.onloadedmetadata=start')&&
+      retryOnly.includes("original.type==='video/quicktime'?original.slice(0,original.size,original.type):original")&&
+      retryOnly.includes('URL.createObjectURL(recoveryBlob)')&&
       ordinarySource.includes('if(decoded||ready()||attempt>=1){cancel();fallback();return}')
   };
   assert.ok(Object.values(ordinarySafety).every(Boolean),

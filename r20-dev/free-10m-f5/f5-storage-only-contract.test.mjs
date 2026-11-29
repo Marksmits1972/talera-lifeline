@@ -1,6 +1,7 @@
 // TALERA Free F5 exact WhatsApp origin — ONLY storage/connectivity, not UX.
 // All tests use synthetic identifiers; no live TALERA data or Cloudflare secret.
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
@@ -152,6 +153,60 @@ const packagedPresent=readFileSync('r20-dev/free-10m-delivery/public'+referenceP
 const presentHtml=patchAuthenticatedEditReturn(scopeLocalMemories(packagedPresent,s1),'/present',s1,editReturnBrowserSources);
 assert.ok(presentHtml.includes('id="talera-f5-edit-return-frame"')&&presentHtml.includes('talera-free-edit-return-'+s1.slice(0,32)));
 console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
+
+// Fault-inject the EXACT authenticated editor routines, not an invented
+// preview implementation. The native decoder is suspended/fails during two
+// camera-like background/foreground cycles, then returns a decoded frame.
+// This is deterministic lifecycle coverage, not an iPhone acceptance claim.
+{
+ const from=editorHtml.indexOf('const taleraV61CoverRetries=new Map()');
+ const to=editorHtml.indexOf('function tileHtml(',from);
+ assert.ok(from>=0&&to>from,'Authenticated editor recovery must be composed');
+ const code=editorHtml.slice(from,to),video=new Blob(['original-video'],{type:'video/mp4'});
+ const photo=new Blob(['original-photo'],{type:'image/png'}),jpeg=new Blob(['derived-preview'],{type:'image/jpeg'});
+ const assets=new Map([['video',video],['photo',photo]]),previewBlobs=new Map(),writes=[],timers=new Map();
+ let serial=0,created=0,blocked=true,refresh=0;
+ const docEvents=new Map(),winEvents=new Map();
+ function tile(id){return {dataset:{id},child:null,querySelector(){return this.child},
+  appendChild(v){this.child=v;v.isConnected=true;v.owner=this}}}
+ const tiles=[tile('video'),tile('photo')];
+ const document={visibilityState:'visible',querySelectorAll:()=>tiles,
+  addEventListener(name,fn){docEvents.set(name,fn)},
+  createElement(tag){
+   assert.equal(tag,'video');created++;
+   return {style:{},listeners:new Map(),readyState:0,videoWidth:0,videoHeight:0,
+    isConnected:false,src:'',setAttribute(){},removeAttribute(){this.src=''},pause(){},
+    addEventListener(name,fn){this.listeners.set(name,fn)},
+    remove(){if(this.owner?.child===this)this.owner.child=null;this.isConnected=false},
+    load(){if(!this.src)return;if(blocked){this.listeners.get('error')?.();return}
+     this.readyState=2;this.videoWidth=128;this.videoHeight=96;this.listeners.get('loadeddata')?.()}
+   };
+  }};
+ const window={addEventListener(name,fn){winEvents.set(name,fn)}};
+ const context=vm.createContext({document,window,assets,previewBlobs,Blob,
+  kind:f=>f?.type.startsWith('video/')?'video':'photo',originalUrl:id=>'blob:'+id,
+  setTimeout(fn){const id=++serial;timers.set(id,fn);return id},
+  clearTimeout:id=>timers.delete(id),requestAnimationFrame:fn=>fn(),
+  drawnPreview:async()=>jpeg,refreshPreview:id=>{assert.equal(id,'video');refresh++;tiles[0].child?.remove()},
+  writeFiles:async rows=>writes.push(...rows),console:{warn(){}}
+ });
+ vm.runInContext(code+'\nglobalThis.attach=taleraV61AttachNativeCovers;',context);
+ const visibility=state=>{document.visibilityState=state;docEvents.get('visibilitychange')()};
+ const tick=async()=>{const pending=[...timers.values()];timers.clear();for(const fn of pending)fn();await new Promise(ok=>setImmediate(ok))};
+ context.attach();assert.equal(created,1);assert.equal(tiles[0].child,null);
+ visibility('hidden');assert.equal(timers.size,0);await tick();assert.equal(created,1);
+ visibility('visible');winEvents.get('focus')();winEvents.get('pageshow')({persisted:false});
+ assert.equal(timers.size,1,'Resume signals must not queue duplicate retries');
+ await tick();assert.equal(created,2);assert.equal(timers.size,0,'One bounded retry, not an infinite decoder loop');
+ assert.equal(previewBlobs.size,0);
+ visibility('hidden');blocked=false;visibility('visible');await tick();
+ assert.equal(created,3);assert.equal(previewBlobs.get('video'),jpeg);
+ assert.equal(refresh,1);assert.equal(writes.length,1);assert.equal(writes[0][0],'preview:video');assert.equal(writes[0][1],jpeg);
+ assert.equal(assets.get('video'),video);assert.equal(assets.get('photo'),photo);
+ visibility('hidden');visibility('visible');winEvents.get('focus')();await tick();
+ assert.equal(created,3,'Existing healthy cover is never decoded again');
+ console.log('TALERA_EDITOR_VIDEO_COVER_CAMERA_RESUME_BOUNDED_RETRY_ORIGINAL_UNCHANGED_PASS');
+}
 
 console.log('TALERA_FREE_WHATSAPP_STORAGE_ONLY_CONTRACT_PASS',JSON.stringify({
  source:base,sevenDurableObjectBindings:true,noLegacyD1R2ProductionBind:true,

@@ -330,7 +330,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    '-f','lavfi','-i','color=c=blue:s=128x96:r=12','-t','1.2','-c:v','libx264',
    '-preset','ultrafast','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov',
    '-f','mp4','pipe:1'],{timeout:20000}).toString('base64');
-  for(const cached of [true,false,'invalid']){
+  for(const cached of [true,false,'invalid','interrupted']){
    const mixed=await page.evaluate(async ({videoBytes,cached})=>{
     const mem=window.TaleraMemories,canvas=document.createElement('canvas');
     canvas.width=128;canvas.height=96;const context=canvas.getContext('2d');
@@ -341,32 +341,68 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     const poster=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'));
     const video=new File([Uint8Array.from(atob(videoBytes),ch=>ch.charCodeAt(0))],
      'mixed-video-'+cached+'.mp4',{type:'video/mp4'});
-    const story=await mem.save({title:'Mixed image and video '+cached,date:'2026-11-25',text:'Synthetic'},[photo,video]);
-    const videoKey=story.items[1].key;
-    if(cached)await mem.draftWriteRows([[videoKey+':phone-v1',cached==='invalid'?new Blob(['broken'],{type:'image/jpeg'}):poster]]);
+    const story=await mem.save({title:'Mixed image and video '+cached,date:'2026-11-25',text:'Synthetic'},cached==='interrupted'?[video,photo]:[photo,video]);
+    const videoKey=story.items[cached==='interrupted'?0:1].key;
+    if(cached===true||cached==='invalid')await mem.draftWriteRows([[videoKey+':phone-v1',cached==='invalid'?new Blob(['broken'],{type:'image/jpeg'}):poster]]);
     return {id:story.id,videoKey,cached};
    },{videoBytes,cached});
+   if(cached==='interrupted'){
+    // Fault injection only in this disposable browser, only for the first
+    // video tile on the exact existing editor. No fake poster or decoder.
+    await page.addInitScript(id=>{
+     if(location.pathname!=='/tell'||new URLSearchParams(location.search).get('edit')!==id)return;
+     let visibility='visible';
+     Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
+     const state={blocked:true,failed:0,visible(value){
+      visibility=value?'visible':'hidden';document.dispatchEvent(new Event('visibilitychange'));
+     }};
+     const load=HTMLMediaElement.prototype.load;
+     HTMLMediaElement.prototype.load=function(){
+      if(state.blocked&&this.classList.contains('talera-v61-native-cover')&&this.hasAttribute('src')){
+       state.failed++;this.removeAttribute('src');this.dispatchEvent(new Event('error'));return;
+      }
+      return load.call(this);
+     };
+     window.__taleraCIEditorCoverFault=state;
+    },mixed.id);
+   }
    await go('/tell?edit='+encodeURIComponent(mixed.id));
    await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+   if(cached==='interrupted'){
+    await page.waitForFunction(()=>window.__taleraCIEditorCoverFault?.failed>=1);
+    await page.evaluate(()=>{const f=window.__taleraCIEditorCoverFault;f.visible(false);f.visible(true)});
+    await page.waitForFunction(()=>window.__taleraCIEditorCoverFault?.failed>=2,null,{timeout:6000});
+    await page.evaluate(()=>{const f=window.__taleraCIEditorCoverFault;f.visible(false);f.blocked=false;f.visible(true)});
+    await page.waitForFunction(()=>{
+     const img=document.querySelector('.talera-work-tiles .tile img');
+     if(!img?.complete||!img.naturalWidth||!img.src.startsWith('blob:'))return false;
+     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+     const c=canvas.getContext('2d');c.drawImage(img,0,0,1,1);const [r,g,b]=c.getImageData(0,0,1,1).data;
+     return b>100&&b>r+50&&b>g+50;
+    },null,{timeout:20000});
+    console.log('TALERA_EDITOR_FIRST_VIDEO_REAL_JPEG_AFTER_TWO_CAMERA_RESUMES_PASS',browser.browserType().name());
+   }
    await page.waitForFunction(({cached})=>{
     const tiles=[...document.querySelectorAll('.talera-work-tiles .tile')];
-    const tile=tiles[1];if(!tile)return false;
+    const tile=tiles[cached==='interrupted'?0:1];if(!tile)return false;
     const image=tile.querySelector('img');
     if(image?.complete&&image.naturalWidth>0)return true;
     const v=tile.querySelector('video');
     return cached!==true&&!!v&&v.muted&&v.readyState>=2&&v.videoWidth>0&&
      getComputedStyle(v).opacity!=='0';
    },{cached},{timeout:20000});
-   const linked=await page.evaluate(async ({id,key})=>{
+   const linked=await page.evaluate(async ({id,key,index})=>{
     const mem=window.TaleraMemories,manifest=await mem.blob('talera-v4-work:manifest');
     const draft=manifest.find(g=>g.existing===id);
     const original=await mem.blob(key);
-    const draftVideo=draft?.media?.[1];
+    const draftVideo=draft?.media?.[index];
     return {link:draft?.canonicalByDraft?.[draftVideo],size:original?.size,
-     poster:draftVideo?!!(await mem.blob('talera-v4-work:preview:'+draftVideo)):false};
-   },{id:mixed.id,key:mixed.videoKey});
+     poster:draftVideo?!!(await mem.blob('talera-v4-work:preview:'+draftVideo)):false,
+     bytes:[...new Uint8Array(await original.arrayBuffer())]};
+   },{id:mixed.id,key:mixed.videoKey,index:cached==='interrupted'?0:1});
    assert.equal(linked.link,mixed.videoKey);
    assert.ok(linked.size>0,'Original video is still in the library');
+   assert.deepEqual(Buffer.from(linked.bytes),Buffer.from(videoBytes,'base64'),'Original video bytes must stay identical');
    if(cached===true)assert.equal(linked.poster,true,'Existing poster is reused in the draft cache');
    await page.locator('#publish').click();
    await pollDb(async id=>{

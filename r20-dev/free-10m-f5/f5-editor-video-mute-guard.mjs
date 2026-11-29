@@ -29,7 +29,66 @@ export function undoEditorOnlyMute(html){
 // A rejected autoplay promise on iPhone must not prevent a decoded frame
 // from being captured. No presentation/player code is changed.
 export function restoreEditorVideoCover(html){
+ // Recover only an absent derived editor cover. The existing original file,
+ // media ID, poster cache, native decoder and all save/player paths stay intact.
+ const recovery=String.raw`
+const taleraV61CoverRetries=new Map(),taleraV61CoverCaptures=new WeakMap();
+let taleraV61CoverBackgrounded=document.visibilityState==='hidden';
+function taleraV61MissingCoverTiles(id){
+  return [...document.querySelectorAll('.tile[data-id]')].filter(tile=>{
+    const key=tile.dataset.id,file=assets.get(key);
+    return (!id||id===key)&&file&&kind(file)==='video'&&!previewBlobs.has(key);
+  });
+}
+function taleraV61RetryCover(id,delay=3500){
+  if(document.visibilityState==='hidden'||!taleraV61MissingCoverTiles(id).length)return;
+  let retry=taleraV61CoverRetries.get(id);
+  if(!retry){retry={timer:null,attempted:false};taleraV61CoverRetries.set(id,retry)}
+  if(retry.attempted||retry.timer!==null)return;
+  retry.timer=setTimeout(()=>{
+    retry.timer=null;
+    if(document.visibilityState==='hidden')return;
+    const tiles=taleraV61MissingCoverTiles(id);
+    if(!tiles.length){taleraV61CoverRetries.delete(id);return}
+    retry.attempted=true;
+    for(const tile of tiles){
+      const v=tile.querySelector('video.talera-v61-native-cover');
+      if(!v)continue;
+      if(v.readyState>=2&&v.videoWidth&&v.videoHeight){
+        // A real decoded frame is already available: do not replace it.
+        taleraV61CoverCaptures.get(v)?.();
+      }else{
+        // Release a stalled decoder; create the SAME muted cover afresh.
+        v.remove();v.pause();v.removeAttribute('src');
+        try{v.load()}catch(e){}
+      }
+    }
+    taleraV61AttachNativeCovers();
+  },delay);
+}
+function taleraV61SuspendCoverRetries(){
+  taleraV61CoverBackgrounded=true;
+  for(const retry of taleraV61CoverRetries.values())if(retry.timer!==null)clearTimeout(retry.timer);
+  taleraV61CoverRetries.clear();
+}
+function taleraV61ResumeCoverRetries(force=false){
+  if(document.visibilityState==='hidden')return;
+  if(force||taleraV61CoverBackgrounded){
+    taleraV61SuspendCoverRetries();taleraV61CoverBackgrounded=false;
+  }
+  for(const tile of taleraV61MissingCoverTiles())taleraV61RetryCover(tile.dataset.id,400);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden')taleraV61SuspendCoverRetries();
+  else taleraV61ResumeCoverRetries();
+});
+window.addEventListener('pagehide',taleraV61SuspendCoverRetries);
+window.addEventListener('pageshow',e=>taleraV61ResumeCoverRetries(e.persisted));
+window.addEventListener('blur',()=>{taleraV61CoverBackgrounded=true});
+window.addEventListener('focus',()=>taleraV61ResumeCoverRetries());
+`;
  const anchors=[
+  ["function taleraV61AttachNativeCovers(){",recovery+"function taleraV61AttachNativeCovers(){"],
   [" tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);",
    " tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);taleraV61AttachNativeCovers();"],
   ["main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=",
@@ -39,7 +98,9 @@ export function restoreEditorVideoCover(html){
   ["      pending=true;v.style.opacity='1';v.pause();\n      try{\n        const image=await drawnPreview(v,v.videoWidth,v.videoHeight);",
    "      pending=true;v.style.opacity='1';v.pause();\n      try{\n        await new Promise(done=>requestAnimationFrame(()=>done()));\n        if(!v.isConnected||!assets.has(id)||previewBlobs.has(id))return;\n        const image=await drawnPreview(v,v.videoWidth,v.videoHeight);"],
   ["    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());",
-   "    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>{if(v.readyState>=2&&v.isConnected&&v.videoWidth&&v.videoHeight){v.pause();v.style.opacity='1';void capture()}});"]
+   "    taleraV61CoverCaptures.set(v,capture);\n    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>{if(v.readyState>=2&&v.isConnected&&v.videoWidth&&v.videoHeight){v.pause();v.style.opacity='1';void capture()}});"],
+  ["    tile.appendChild(v);v.src=originalUrl(id);v.load();",
+   "    tile.appendChild(v);v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"]
  ];
  for(const [before,after] of anchors){
   if(html.split(before).length!==2)throw Error('F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED');

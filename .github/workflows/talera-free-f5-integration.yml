@@ -547,6 +547,12 @@ jobs:
       - name: Browser verify permanent original media IDs survive editor reorder and edit
         if: ${{ github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
         run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs
+      - name: Measure integrated Free home and presentation with small and large local catalogs
+        if: ${{ github.event.head_commit.message == 'Optimize selected covers and account-local Home reads without publication' }}
+        timeout-minutes: 5
+        run: |
+          node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+          TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
       - name: Archive factual test result only
         if: success()
         uses: actions/upload-artifact@v4

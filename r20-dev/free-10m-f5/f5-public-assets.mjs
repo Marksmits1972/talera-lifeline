@@ -1,3 +1,4 @@
+import {optimizeExistingLocalReads,optimizeExistingHome,optimizeExistingPresentation} from './f5-local-performance.mjs';
 import {installLibraryVideoPosters} from './f5-library-video-posters.mjs';
 import {publicGuestUrl,rewriteWelcomeLink,stripLegacyDesignOpenGraph} from './f5-domain-links.mjs';
 import {installVideoQualityLimits,installVideoQualityEditor,installVideoQualityMenu} from './f5-video-quality-build.mjs';
@@ -2367,6 +2368,9 @@ for(const [route,filename] of Object.entries(routes)){
      "      v.src=src;v.load();\n    });\n    }\n    if(!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;",
      'KEEP_LEGACY_PREWARM_FALLBACK');
  }
+ if(['/mijn-leven','/present','/tell'].includes(route))html=optimizeExistingLocalReads(html,route);
+ if(route==='/mijn-leven')html=optimizeExistingHome(html);
+ if(route==='/present')html=optimizeExistingPresentation(html);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
  refs[route]='/__talera_free/f5references/'+file;

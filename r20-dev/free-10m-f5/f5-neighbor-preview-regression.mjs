@@ -164,7 +164,7 @@ assert.ok(firstBootStart>0&&firstBootEnd>firstBootStart,
 const firstBootCode=shipped.slice(firstBootStart,firstBootEnd+lastBootLine.length);
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 const runFirstBoot=new AsyncFunction('selected','runtime','memories','warmFirstPhoto',
-  'location','URLSearchParams',firstBootCode);
+  'location','URLSearchParams','f5PresentationClosed',firstBootCode);
 async function verifyFirstOpen(primaryKind){
   const primary={id:'pwa:new-selected-'+primaryKind,ms:Date.now(),
     _zeroItems:[{kind:primaryKind,key:'original-selected'}],tags:[]};
@@ -178,26 +178,30 @@ async function verifyFirstOpen(primaryKind){
   const warm=(m,decodeMissingVideo)=>{
     assert.equal(decodeMissingVideo,false,
       'First-session boot must never request an uncached video decode');
-    if(m===primary||m===neighbour)covers++;
+    covers++;
+    if(m===neighbour)return new Promise(()=>{});
     if(m._zeroItems[0].kind==='video'&&decodeMissingVideo!==false){
       decoderAttempts++;return new Promise(()=>{});
     }
     return Promise.resolve();
   };
-  await Promise.race([
-    runFirstBoot(primary,runtime,[primary,neighbour],warm,{search:''},URLSearchParams),
-    new Promise((_,reject)=>setTimeout(()=>reject(Error(
-      'FIRST_PWA_BOOT_STALLED_WAITING_FOR_VIDEO_THUMBNAIL:'+primaryKind)),650))
-  ]);
+  let timer;
+  try{
+   await Promise.race([
+    runFirstBoot(primary,runtime,[primary,neighbour],warm,{search:''},URLSearchParams,false),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(
+      'FIRST_PWA_BOOT_STALLED_WAITING_FOR_UNRELATED_THUMBNAIL:'+primaryKind)),650)})
+   ]);
+  }finally{clearTimeout(timer)}
   assert.equal(registered,1,'Initial timeline must register exactly once');
-  assert.equal(covers,2,'Nearby real photo and cached-still checks stay intact');
+  assert.equal(covers,1,'Only selected cover is read before registration');
   assert.equal(decoderAttempts,0,'No cold video decoder may block first launch');
 }
 await verifyFirstOpen('photo');
 await verifyFirstOpen('video');
-console.log('TALERA_FIRST_PWA_BOOT_NOT_BLOCKED_BY_NEW_VIDEO_PREVIEW_PASS',
+console.log('TALERA_FIRST_PWA_BOOT_NOT_BLOCKED_BY_NEIGHBOUR_PASS',
   JSON.stringify({firstPhotoPreserved:true,firstVideoUncachedNotBlocking:true,
-    fiveNeighbourChecksRetained:true,originalPosterOnDemand:true,
+    selectedChecks:1,neighboursDeferred:true,originalPosterOnDemand:true,
     firstSessionAcceptedOnActualIphone:false}));
 console.log('TALERA_F5_FIRST_SWIPE_BOUNDED_PREWARM',JSON.stringify({
  success:true,syntheticOnly:true,accountPrivate:true,
@@ -206,3 +210,4 @@ console.log('TALERA_F5_FIRST_SWIPE_BOUNDED_PREWARM',JSON.stringify({
  approvedTimelineAnimationUnchanged:true,narratedSwipeRestoresExistingV3Band:true,originalNarrationUntouched:true,
  scriptsParse:validated
 }));
+await import('./f5-local-performance.test.mjs');

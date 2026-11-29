@@ -1,0 +1,206 @@
+// Performance-only transforms of the existing account-local product. Apply
+// after the approved route-specific rewrites; fail closed on source drift.
+import assert from 'node:assert/strict';
+function replaceOnce(html,before,after,label){
+ assert.equal(html.split(before).length,2,'F5_PERFORMANCE_SOURCE_DRIFT:'+label);
+ return html.replace(before,()=>after);
+}
+function range(html,start,end,replacement,label){
+ const i=html.indexOf(start),j=html.indexOf(end,i+start.length);
+ assert.ok(i>=0&&j>i&&html.indexOf(start,i+start.length)<0,'F5_PERFORMANCE_RANGE_DRIFT:'+label);
+ return html.slice(0,i)+replacement+html.slice(j);
+}
+
+export function optimizeExistingLocalReads(html,route){
+ // In-flight *Blob* sharing, NOT URL sharing: each existing consumer owns
+ // and revokes its own URL. The map lives inside the one scoped store and
+ // retains neither completed requests nor account-independent data.
+ const start='async function displayBlob(key){';
+ html=replaceOnce(html,start,String.raw`const f5DisplayReads=new Map();
+async function displayBlob(key){
+ const id=String(key||'');
+ if(f5DisplayReads.has(id))return f5DisplayReads.get(id);
+ const task=f5ReadDisplayBlob(id);
+ f5DisplayReads.set(id,task);
+ try{return await task}finally{if(f5DisplayReads.get(id)===task)f5DisplayReads.delete(id)}
+}
+function f5ClearDisplayReads(){f5DisplayReads.clear()}
+window.addEventListener('pagehide',f5ClearDisplayReads);
+async function f5ReadDisplayBlob(key){`,'DISPLAY_IN_FLIGHT');
+ if(route!=='/mijn-leven')return html;
+ // Only simultaneous catalog reads. No long-lived snapshot; a later refresh
+ // (including after editing, restore, logout) always reads the actual store.
+ // Each caller receives independent record objects as with separate IDB reads.
+ const list='async function list(){var db=await open(),r=await request(db.transaction(\'stories\',\'readonly\').objectStore(\'stories\').getAll());';
+ html=replaceOnce(html,list,String.raw`let f5CatalogRead=null;
+async function list(){
+ // Coalesce only initial synchronous document boot calls. Later requests
+ // must see intervening writes even when another read is still in flight.
+ if(document.readyState!=='loading')return f5ReadCatalog();
+ const task=f5CatalogRead||f5ReadCatalog();
+ f5CatalogRead=task;
+ try{return structuredClone(await task)}finally{if(f5CatalogRead===task)f5CatalogRead=null}
+}
+async function f5ReadCatalog(){var db=await open(),r=await request(db.transaction('stories','readonly').objectStore('stories').getAll());`,'CATALOG_IN_FLIGHT');
+ return html;
+}
+export function optimizeExistingHome(html){
+ const one=(before,after,label)=>{html=replaceOnce(html,before,after,label)};
+ // The approved duplicate gallery is hidden permanently. Do not read media
+ // or decode videos merely to fill it; keep existing count and empty state.
+ html=range(html,'  const prepared=await Promise.all(own.map(async m=>{','  if(!show.length){',String.raw`  // Hidden duplicate gallery: metadata only, no reads or media decoders.
+  const showCount=own.length;
+`,'HIDDEN_GALLERY');
+ // The old compatibility boot must not clear a newer hero asynchronously.
+ one("  if(!show.length){","  if(!showCount){",'EMPTY_COUNT');
+ one("  const ownHero=show.find(x=>x.src)||show[0];","  const ownHero=showCount?true:null;",'EMPTY_HOME');
+ // Year rail starts from metadata, not an eagerly hydrated copy of the
+ // entire library. Existing two visible cards read only their own covers.
+ one(` const pic=(m.items||[]).find(f=>f.kind==='photo'||f.kind==='video');
+ if(pic?.key&&window.TaleraMemories?.displayUrl){try{o.src=await window.TaleraMemories.displayUrl(pic.key);if(o.src)nodes.push(o.src)}catch(e){}}
+ items.push(o);`,` items.push(o);`,'YEAR_METADATA');
+ one('const nodes=[];',String.raw`const nodes=[];
+let homeClosed=false;
+let yearUrls=[];
+const releaseYearUrls=()=>{for(const url of yearUrls)releaseHomePhoto(url);yearUrls=[]};
+window.addEventListener('pagehide',()=>{homeClosed=true;homePhotoRequest++;releaseYearUrls()},{once:true});
+`,'YEAR_LIFETIME');
+ one(' preview.replaceChildren();',' preview.replaceChildren();releaseYearUrls();','YEAR_RELEASE');
+ one(` if(m.src){const img=document.createElement('img');img.src=m.src;img.alt='';img.loading='lazy';a.appendChild(img)}`,String.raw` const first=m.record?.items?.find(f=>f.kind==='photo'||f.kind==='video');
+ if(m.src||first){
+  const img=document.createElement('img');img.alt='';img.loading='lazy';a.appendChild(img);
+  if(m.src)img.src=m.src;
+  else if(moveHero){
+   const requestYear=current;
+   const task=first.kind==='video'?window.TaleraMemories.blob(first.key+':phone-v1').then(b=>b instanceof Blob&&b.size?URL.createObjectURL(b):null):window.TaleraMemories.displayUrl(first.key);
+   void task.then(src=>{
+    if(!src)return;
+    if(homeClosed||current!==requestYear||!a.isConnected){releaseHomePhoto(src);return}
+    yearUrls.push(src);img.src=src;
+   }).catch(()=>{});
+  }
+ }`,'VISIBLE_YEAR_CARDS');
+ // One representative per decade; choose from the same approved first-frame
+ // eligible records before reading. If unreadable, retain a text-only card
+ // rather than displaying a different story's cover or changing its link.
+ one(` let image='';
+ const photo=window.__taleraFirstHomePhoto(m);
+ if(photo&&window.TaleraMemories?.displayUrl){
+ try{image=await window.TaleraMemories.displayUrl(photo.key)||'';if(image)window.addEventListener('pagehide',()=>URL.revokeObjectURL(image),{once:true})}catch(e){}
+ }
+ entries.push({year,image,demo:false,id:m.id});`,` const photo=window.__taleraFirstHomePhoto(m);
+ entries.push({year,image:'',key:photo?.key,demo:false,id:m.id});`,'DECADE_METADATA');
+ one(' const candidates=memories.filter(m=>m.image);',' const candidates=memories.filter(m=>m.image||m.key);','DECADE_COVER_CHOICE');
+ one(` if(representative){const img=new Image();img.src=representative.image;img.alt='';img.loading='lazy';button.appendChild(img)}`,String.raw` if(representative){
+  const img=new Image();img.alt='';img.loading='lazy';button.appendChild(img);
+  if(representative.image)img.src=representative.image;
+  else void window.TaleraMemories.displayUrl(representative.key).then(url=>{
+   if(!url)return;
+   if(decadeClosed||!button.isConnected){URL.revokeObjectURL(url);return}
+   decadeUrls.push(url);img.src=url;
+  }).catch(()=>{});
+ }`,'DECADE_SINGLE_COVER');
+ one('async function populate(){',String.raw`let decadeClosed=false;const decadeUrls=[];
+window.addEventListener('pagehide',()=>{decadeClosed=true;for(const url of decadeUrls)URL.revokeObjectURL(url);decadeUrls.length=0},{once:true});
+async function populate(){`,'DECADE_LIFETIME');
+ // The topic overlay can be replaced or closed while a read is outstanding.
+ one('if(panel.hidden&&!container.closest(\'#demoCards\')){URL.revokeObjectURL(u);return;}',
+     "if(!container.isConnected||homeTopicClosed||(panel.hidden&&!container.closest('#demoCards'))){URL.revokeObjectURL(u);return;}",'TOPIC_LATE_RESULT');
+ one('let rows=[],urls=[],active=null,lastFocused=null;',String.raw`let rows=[],urls=[],active=null,lastFocused=null,homeTopicClosed=false;
+window.addEventListener('pagehide',()=>{homeTopicClosed=true;escapeUrls()},{once:true});`,'TOPIC_LIFETIME');
+ return html;
+}
+export function optimizeExistingPresentation(html){
+ const one=(before,after,label)=>{html=replaceOnce(html,before,after,label)};
+ // Keep the existing media pipeline. Separate first-cover I/O from full
+ // hydration; background readers never ask for an original video decode.
+ one('const map=new Map(),loaded=new Map(),pending=new Map();',String.raw`const map=new Map(),loaded=new Map(),pending=new Map();
+ let f5PresentationClosed=false;
+ const f5WarmReads=new Map();
+ let f5WarmQueue=[],f5WarmTimer=null,f5WarmBusy=false;
+`,'LIFETIME');
+ one("if(!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;",
+     "if(f5PresentationClosed||!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;",'LATE_VIDEO_COVER');
+ // Keep source-identical original decoder call for explicit on-demand
+ // requests, while coalescing identical policy requests per story.
+ one('async function warmFirstPhoto(memory,decodeMissingVideo=true){',String.raw`async function warmFirstPhoto(memory,decodeMissingVideo=true){
+   if(f5PresentationClosed||!memory?._taleraLocal||memory._taleraFirstWarm)return;
+   const key=memory.id+':'+(decodeMissingVideo?'decode':'still');
+   if(f5WarmReads.has(key))return f5WarmReads.get(key);
+   const task=f5ReadFirstPhoto(memory,decodeMissingVideo);
+   f5WarmReads.set(key,task);
+   try{return await task}finally{if(f5WarmReads.get(key)===task)f5WarmReads.delete(key)}
+ }
+ async function f5ReadFirstPhoto(memory,decodeMissingVideo){`,'WARM_SINGLE_FLIGHT');
+ one('   if(!url)return;\n   memory._taleraFirstWarm=',String.raw`   if(!url)return;
+   if(f5PresentationClosed){URL.revokeObjectURL(url);return}
+   memory._taleraFirstWarm=`,'LATE_WARM_RESULT');
+ // The wheel produces a new desired set, not an ever-growing queue of old
+ // positions. At most one optional read in flight and two queued covers.
+ html=range(html,' const warmCoverPending=new Set();',' async function hydrate(memory){',String.raw` function f5ScheduleWarm(){
+   if(f5PresentationClosed||f5WarmBusy||f5WarmTimer!==null||!f5WarmQueue.length)return;
+   f5WarmTimer=setTimeout(async()=>{
+    f5WarmTimer=null;
+    if(f5PresentationClosed)return;
+    const memory=f5WarmQueue.shift();
+    if(!memory)return;
+    f5WarmBusy=true;
+    try{if(!memory._taleraFirstWarm&&!loaded.has(memory.id))await warmFirstPhoto(memory,false)}
+    finally{f5WarmBusy=false;f5ScheduleWarm()}
+   },50);
+ }
+ window.__taleraPrewarmLocalCovers=memories=>{
+   if(f5PresentationClosed)return;
+   f5WarmQueue=memories.filter(m=>m?._taleraLocal&&!m._taleraFirstWarm&&!loaded.has(m.id)&&!pending.has(m.id)).slice(0,2);
+   f5ScheduleWarm();
+ };
+`,'BOUNDED_WHEEL');
+ one('      if(mem._taleraLocal&&mem._photoLoading)window.__taleraPrewarmLocalCover?.(mem);','      // Only the approaching pair is scheduled below.','STRIP_NO_WIDE_READS');
+ one('    // Exactly one real PHOTO on either side is decoded ahead of a swipe.',String.raw`    window.__taleraPrewarmLocalCovers?.([items[c+1],items[c-1]]);
+    // Exactly one real PHOTO on either side is decoded ahead of a swipe.`,'STRIP_REPLACE_QUEUE');
+ one('   if(!memory||!memory._taleraLocal)return;\n   if(loaded.has(memory.id)||pending.has(memory.id))','   if(f5PresentationClosed||!memory||!memory._taleraLocal)return;\n   if(loaded.has(memory.id)||pending.has(memory.id))','HYDRATE_LIFETIME');
+ one("       for(const item of memory._zeroItems.filter(x=>x.kind!=='audio')){",String.raw`       // Join any first-cover read already started by the wheel. No duplicate
+       // first thumbnail request; the remaining frames use the old order.
+       await warmFirstPhoto(memory,false);
+       if(f5PresentationClosed)return;
+       if(runtime.currentMemory()?.id===memory.id&&memory._taleraFirstWarm)runtime.settlePhoto(memory);
+       for(const item of memory._zeroItems.filter(x=>x.kind!=='audio')){`,'HYDRATE_JOIN');
+ one('         if(url)urls.push(url);\n         frames.push',String.raw`         if(f5PresentationClosed){if(url)URL.revokeObjectURL(url);for(const u of urls)URL.revokeObjectURL(u);return}
+         if(url)urls.push(url);
+         frames.push`,'HYDRATE_ABORT');
+ // Register after the selected first image, never after unrelated memories.
+ // Draw selected immediately before waiting for full hydration; existing
+ // activate() still gates player start on complete ordered frames/cues.
+ one('   // Prepare all five REAL nearby photos and already-cached video stills.','   // Read the selected cover only; the wheel schedules adjacent covers later.','BOOT_COMMENT');
+ one('   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));',String.raw`   const primary=selected||near[0];
+   if(primary)await warmFirstPhoto(primary,false);
+   if(f5PresentationClosed)return;
+`,'SELECTED_FIRST');
+ one('     await hydrate(selected);\n     runtime.setCenter(selected.ms);\n     runtime.writeMemory(selected);\n     runtime.draw();\n     activate(selected);',String.raw`     runtime.setCenter(selected.ms);
+     runtime.writeMemory(selected);
+     runtime.draw();
+     window.__taleraPrewarmLocalCovers(near.filter(m=>m!==selected));
+     await hydrate(selected);
+     if(!f5PresentationClosed&&runtime.currentMemory()?.id===selected.id)activate(selected);`,'FIRST_VISIBLE_BEFORE_REST');
+ one(' function activate(memory){\n   if(window.__taleraSharePauseActive)return;',' function activate(memory){\n   if(f5PresentationClosed||window.__taleraSharePauseActive)return;','ACTIVATE_CLOSED');
+ // Install the lifetime guard before the very first asynchronous catalog I/O,
+ // not after boot. Existing cleanup of players/media still executes below.
+ one(' runtime.subscribe(activate);\n try{',String.raw` runtime.subscribe(activate);
+ window.addEventListener('pagehide',()=>{
+   f5PresentationClosed=true;f5WarmQueue=[];
+   if(f5WarmTimer!==null)clearTimeout(f5WarmTimer);
+   f5WarmTimer=null;
+ },{once:true});
+ try{`,'EARLY_CLOSE');
+ one('   const memories=rows.map(toMemory).filter(Boolean);','   if(f5PresentationClosed)return;\n   const memories=rows.map(toMemory).filter(Boolean);','CATALOG_LATE');
+ // Move cleanup before the async boot as well so a pagehide during boot
+ // releases already-attached URLs. No active player URL is revoked earlier.
+ const closeAt=html.indexOf(" window.addEventListener('pagehide',()=>{\n   taleraIndependentNarrator.stop();\n   disposePresentation();");
+ assert.ok(closeAt>=0,'F5_PERFORMANCE_CLOSE_MISSING');
+ const closeEnd=html.indexOf(' },{once:true});',closeAt)+' },{once:true});'.length;
+ assert.ok(closeEnd>closeAt);
+ const cleanup=html.slice(closeAt,closeEnd);
+ html=html.slice(0,closeAt)+html.slice(closeEnd);
+ one(' runtime.subscribe(activate);\n',' runtime.subscribe(activate);\n'+cleanup+'\n','EARLY_CLEANUP');
+ return html;
+}

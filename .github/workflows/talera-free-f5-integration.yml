@@ -296,9 +296,9 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Optimize bounded Home and offline preparation; verify unchanged Free' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Avoid superseded media reads and overlap active narration preparation' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     permissions:
       contents: read
       actions: read
@@ -310,7 +310,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
       - uses: actions/download-artifact@v4
         with:
           name: talera-free-f5-candidate-package
@@ -331,13 +333,15 @@ jobs:
           test "$(cat "$RUNNER_TEMP/perf-candidate/source.sha")" = "$GITHUB_SHA"
           test "$(sha256sum "$RUNNER_TEMP/perf-candidate/candidate.tar.gz" | cut -d' ' -f1)" = "$CANDIDATE_SHA"
           npx --no-install playwright install --with-deps webkit
+          result=0
           for sample in baseline candidate; do
             # Only replace anonymous generated software in disposable CI checkout.
             rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
             tar -xzf "$RUNNER_TEMP/perf-$sample/candidate.tar.gz"
-            TALERA_PERFORMANCE_SAMPLE="$sample" node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
-            TALERA_PERFORMANCE_SAMPLE="$sample" TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+            TALERA_PERFORMANCE_SAMPLE="$sample" node r20-dev/free-10m-f5/f5-performance.browser.test.mjs || result=1
+            TALERA_PERFORMANCE_SAMPLE="$sample" TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs || result=1
           done
+          exit "$result"
 
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell

@@ -1,26 +1,28 @@
 // Real integrated Free Worker, disposable technical account and browser IDB.
 // No live data, no production deployment. Run identically on baseline/candidate.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
-import {mkdirSync,rmSync} from 'node:fs';
+import {spawn,execFileSync} from 'node:child_process';
+import {randomUUID,createHash} from 'node:crypto';
+import {mkdirSync,rmSync,readFileSync,existsSync} from 'node:fs';
 import path from 'node:path';
+import {once} from 'node:events';
 import {chromium,webkit,devices} from 'playwright';
 const here=path.resolve('r20-dev/free-10m-f5');
 const dir=path.join(here,'generated','performance-'+randomUUID());
 mkdirSync(dir,{recursive:true});
 const origin='http://127.0.0.1:8864',gate='1'.repeat(64);
 const sample=process.env.TALERA_PERFORMANCE_SAMPLE||'candidate';
-const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8864','--config',path.join(here,'wrangler.jsonc'),'--persist-to',path.join(dir,'worker-do'),'--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),'--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),'--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_PERFORMANCE_KEY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_PERFORMANCE_SOCIAL_KEY'],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
+const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8864','--config',path.join(here,'wrangler.jsonc'),'--persist-to',path.join(dir,'worker-do'),'--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),'--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),'--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_PERFORMANCE_ONLY_LOCAL_TEST_KEY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_PERFORMANCE_ONLY_LOCAL_SOCIAL_KEY'],{env:{...process.env,CI:'true',BROWSER:'none',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
 let log='',browser;
-worker.stdout.on('data',x=>log+=x);worker.stderr.on('data',x=>log+=x);
+worker.stdout.on('data',x=>log=(log+x).slice(-6000));worker.stderr.on('data',x=>log=(log+x).slice(-6000));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 try{
  let started=false;
- for(let i=0;i<100;i++){try{await fetch(origin+'/mijn-leven',{headers:{'x-talera-f5-key':gate}});started=true;break}catch{}await wait(250)}
+ for(let i=0;i<140;i++){if(worker.exitCode!==null)break;try{if((await fetch(origin+'/__f5/health',{signal:AbortSignal.timeout(800)})).status===200){started=true;break}}catch{}await wait(280)}
  assert.ok(started,'Local worker failed: '+log.slice(-3000));
  const engine=process.env.TALERA_PERFORMANCE_BROWSER==='webkit'?'webkit':'chromium';
  browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CI?{channel:'chrome'}:{})});
+ const failures=[];
  for(const count of [6,120]){
   const suffix=randomUUID().replaceAll('-','').slice(0,12);
   const signed=await fetch(origin+'/api/register',{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':count===6?'192.0.2.61':'192.0.2.62','content-type':'application/json'},body:JSON.stringify({email:'perf-'+suffix+'@example.invalid',username:'perf'+suffix,displayName:'Synthetic technical test',password:'Synthetic_Free_Only_Roll_2026',birthDate:'1974-04-02'})});
@@ -29,26 +31,31 @@ try{
   try{
    await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
    await ctx.addInitScript(()=>{
-    const counts={catalog:0,media:0};
+    const counts={catalog:0,media:0,urlsCreated:0,urlsRevoked:0,urlsLive:0};
+    const live=new Set(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL=blob=>{const url=create(blob);live.add(url);counts.urlsCreated++;counts.urlsLive=live.size;return url};
+    URL.revokeObjectURL=url=>{if(live.delete(url))counts.urlsRevoked++;counts.urlsLive=live.size;return revoke(url)};
     for(const name of ['get','getAll']){const original=IDBObjectStore.prototype[name];IDBObjectStore.prototype[name]=function(...args){if(this.name==='stories'&&name==='getAll')counts.catalog++;if(this.name==='files'&&name==='get')counts.media++;return original.apply(this,args)}}
     window.__perfCounts=counts;
+    let seed=4217;Math.random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646};
    });
    const page=await ctx.newPage();
    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
-   const selected=await page.evaluate(async n=>{
-    let selected;
+   const fixture=await page.evaluate(async n=>{
+    let selected;const ids=[];
     for(let i=0;i<n;i++){
      const c=document.createElement('canvas');c.width=256;c.height=256;
      const x=c.getContext('2d');x.fillStyle='rgb('+((i*37)%255)+',60,160)';x.fillRect(0,0,256,256);
      const b=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
      const file=new File([b],'synthetic-'+i+'.png',{type:'image/png'});
      const r=await window.TaleraMemories.save({title:'Performance '+i,date:'2024-'+String(Math.floor(i/28)+1).padStart(2,'0')+'-'+String(i%28+1).padStart(2,'0'),text:'Synthetic',tags:['Performance'],narrationCues:[]},[file]);
-     assertRow(r);selected=r.id;
+     assertRow(r);ids.push(r.id);selected={id:r.id,key:r.items[0].key,sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
     }
-    return selected;
+    return {...selected,ids};
     function assertRow(r){if(!r?.id)throw Error('Missing real saved row')}
    },count);
+   const selected=fixture.id;
    async function measured(url,ready,label){
     const t=Date.now();
     await page.goto(origin+url,{waitUntil:'domcontentloaded'});
@@ -58,16 +65,106 @@ try{
     const after=await page.evaluate(()=>({...window.__perfCounts}));
     return {label,readyMs,atReady,after};
    }
-   const homeReady=()=>{const i=document.getElementById('heroImage');return i?.complete&&i.naturalWidth>0&&!!document.querySelector('#demoCards.talera-own-topics-ready')};
+   const homeReady=()=>{const i=document.getElementById('heroImage');return i?.complete&&i.naturalWidth>0&&i.currentSrc.startsWith('blob:')&&document.getElementById('heroCaption')?.dataset.presentHref.includes('memory=local-')&&!!document.querySelector('#demoCards.talera-own-topics-ready')};
    const presentReady=id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();return m?.storyId===id&&m.image?.startsWith('blob:')&&Array.from(document.querySelectorAll('#photoStage img')).some(x=>x.src===m.image&&x.complete&&x.naturalWidth>0)};
    const measurements=[];
    measurements.push(await measured('/mijn-leven',homeReady,'home-first'));
    measurements.push(await measured('/mijn-leven',homeReady,'home-reopen'));
    measurements.push(await measured('/present?memory='+encodeURIComponent(selected),presentReady,'present-first'));
    measurements.push(await measured('/present?memory='+encodeURIComponent(selected),presentReady,'present-reopen'));
-   const persisted=await page.evaluate(async id=>{const row=await window.TaleraMemories.get(id);return {id:row.id,key:row.items[0].key,size:(await window.TaleraMemories.blob(row.items[0].key)).size}},selected);
-   assert.equal(persisted.id,selected);assert.ok(persisted.size>0);
+   const persisted=await page.evaluate(async id=>{const row=await window.TaleraMemories.get(id);const file=await window.TaleraMemories.blob(row.items[0].key);return {id:row.id,key:row.items[0].key,size:file.size,sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')}},selected);
+   assert.equal(persisted.id,selected);assert.equal(persisted.key,fixture.key);assert.equal(persisted.sha,fixture.sha);assert.ok(persisted.size>0);
    console.log('TALERA_PERFORMANCE',JSON.stringify({sample,engine,count,measurements,originalStillReadable:true}));
-  }finally{await ctx.close()}
+   // Exercise the same timeline bridge repeatedly in one real product
+   // document; URL counters are not a native RAM measurement.
+   if(count===120){
+    const before=await page.evaluate(()=>({...window.__perfCounts}));
+    const seq=fixture.ids.filter((_,i)=>i%2===0).slice(0,50);
+    await page.evaluate(async ids=>{
+     const rt=window.__taleraTimelineRuntime;
+     for(const id of ids){
+      const m=rt.findMemory({storyId:id});if(!m)throw Error('Timeline catalog missing fixture '+id);
+      rt.setCenter(m.ms);rt.writeMemory(m);rt.draw();
+      await new Promise(requestAnimationFrame);
+     }
+    },seq);
+    const finalId=seq.at(-1);
+    await page.waitForFunction(presentReady,finalId,{timeout:30000});
+    await wait(1000);
+    const after=await page.evaluate(()=>({...window.__perfCounts}));
+    let jsHeapBytes=null;
+    if(engine==='chromium'){
+     const cdp=await ctx.newCDPSession(page);
+     await cdp.send('Performance.enable');
+     jsHeapBytes=(await cdp.send('Performance.getMetrics')).metrics.find(x=>x.name==='JSHeapUsedSize')?.value??null;
+     await cdp.detach();
+    }
+    console.log('TALERA_PERFORMANCE_RAPID',JSON.stringify({sample,engine,count,steps:seq.length,before,after,jsHeapBytes,finalCorrect:true,notNativeMemory:true}));
+   }
+   const editStart=performance.now();
+   await page.goto(origin+'/tell?edit='+encodeURIComponent(selected),{waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>{const img=document.querySelector('.talera-work-tiles .tile img'),save=document.getElementById('publish');return img?.complete&&img.naturalWidth>0&&!!save&&!save.disabled},null,{timeout:30000});
+   console.log('TALERA_PERFORMANCE_EDITOR',JSON.stringify({sample,engine,count,readyMs:performance.now()-editStart,counts:await page.evaluate(()=>({...window.__perfCounts}))}));
+
+   if(count===6){
+    // Actual original 4K source, no app-side re-encoding. This test is
+    // deliberately after the photo observations so those remain available.
+    const filePath=path.join(dir,'synthetic-4k.mp4');
+    const bundled=path.resolve('node_modules/@ffmpeg-installer/linux-x64/ffmpeg');
+    const ffmpeg=existsSync(bundled)?bundled:'ffmpeg';
+    execFileSync(ffmpeg,['-y','-f','lavfi','-i','testsrc2=size=3840x2160:rate=24',
+      '-t','2','-c:v','libx264','-threads','2','-preset','ultrafast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',filePath],
+      {timeout:60000,stdio:'ignore'});
+    const bytes=readFileSync(filePath),expected=createHash('sha256').update(bytes).digest('hex');
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
+    const mixed=await page.evaluate(async data=>{
+     const mem=window.TaleraMemories,video=new File([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],'technical-4k.mp4',{type:'video/mp4'});
+     const record=await mem.save({title:'Technical original 4K',date:'2025-01-01',text:'Synthetic only'},[video]);
+     const key=record.items.find(x=>x.kind==='video').key;
+     const t=performance.now(),original=await mem.blob(key),readMs=performance.now()-t;
+     const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await original.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+     const photos=[];
+     for(let i=0;i<5;i++){
+      const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='rgb(60,'+(40*i)+',150)';x.fillRect(0,0,256,256);
+      photos.push(new File([await new Promise(r=>c.toBlob(r,'image/png'))],'voice-'+i+'.png',{type:'image/png'}));
+     }
+     const hz=22050,n=hz*4,b=new ArrayBuffer(44+2*n),v=new DataView(b);
+     for(const [offset,value] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])for(let i=0;i<value.length;i++)v.setUint8(offset+i,value.charCodeAt(i));
+     v.setUint32(4,36+2*n,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,hz,true);
+     v.setUint32(28,hz*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);v.setUint32(40,n*2,true);
+     for(let i=0;i<n;i++)v.setInt16(44+2*i,Math.round(1500*Math.sin(2*Math.PI*330*i/hz)),true);
+     const voice=new File([b],'technical.wav',{type:'audio/wav'});
+     const narrated=await mem.save({title:'Technical narrative',date:'2025-01-02',narrationDurationMs:4000,text:'Synthetic only'},[...photos,voice]);
+     const frames=narrated.items.filter(x=>x.kind==='photo');
+     const cues=frames.map((x,i)=>({t:i*700,index:i,mediaId:x.key}));await mem.updateCues(narrated.id,cues);
+     return {id:record.id,key,videoBytes:original.size,sha,readMs,voiceId:narrated.id,
+      codecStatus:document.createElement('video').canPlayType('video/mp4; codecs="avc1.640033"')};
+    },bytes.toString('base64'));
+    assert.equal(mixed.sha,expected,'4K original bytes changed');assert.equal(mixed.videoBytes,bytes.length);
+    const start=performance.now();
+    await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.id),{waitUntil:'domcontentloaded'});
+    let videoReadyMs=null,videoError=null;
+    try{
+     await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&Array.from(document.querySelectorAll('video')).some(v=>v.src.startsWith('blob:')&&v.readyState>=2&&v.videoWidth===3840&&v.videoHeight===2160),mixed.id,{timeout:25000});
+     videoReadyMs=performance.now()-start;
+    }catch(e){videoError=e.message.slice(0,160)}
+    const voiceStart=performance.now();
+    await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.voiceId),{waitUntil:'domcontentloaded'});
+    let voiceReadyMs=null,voiceError=null;
+    try{
+     await page.waitForFunction(id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a&&a.readyState>=2&&a.src.startsWith('blob:')},mixed.voiceId,{timeout:25000});
+     voiceReadyMs=performance.now()-voiceStart;
+    }catch(e){voiceError=e.message.slice(0,160)}
+    console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,voiceError}));
+    if(videoError||voiceError)failures.push(Error('Could not measure actual decoded active video/voice; see TALERA_PERFORMANCE_MIXED'));
+   }
+
+  }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}
  }
-}finally{await browser?.close();worker.kill('SIGTERM');await wait(500);rmSync(dir,{recursive:true,force:true})}
+ if(failures.length)throw new AggregateError(failures,'One or more performance fixtures failed');
+}finally{
+ await browser?.close();
+ if(worker.exitCode===null){const done=once(worker,'exit');worker.kill('SIGTERM');await Promise.race([done,wait(2500)])}
+ rmSync(dir,{recursive:true,force:true})
+}

@@ -82,3 +82,46 @@ panel.isConnected=false;topicApi.escapeUrls();assert.deepEqual(revokedTopic,['bl
 listeners.pagehide();assert.deepEqual(revokedTopic,['blob:panel','blob:grid']);
 finished.forEach(r=>r());await Promise.resolve();
 console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');
+
+
+const hydrationHelpers=slice(present,' let f5VoiceRead=null,f5VoiceBusy=false;',' let currentPresentation=null');
+const hydration=slice(present,' async function hydrate(memory){',' function disposePresentation(){');
+const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0};
+const hydrationApi=new Function('control','URL','Blob',`
+ let f5PresentationClosed=false;
+ const loaded=new Map(),pending=new Map();
+ const runtime={currentMemory:()=>control.current,settlePhoto:()=>control.settled++,writeMemory:()=>{}};
+ const store={displayUrl:()=>{}};
+ const presentationLibrary={
+  displayUrl(key){control.read.push(key);return key==='slow'?new Promise(r=>control.slow=r):Promise.resolve('blob:'+key)},
+  blob(key){control.voiceReads.push(key);return key==='voice'?new Promise(r=>control.voice=r):Promise.resolve(new Blob(['voice']))}
+ };
+ const warmFirstPhoto=async()=>{},placeholder='placeholder',videoPoster='poster',taleraClosedMakeCover=()=>{};
+ ${hydrationHelpers}
+ ${hydration}
+ return {hydrate,voice:f5ReadActiveVoice,loaded,pending,switchTo:m=>{control.current=m;if(f5VoiceRead&&f5VoiceRead.id!==m?.id)f5VoiceRead=null}};
+`)(control,{revokeObjectURL:u=>control.revoked.push(u)},Blob);
+const makeStory=(id,keys)=>({id,_taleraLocal:true,_photoLoading:true,_taleraFirstWarm:{key:keys[0].key,url:'blob:cover'},_zeroItems:keys});
+const old=makeStory('old',[{kind:'photo',key:'first'},{kind:'photo',key:'slow'},{kind:'photo',key:'unneeded'},{kind:'audio',key:'voice'}]);
+const current=makeStory('current',[{kind:'photo',key:'first'},{kind:'photo',key:'active'},{kind:'audio',key:'voice2'}]);
+hydrationApi.switchTo(old);const slowHydration=hydrationApi.hydrate(old);await Promise.resolve();await Promise.resolve();
+assert.deepEqual(control.read,['slow']);assert.deepEqual(control.voiceReads,['voice']);
+hydrationApi.switchTo(current);control.slow('blob:obsolete');await slowHydration;
+assert.deepEqual(control.revoked,['blob:obsolete'],'do not revoke the visible warmed cover');
+assert.equal(old._photoLoading,true);assert.ok(!hydrationApi.loaded.has(old.id));assert.ok(!control.read.includes('unneeded'));
+control.voice(new Blob(['old']));await new Promise(r=>setTimeout(r,0));
+await hydrationApi.hydrate(current);assert.equal(current._photoLoading,false);
+assert.deepEqual(control.voiceReads,['voice','voice2']);
+const voice=await hydrationApi.voice(current,'voice2');assert.equal(await voice.text(),'voice');assert.equal(control.voiceReads.length,2);
+console.log('TALERA_ACTIVE_FRAME_AND_VOICE_PREPARATION_PASS: superseded second cover released, no third cover read, active audio read once and prepared without early playback');
+const year=slice(home,'let homeClosed=false;','const render=(year,moveHero)=>');
+const yearTimers=new Map();let yearTimerId=0,yearJobs=0;
+const yearApi=new Function('window','releaseHomePhoto','setTimeout','clearTimeout','let homePhotoRequest=0;'+year+';return {resetYearThumbs,pumpYearThumbs,push:job=>yearThumbQueue.push(job)}')(
+ {addEventListener(){}},()=>{},fn=>{yearTimers.set(++yearTimerId,fn);return yearTimerId},id=>yearTimers.delete(id));
+const oldImage={isConnected:true},newImage={isConnected:true};
+yearApi.push({img:oldImage,run:async()=>{yearJobs+=100}});yearApi.pumpYearThumbs(65);
+yearApi.resetYearThumbs();assert.equal(yearTimers.size,0);
+yearApi.push({img:newImage,run:async()=>{yearJobs++}});yearApi.pumpYearThumbs(65);
+for(const fn of yearTimers.values())fn();
+assert.equal(yearJobs,1,'only latest year loads after input debounce');
+console.log('TALERA_YEAR_COVER_REPLACE_QUEUE_PASS');

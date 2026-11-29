@@ -619,6 +619,9 @@ async function testTimelineLoupe(){
     topTreatment:getComputedStyle(surface,'::before').backdropFilter,
     photoFilter:photo&&getComputedStyle(photo).filter,ivory};
   });
+  // The original photo's top treatment animates on page entry. Compare the
+  // settled existing photo, not two different frames of that entry effect.
+  await lp.waitForTimeout(700);
   const resting=await appearance(),beforeTouch=await state();
   assert.equal(resting.opacity,0);assert.equal(resting.shadeEvents,'none');
   await lp.mouse.move(x,y);await lp.mouse.down();
@@ -630,6 +633,10 @@ async function testTimelineLoupe(){
   assert.equal(touching.photoFilter,resting.photoFilter);
   assert.equal(duringTouch.center,beforeTouch.center);assert.equal(duringTouch.id,beforeTouch.id);
   assert.equal(duringTouch.date,beforeTouch.date);assert.equal(duringTouch.open,false);
+  await lp.waitForTimeout(650);
+  const heldAppearance=await appearance();
+  assert.equal(heldAppearance.topTreatment,resting.topTreatment,'Existing upper photo treatment remains unchanged after touch settles');
+  assert.equal(heldAppearance.photoFilter,resting.photoFilter);
   await lp.mouse.up();
   await lp.waitForFunction(()=>Number(document.getElementById('surface').style.getPropertyValue('--talera-ruler-focus'))===0);
   const released=await appearance(),afterTouch=await state();

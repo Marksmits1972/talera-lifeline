@@ -1200,7 +1200,7 @@ jobs:
 
   publish_existing_empty_20261118:
     name: Publish exact GREEN Free candidate on SAME approved QA origin
-    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' }}
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'qa-deploy-TALERA-free-large-video-and-poster-exact-green-20261129' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     concurrency:
@@ -1214,7 +1214,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       F5_STAGE_NAME: talera-free-f5-storage-qa-20261109
       F5_STAGE_HOST: talera-free-f5-storage-qa-20261109.mark-a39.workers.dev
-      F5_EXPECTED_LIVE_VERSION: bd37faa4-89a1-4bb9-acf8-dca7d3fc14b0
+      F5_EXPECTED_LIVE_VERSION: 80c79796-d9f9-40d8-8841-e357a45a5c65
       F5_OFFICIAL_RESTORE_VERSION: 0ff8dd63-f79f-4c86-ae9d-f60ff579da0a
     steps:
       - uses: actions/checkout@v4
@@ -1241,20 +1241,31 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22
+          test "$(git rev-parse HEAD^1)" = 12d8e00f03bcf672ad988288afa7459cbe54263f
           test "$(git diff --name-only HEAD^1 HEAD)" = .github/workflows/talera-free-f5-integration.yml
           # Exact green candidate; only missing editor video cover recovery and its regressions since the last live release.
-          git checkout --detach 01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22
-          test "$(git rev-parse HEAD)" = 01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22
-          test "$(git rev-parse HEAD^)" = 84c389c310701f08ccf5fd9c86ecc931cf08b3da
-          test "$(git rev-parse HEAD^{tree})" = caa669dcbcbb96da5b829d0b2dd3d07f4d1a3d57
-          test "$(git diff --name-only e4e89cdc84a1b59b59641c744864a8291354e1e6 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json)" = "$(printf '%s\n' r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs r20-dev/free-10m-f5/f5-edit-return.test.mjs r20-dev/free-10m-f5/f5-editor-video-mute-guard.mjs r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs)"
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs)" = 0534f292979b62b6570e2819187a64c346a6abd2
+          git checkout --detach 12d8e00f03bcf672ad988288afa7459cbe54263f
+          test "$(git rev-parse HEAD)" = 12d8e00f03bcf672ad988288afa7459cbe54263f
+          test "$(git rev-parse HEAD^)" = e28f67f25004db0ff13038eee36392aad2b19d69
+          test "$(git rev-parse HEAD^{tree})" = 6a69c3e8df29cde1411f1c55591cc8e06ddd5bb9
+          test "$(git diff --name-only e4e89cdc84a1b59b59641c744864a8291354e1e6 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json)" = "$(printf '%s\n' package-lock.json package.json r20-dev/free-10m-f5/f5-account-switch-regression.mjs r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs r20-dev/free-10m-f5/f5-edit-return.test.mjs r20-dev/free-10m-f5/f5-editor-video-mute-guard.mjs r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/f5-library-integrity.test.mjs r20-dev/free-10m-f5/f5-library-persistence.mjs r20-dev/free-10m-f5/f5-library-video-posters.mjs r20-dev/free-10m-f5/f5-neighbor-preview-regression.mjs r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs r20-dev/free-10m-f5/f5-public-assets.mjs r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs r20-dev/free-10m-f5/f5-video-quality-build.mjs r20-dev/free-10m-f5/f5-video-quality.browser-test.mjs r20-dev/free-10m-f5/f5-video-quality.mjs r20-dev/free-10m-f5/f5-video-quality.test.mjs)"
+          test "$(git rev-parse HEAD:package-lock.json)" = d277757a61ff4cc7a5afa1b4d5710c831c4a5242
+          test "$(git rev-parse HEAD:package.json)" = ad9dfa25b4fc15484c091531b805771d9725eeec
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-account-switch-regression.mjs)" = 91063451e74ee1e168373ef139e622f2d4318896
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-integrity.test.mjs)" = e603bf8ab730d685fdf92fb7c6528efdcad25ab9
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-persistence.mjs)" = 310d1746979ff43349596089ab771592ec64c8f4
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-video-posters.mjs)" = e643423c795607985b6788b95a6923558a75c1d4
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-neighbor-preview-regression.mjs)" = 6e91a3b5cc50e7f46f90bb4fc2b93d05a1c7beb4
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-video-quality-build.mjs)" = 5db5be8a2292228a369b3bf67ec8e311e9affacd
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-video-quality.browser-test.mjs)" = d84f46d73daa0e88e5220e6f498cccb84efd7475
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-video-quality.mjs)" = 2b01e297452f105e5d8066bc54f37948159c5d93
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-video-quality.test.mjs)" = d8d74fe2f229cdcf189fe09023de299a86048dd0
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs)" = e767eb25f909a42dab6317b30c8c45bb404ea15d
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-independent-narrator.browser.js)" = e2658df560743c77e1ab5fbe8f96131a93968b6f
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-independent-narrator.test.mjs)" = 0296a7d94a964aa97cbab5de1ab6e1f6d99b3d32
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language-catalog.mjs)" = 847114fcc92d2c7011084211bbb4820e292386fb
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs)" = b5bf94ef1a23eb615cc4ab8e7953c27fca531eee
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = d7aa68bf257432cb4d2c34e6c19fdfdbe239b673
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs)" = c790c79086b0f1f911bc4313adda86119e579b76
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = cc38880d72cc6423c8bd6a66ca60596a152f965b
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-native-timeline-grip.test.mjs)" = 58fae50c8494654715eebc1208504f5940ed4a7d
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.mjs)" = d2bcc9502121b25eecd2b7a1549b2bd419edc61f
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.test.mjs)" = 9444c23571d08ae8af37f812b5c08e34d1ad863a
@@ -1268,7 +1279,7 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-capture-place-presentation.browser.js)" = 2a2a4318ceebca9eccb0cb319650f4452201c6ab
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location.test.mjs)" = a3d9c7a131a31efd5ffdf9f184a7dd03007b6a9e
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-browser-account-isolation.mjs)" = 802fbe7a85477e19c670757c87f15e685a8ad3f2
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs)" = 57f5985f75700c0dcee802691800f0773c2f5e12
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs)" = d077e5d8e7fa63f672a2c1eb35d205eee09465cc
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-video-mute-guard.mjs)" = 7af9309cfed6c9a88401c69aea059716eb227eae
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.test.mjs)" = f5d55f358e18caa8888bcf82c8af101869397447
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-worker.mjs)" = 26bc40ced15cb36613e667f0f786613b1679e433
@@ -1276,7 +1287,7 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/guest-preview-policy.test.mjs)" = 1783d2c53a7acd051b3c900a0beaf203df9502d6
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/social-objects.mjs)" = 5b8da2a5029cafd96064dae50cc7affae4629243
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/social-worker.mjs)" = 5090bbdb80b5699c7d4bee294634aef39e4821cb
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs)" = ccc24c5722588bb2d7ab787cda67506dd6988e74
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs)" = 39d5bfca752f24a57d943b99ca5f6459b227f9e5
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-clean-layout.mjs)" = b1d4e7435da2916e518f4e4bf92006913cddc21d
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-clean-layout.test.mjs)" = 629397a79b19d6ca3e8f799f02c59d8d68880865
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location-build.mjs)" = 3e37788510c1a4b626bd0f8c4133217dabe2dbc1
@@ -1284,11 +1295,11 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-offline-locality.test.mjs)" = febb23b27557a0cc1c97e214a101654d9f72a8fe
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-first-editor.mjs)" = e60778d013a8cf2e53537592848c1a1b80c96122
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-local-test.mjs)" = 0458fddcc22022c25c52dce2a760926f11d96c33
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language.test.mjs)" = 912479e47c89e1e6c16cb891420e84a26c460453
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language.test.mjs)" = 0530ce5df1d705a06f016f74ac415a4bf9b79751
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-offline-sw.mjs)" = 5c24a2103d468cd222f04f769e1e400be7505f6d
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-topic-search.browser-test.mjs)" = 5db429783692c865d77aa1c3a26c4f41d0cf0ca7
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-editor-stable-save.mjs)" = 54d7993e52b1cd8f650a3c0f893ebd36c06a350f
-          echo TALERA_RELEASE_EXACT_EDITOR_VIDEO_COVER_SOURCE_VERIFIED 01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22
+          echo TALERA_RELEASE_EXACT_EDITOR_VIDEO_COVER_SOURCE_VERIFIED 12d8e00f03bcf672ad988288afa7459cbe54263f
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const root='https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/actions/runs/';
@@ -1297,7 +1308,7 @@ jobs:
               Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(25000)});
             assert.equal(r.status,200);return r.json();
           };
-          const id='46255009424',sha='01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22',runSha='01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22',digest='a9a53b45c751c6f2fdf7e31e1a58b3fa711ed5c7e0382aa8e3cd8d2bdcfcf7e6';
+          const id='46265209422',sha='12d8e00f03bcf672ad988288afa7459cbe54263f',runSha='12d8e00f03bcf672ad988288afa7459cbe54263f',digest='a5de0386dbccccfe708a1634b2a4addf21c7eb223f82c28d5f979af1130f7fae';
           const mainName='F5 - real local Worker, seven DOs, existing PWA anonymous shell';
           const pickerName='Audit original local story delete method in same TALERA code';
           const packageName='Build and archive the exact TALERA Free candidate once';
@@ -1326,7 +1337,7 @@ jobs:
           const artifacts=await get(id+'/artifacts?name=talera-free-f5-candidate-package&per_page=100');
           assert.equal(artifacts.artifacts.length,1);
           const artifact=artifacts.artifacts[0];
-          assert.equal(String(artifact.id),'15308086064');assert.equal(artifact.digest,'sha256:9e9c5f9823f1606ba0b5f32f6cb364678b384e2a033061588203e75ed28378b9');assert.equal(artifact.expired,false);
+          assert.equal(String(artifact.id),'15312385357');assert.equal(artifact.digest,'sha256:87fc6cd53f7eff2331ee20172845b2592a9556969755576abb4e3ad51f2392a0');assert.equal(artifact.expired,false);
           assert.equal(artifact.workflow_run?.head_sha,runSha);assert.equal(String(artifact.workflow_run?.id),id);
           const readLog=async job=>{
             const r=await fetch(root.replace('/runs/','/jobs/')+job.id+'/logs',{
@@ -1406,6 +1417,9 @@ jobs:
           }
           for(const marker of ['TALERA_RULER_ADAPTIVE_INK_NO_BACKING_CONTRACT_PASS','TALERA_NATIVE_RULER_NO_BACKING_CONTRACT_PASS']) assert.ok(actualLine(log,marker),'Missing exact adaptive ink contract '+marker);
           for(const [input,engine] of [[log,'chromium'],[pickerLog,'webkit']])assert.ok(actualLine(input,'TALERA_EDITOR_FIRST_VIDEO_REAL_JPEG_AFTER_TWO_CAMERA_RESUMES_PASS '+engine),'Missing actual first-video cover recovery '+engine);
+          for(const [input,engine] of [[log,'chromium'],[pickerLog,'webkit']]){
+            for(const name of ['TALERA_VIDEO_QUALITY_187500000_REAL_PICKER_AND_STORAGE_PASS','TALERA_LARGE_VIDEO_EXISTING_BACKUP_RESTORE_PASS','TALERA_VIDEO_QUALITY_DUPLICATE_SOURCE_AFTER_RELOAD_PASS','TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED','TALERA_LIBRARY_AUTOMATIC_OLD_VIDEO_MISSING_AND_INVALID_JPEG_REPAIRED_PASS'])assert.ok(actualLine(input,name),'Missing safe large local video / older poster proof '+engine+' '+name);
+          }
           assert.ok(actualLine(log,'TALERA_EDITOR_VIDEO_COVER_CAMERA_RESUME_BOUNDED_RETRY_ORIGINAL_UNCHANGED_PASS'),'Missing bounded retry/unchanged originals contract');
           console.log('TALERA_EXACT_EDITOR_FIRST_VIDEO_AFTER_CAMERA_RESUME_BOTH_BROWSERS_VERIFIED');
           console.log('TALERA_EXACT_MEMORY_FIRST_EDITOR_BOTH_BROWSERS_VERIFIED');
@@ -1467,7 +1481,7 @@ jobs:
             'Browser verify permanent original media IDs survive editor reorder and edit'])
             assert.equal(main.steps.find(s=>s.name===name)?.conclusion,'success');
           assert.equal(jobs.find(j=>j.name===pickerName)?.steps.find(s=>s.name==='Real WebKit photo and video picker with prior shared originals')?.conclusion,'success');
-          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46255009424');
+          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46265209422');
           NODE
       - name: Verify existing 18 account and media bindings, exact live version, official recovery
         run: |
@@ -1519,17 +1533,17 @@ jobs:
         with:
           name: talera-free-f5-candidate-package
           github-token: ${{ github.token }}
-          run-id: 46255009424
+          run-id: 46265209422
           path: ${{ runner.temp }}/talera-candidate-package
       - name: Verify source and tested SHA256 before unpacking for release
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/talera-candidate-package"
-          test "$(cat "$out/source.sha")" = "01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22"
-          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "a9a53b45c751c6f2fdf7e31e1a58b3fa711ed5c7e0382aa8e3cd8d2bdcfcf7e6"
+          test "$(cat "$out/source.sha")" = "12d8e00f03bcf672ad988288afa7459cbe54263f"
+          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "a5de0386dbccccfe708a1634b2a4addf21c7eb223f82c28d5f979af1130f7fae"
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
-          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=a9a53b45c751c6f2fdf7e31e1a58b3fa711ed5c7e0382aa8e3cd8d2bdcfcf7e6"
+          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=a5de0386dbccccfe708a1634b2a4addf21c7eb223f82c28d5f979af1130f7fae"
       - name: Verify exact compact WhatsApp software assets before release
         run: |
           set -euo pipefail
@@ -1753,8 +1767,8 @@ jobs:
       - name: Verify exact previously completed backup and actual render regression source
         run: |
           set -euo pipefail
-          git diff --exit-code 01b3fe1fdd0bbeb0cf3ed48726b38bdbcfa9ac22 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
-          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46255009424'
+          git diff --exit-code 12d8e00f03bcf672ad988288afa7459cbe54263f HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
+          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46265209422'
       - name: Verify actual private device-transfer signaling and retained diagnosis in the same local Worker
         run: |
           set -euo pipefail
@@ -1980,6 +1994,30 @@ jobs:
             sleep 3
           done
           test "$native_menu" = 1
+          # Check the exact public code of the two new features on SAME origin.
+          # No private account or personal media is accessed.
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {verifiedPublicScripts} from './r20-dev/free-10m-f5/generated/public-template-map.mjs';
+          const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+          for(const route of ['/__clean/menu-integration.mjs','/__clean/talera-video-quality.mjs','/__clean/talera-mediabunny.mjs']){
+            const path=verifiedPublicScripts[route];
+            assert.ok(path,'Missing tested public video asset '+route);
+            const expected=hash(fs.readFileSync('r20-dev/free-10m-delivery/public'+path));
+            let ok=false;
+            for(let attempt=0;attempt<12;attempt++){
+              try{
+                const response=await fetch('https://'+process.env.F5_STAGE_HOST+route,{signal:AbortSignal.timeout(25000)});
+                if(response.ok&&hash(Buffer.from(await response.arrayBuffer()))===expected){ok=true;break}
+              }catch{}
+              await new Promise(resolve=>setTimeout(resolve,3000));
+            }
+            assert.ok(ok,'Live video code did not match the exact tested asset '+route);
+          }
+          console.log('TALERA_LIVE_EXACT_VIDEO_QUALITY_AND_CODEC_ASSETS_PASS');
+          NODE
           curl -fsS --max-time 25 "https://$F5_STAGE_HOST/mijn-leven" >/tmp/talera-empty-home.html
           curl -fsS --max-time 25 "https://$F5_STAGE_HOST/present" >/tmp/talera-empty-present.html
           # The selected-year photo is account-only. Anonymous Home MUST NOT

@@ -103,11 +103,68 @@ window.addEventListener('pagehide',()=>{homeClosed=true;homePhotoRequest++;relea
  one('async function populate(){',String.raw`let decadeClosed=false;const decadeUrls=[];
 window.addEventListener('pagehide',()=>{decadeClosed=true;for(const url of decadeUrls)URL.revokeObjectURL(url);decadeUrls.length=0},{once:true});
 async function populate(){`,'DECADE_LIFETIME');
- // The topic overlay can be replaced or closed while a read is outstanding.
- one('if(panel.hidden&&!container.closest(\'#demoCards\')){URL.revokeObjectURL(u);return;}',
-     "if(!container.isConnected||homeTopicClosed||(panel.hidden&&!container.closest('#demoCards'))){URL.revokeObjectURL(u);return;}",'TOPIC_LATE_RESULT');
+ // Topic grid and overlay own their own image nodes. A closed overlay must
+ // release only its detached URLs, never the still-visible topic grid.
  one('let rows=[],urls=[],active=null,lastFocused=null;',String.raw`let rows=[],urls=[],active=null,lastFocused=null,homeTopicClosed=false;
-window.addEventListener('pagehide',()=>{homeTopicClosed=true;escapeUrls()},{once:true});`,'TOPIC_LIFETIME');
+const pendingTopicThumbs=[],watchedTopicThumbs=new Map();
+let topicThumbActive=0,topicThumbTimer=null;
+function pumpTopicThumbs(){
+ if(homeTopicClosed||topicThumbTimer!==null)return;
+ topicThumbTimer=setTimeout(()=>{
+  topicThumbTimer=null;
+  while(topicThumbActive<2&&pendingTopicThumbs.length){
+   const job=pendingTopicThumbs.shift();
+   if(!job.img.isConnected)continue;
+   topicThumbActive++;
+   void job.run().finally(()=>{topicThumbActive--;pumpTopicThumbs()});
+  }
+ },0);
+}
+function queueTopicThumb(img,run,lazy){
+ if(homeTopicClosed)return;
+ if(lazy&&topicThumbObserver){
+  watchedTopicThumbs.set(img,run);topicThumbObserver.observe(img);
+ }else{
+  pendingTopicThumbs.push({img,run});pumpTopicThumbs();
+ }
+}
+const topicThumbObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+ for(const entry of entries){
+  if(!entry.isIntersecting)continue;
+  const img=entry.target,run=watchedTopicThumbs.get(img);
+  topicThumbObserver.unobserve(img);watchedTopicThumbs.delete(img);
+  if(run&&img.isConnected&&!homeTopicClosed){pendingTopicThumbs.push({img,run});pumpTopicThumbs()}
+ }
+},{root:sheet,rootMargin:'100px'}):null;
+window.addEventListener('pagehide',()=>{
+ homeTopicClosed=true;topicThumbObserver?.disconnect();watchedTopicThumbs.clear();
+ pendingTopicThumbs.length=0;
+ if(topicThumbTimer!==null)clearTimeout(topicThumbTimer);
+ escapeUrls()
+},{once:true});`,'TOPIC_LIFETIME');
+ one('const escapeUrls=()=>{urls.forEach(x=>URL.revokeObjectURL(x));urls=[];};',String.raw`const escapeUrls=()=>{
+ const keep=[];
+ for(const entry of urls){
+  if(homeTopicClosed||!entry.img.isConnected)URL.revokeObjectURL(entry.url);
+  else keep.push(entry);
+ }
+ urls=keep;
+ for(const img of watchedTopicThumbs.keys())if(!img.isConnected){topicThumbObserver?.unobserve(img);watchedTopicThumbs.delete(img)}
+ for(let i=pendingTopicThumbs.length-1;i>=0;i--)if(!pendingTopicThumbs[i].img.isConnected)pendingTopicThumbs.splice(i,1);
+};`,'TOPIC_URL_OWNERS');
+ one(` store.displayUrl(item.key).then(u=>{
+   if(!u)return;
+   if(panel.hidden&&!container.closest('#demoCards')){URL.revokeObjectURL(u);return;}
+   urls.push(u);img.src=u;
+ }).catch(()=>{img.remove();});`,String.raw` queueTopicThumb(img,async()=>{
+  try{
+   const u=await store.displayUrl(item.key);
+   if(!u)return;
+   if(!img.isConnected||homeTopicClosed||(panel.hidden&&!container.closest('#demoCards'))){URL.revokeObjectURL(u);return;}
+   urls.push({url:u,img});img.src=u;
+  }catch{img.remove()}
+ },container.classList.contains('talera-topic-thumb'));`,'TOPIC_VISIBLE_READS');
+ one(" sheet.replaceChildren();\n const head=text('div','talera-topic-panel-head')"," sheet.replaceChildren();escapeUrls();\n const head=text('div','talera-topic-panel-head')",'TOPIC_PANEL_RELEASE');
  return html;
 }
 export function optimizeExistingPresentation(html){

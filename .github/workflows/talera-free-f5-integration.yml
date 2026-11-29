@@ -293,6 +293,52 @@ jobs:
           NODE
           node r20-dev/free-10m-f5/f5-browser-account-isolation.mjs
 
+  f5_performance_comparison:
+    name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
+    needs: f5_candidate_package
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Optimize bounded Home and offline preparation; verify unchanged Free' && needs.f5_candidate_package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: talera-free-f5-candidate-package
+          path: ${{ runner.temp }}/perf-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: talera-free-f5-candidate-package
+          path: ${{ runner.temp }}/perf-baseline
+          run-id: 46283259156
+          github-token: ${{ github.token }}
+      - name: Verify exact before and after archives and compare in same local Worker
+        env:
+          CANDIDATE_SHA: ${{ needs.f5_candidate_package.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(cat "$RUNNER_TEMP/perf-baseline/source.sha")" = 55ff6155fb835ce1cc27a8867acd44ae5e75b5b9
+          test "$(sha256sum "$RUNNER_TEMP/perf-baseline/candidate.tar.gz" | cut -d' ' -f1)" = 012521838f550a098a4e1c07ea35d0db38085d4020059ce23284c5a1e2e96d8f
+          test "$(cat "$RUNNER_TEMP/perf-candidate/source.sha")" = "$GITHUB_SHA"
+          test "$(sha256sum "$RUNNER_TEMP/perf-candidate/candidate.tar.gz" | cut -d' ' -f1)" = "$CANDIDATE_SHA"
+          npx --no-install playwright install --with-deps webkit
+          for sample in baseline candidate; do
+            # Only replace anonymous generated software in disposable CI checkout.
+            rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
+            tar -xzf "$RUNNER_TEMP/perf-$sample/candidate.tar.gz"
+            TALERA_PERFORMANCE_SAMPLE="$sample" node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+            TALERA_PERFORMANCE_SAMPLE="$sample" TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+          done
+
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell
     needs: f5_candidate_package
@@ -547,12 +593,6 @@ jobs:
       - name: Browser verify permanent original media IDs survive editor reorder and edit
         if: ${{ github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
         run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs
-      - name: Measure integrated Free home and presentation with small and large local catalogs
-        if: ${{ github.event.head_commit.message == 'Optimize selected covers and account-local Home reads without publication' }}
-        timeout-minutes: 5
-        run: |
-          node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
-          TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs
       - name: Archive factual test result only
         if: success()
         uses: actions/upload-artifact@v4

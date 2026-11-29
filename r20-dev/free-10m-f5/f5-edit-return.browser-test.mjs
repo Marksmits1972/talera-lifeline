@@ -593,7 +593,12 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    const [r,g,b]=x.getImageData(0,0,1,1).data;return b>100&&b>r+50&&b>g+50;
   },null,{timeout:15000});
   await page.locator('#publish').click();
-  await pollDb(async f=>!(await window.TaleraMemories.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===f.id),repairedLegacy,20000,'Real Save did not finish stale concept regression');
+  await pollDb(async f=>{
+   const mem=window.TaleraMemories;
+   if(!mem?.blob||!mem?.get)return false;
+   const story=await mem.get(f.id);
+   return !!story&&!(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===f.id);
+  },repairedLegacy,20000,'Real Save did not finish stale concept regression');
   const afterStale=await page.evaluate(async f=>{
    const mem=window.TaleraMemories,b=await mem.blob(f.key+':phone-v1'),v=await mem.blob(f.key);
    return {poster:[...new Uint8Array(await b.arrayBuffer())],original:[...new Uint8Array(await v.arrayBuffer())]};

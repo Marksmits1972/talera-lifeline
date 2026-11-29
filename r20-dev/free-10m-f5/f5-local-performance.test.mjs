@@ -59,3 +59,26 @@ const baseline=await measure(before),candidate=await measure(boot);
 assert.equal(baseline.calls,2);assert.equal(candidate.calls,1);assert.equal(candidate.registered,1);
 assert.ok(candidate.ms+50<baseline.ms,'Slow unrelated read must not control registration');
 console.log('TALERA_PERFORMANCE_CONTROLLED_SOURCE_TEST',JSON.stringify({baseline,candidate,duplicateCoverReads:1,lateUrlRevoked:true,coalescedDisplayReads:true,bootCatalogScans:1,postBootFresh:true,syntheticDelayOnly:true}));
+
+const topic=slice(home,'let rows=[],urls=[],active=null,lastFocused=null,homeTopicClosed=false;','const close=()=>');
+const listeners={},revokedTopic=[],timers=[];
+let observer;
+const TopicObserver=class{
+ constructor(fn){this.fn=fn;observer=this;this.nodes=new Set()}
+ observe(i){this.nodes.add(i)} unobserve(i){this.nodes.delete(i)} disconnect(){this.nodes.clear()}
+};
+const topicApi=new Function('IntersectionObserver','sheet','window','URL','setTimeout','clearTimeout',topic+';return {queueTopicThumb,escapeUrls,retain:(url,img)=>urls.push({url,img})}')(
+ TopicObserver,{}, {addEventListener:(name,fn)=>listeners[name]=fn},
+ {revokeObjectURL:u=>revokedTopic.push(u)},fn=>{timers.push(fn);return timers.length},()=>{});
+const tile={isConnected:true},panel={isConnected:true},discarded={isConnected:false};
+let started=0,finished=[];
+const work=()=>{started++;return new Promise(r=>finished.push(r))};
+topicApi.retain('blob:grid',tile);topicApi.retain('blob:panel',panel);
+topicApi.queueTopicThumb(tile,work,false);topicApi.queueTopicThumb(discarded,work,false);topicApi.queueTopicThumb(panel,work,true);
+assert.equal(started,0);assert.ok(observer.nodes.has(panel));
+timers.shift()();assert.equal(started,1);
+observer.fn([{target:panel,isIntersecting:true}]);timers.shift()();assert.equal(started,2);
+panel.isConnected=false;topicApi.escapeUrls();assert.deepEqual(revokedTopic,['blob:panel']);
+listeners.pagehide();assert.deepEqual(revokedTopic,['blob:panel','blob:grid']);
+finished.forEach(r=>r());await Promise.resolve();
+console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');

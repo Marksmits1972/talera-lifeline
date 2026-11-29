@@ -1,3 +1,4 @@
+import './f5-offline-performance.test.mjs';
 // Read-only Free F5 safety check: inspect the exact approved public SW snapshot.
 // The same origin can hold memories for several accounts; caching account-specific
 // HTML or bypassing network authorization is unsafe, even if CI's auth tests pass.

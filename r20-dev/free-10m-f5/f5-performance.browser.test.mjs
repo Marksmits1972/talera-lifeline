@@ -10,6 +10,7 @@ const here=path.resolve('r20-dev/free-10m-f5');
 const dir=path.join(here,'generated','performance-'+randomUUID());
 mkdirSync(dir,{recursive:true});
 const origin='http://127.0.0.1:8864',gate='1'.repeat(64);
+const sample=process.env.TALERA_PERFORMANCE_SAMPLE||'candidate';
 const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8864','--config',path.join(here,'wrangler.jsonc'),'--persist-to',path.join(dir,'worker-do'),'--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),'--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),'--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_PERFORMANCE_KEY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_PERFORMANCE_SOCIAL_KEY'],{env:{...process.env,WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
 let log='',browser;
 worker.stdout.on('data',x=>log+=x);worker.stderr.on('data',x=>log+=x);
@@ -23,7 +24,7 @@ try{
  for(const count of [6,120]){
   const suffix=randomUUID().replaceAll('-','').slice(0,12);
   const signed=await fetch(origin+'/api/register',{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':count===6?'192.0.2.61':'192.0.2.62','content-type':'application/json'},body:JSON.stringify({email:'perf-'+suffix+'@example.invalid',username:'perf'+suffix,displayName:'Synthetic technical test',password:'Synthetic_Free_Only_Roll_2026',birthDate:'1974-04-02'})});
-  assert.equal(signed.status,200,await signed.clone().text());const sid=/talera_sid=([a-f0-9]{64})/.exec(signed.headers.get('set-cookie')||'')?.[1];assert.ok(sid);
+  assert.equal(signed.status,200,(await signed.clone().text()).slice(0,250));const sid=/talera_sid=([a-f0-9]{64})/.exec(signed.headers.get('set-cookie')||'')?.[1];assert.ok(sid);
   const ctx=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:{'x-talera-f5-key':gate}});
   try{
    await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
@@ -66,7 +67,7 @@ try{
    measurements.push(await measured('/present?memory='+encodeURIComponent(selected),presentReady,'present-reopen'));
    const persisted=await page.evaluate(async id=>{const row=await window.TaleraMemories.get(id);return {id:row.id,key:row.items[0].key,size:(await window.TaleraMemories.blob(row.items[0].key)).size}},selected);
    assert.equal(persisted.id,selected);assert.ok(persisted.size>0);
-   console.log('TALERA_PERFORMANCE',JSON.stringify({engine,count,measurements,originalStillReadable:true}));
+   console.log('TALERA_PERFORMANCE',JSON.stringify({sample,engine,count,measurements,originalStillReadable:true}));
   }finally{await ctx.close()}
  }
 }finally{await browser?.close();worker.kill('SIGTERM');await wait(500);rmSync(dir,{recursive:true,force:true})}

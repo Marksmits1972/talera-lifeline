@@ -14,6 +14,20 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   // Let already-started first-party GETs finish before deliberate test navigation.
   // Keep request tracing and the strict pageerror assertion; do not suppress a genuine error.
   const settleNavigation=()=>page.waitForLoadState('networkidle',{timeout:15000});
+  // A programmatic viewport resize cancels native CSS View Transitions and
+  // can reject their promises even when the previous user action completed.
+  // Compare each layout at its own stable viewport, not mid-animation. Keep
+  // the strict pageerror assertion and all original geometry checks intact.
+  const resizeSettled=async({width,height})=>{
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   await page.waitForFunction(()=>{
+    if(CSS.supports('selector(:active-view-transition)'))
+     return !document.documentElement.matches(':active-view-transition');
+    return !document.getAnimations().some(a=>a.playState==='running'&&
+     String(a.effect?.pseudoElement||'').startsWith('::view-transition'));
+   },null,{timeout:10000});
+   await page.setViewportSize({width,height});
+  };
   page.on('requestfailed',r=>{if(new URL(r.url()).pathname==='/api/internal-share')console.log('TALERA_DESKTOP_INTERNAL_SHARE_REQUEST_FAILED',JSON.stringify({page:new URL(page.url()).pathname,method:r.method(),reason:r.failure()?.errorText}))});
   // Open the existing menu and messages using the original visible links.
   await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
@@ -59,7 +73,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   assert.ok(emptyPhotos.every(p=>p&&!p.src&&!p.srcset&&p.visibility==='hidden'),'Empty native desktop photos: '+JSON.stringify(emptyPhotos));
   console.log('TALERA_DESKTOP_EMPTY_PHOTOS_HIDDEN_PASS');
   for(const [width,height] of widths){
-   await page.setViewportSize({width,height});
+   await resizeSettled({width,height});
    const dock=await page.evaluate(()=>{
     const nav=document.querySelector('nav[data-i18n-aria-label="core.present.navAria"]'),r=nav?.getBoundingClientRect();
     return r?{left:r.left,right:r.right,width:r.width,bottom:r.bottom,buttons:[...nav.children].map(e=>({tag:e.tagName,cls:e.className,font:parseFloat(getComputedStyle(e).fontSize),width:e.getBoundingClientRect().width}))}:null;
@@ -115,7 +129,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   },href,{timeout:20000});
   const sizes=[];
   for(const [width,height] of widths){
-   await page.setViewportSize({width,height});
+   await resizeSettled({width,height});
    await page.waitForFunction(()=>{
     const s=document.getElementById('sheet')?.getBoundingClientRect();
     return s&&Math.abs(s.width-Math.min(620,Math.max(350,innerWidth*.35)))<3;
@@ -158,7 +172,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   console.log('TALERA_HOME_HERO_FIRST_PRESENTATION_PHOTO_PASS');
   const presentations=[];
   for(const [width,height] of widths){
-   await page.setViewportSize({width,height});
+   await resizeSettled({width,height});
    const expected=Math.min(width*.62,960);
    await page.waitForFunction(expected=>Math.abs(document.getElementById('surface')?.getBoundingClientRect().width-expected)<3,expected,{timeout:7000});
    const g=await page.evaluate(()=>{
@@ -227,7 +241,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   // Verify the real original edit route with the same synthetic memory.
   // Opening/closing its existing date, writer and recorder does not record,
   // overwrite, reorder or publish any story.
-  await page.setViewportSize({width:1366,height:768});
+  await resizeSettled({width:1366,height:768});
   await settleNavigation();
   await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
   await page.locator('#app #main .work.talera-r16-editor #title').waitFor({state:'visible'});
@@ -277,7 +291,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   // No new test app, route, account, media ID, store, or save handler.
   const narrow=[];
   for(const [width,height] of [[320,568],[390,844],[430,932]]){
-   await page.setViewportSize({width,height});
+   await resizeSettled({width,height});
    const tags=page.locator('.talera-tags-toggle');
    const publish=page.locator('.talera-r16-toolbar #publish');
    // A viewport change can cross the desktop/mobile layout boundary.

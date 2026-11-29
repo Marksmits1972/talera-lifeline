@@ -459,9 +459,20 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    }
    return results;
   },legacyPosters);
+  // The existing independent Home GPS index may legitimately record that
+  // these synthetic originals contain no readable GPS. Do not mistake
+  // that approved metadata-only write for a thumbnail change. All other
+  // fields and every original byte must match exactly.
+  const withoutNoGpsMarker=value=>{
+   const row=JSON.parse(value);
+   for(const item of row.items){
+    if(item.capturePlaceChecked==='v4-no-readable-gps')delete item.capturePlaceChecked;
+   }
+   return row;
+  };
   const repaired=await verifyLibrary();
   for(const [i,f] of legacyPosters.entries()){
-   assert.equal(repaired[i].row,f.row,'Background repair never updates story/catalog or IDs');
+   assert.deepEqual(withoutNoGpsMarker(repaired[i].row),withoutNoGpsMarker(f.row),'Background repair never updates story/catalog or IDs except the independent known no-GPS marker');
    assert.deepEqual(Buffer.from(repaired[i].bytes),Buffer.from(videoBytes,'base64'),'Original video untouched');
    assert.deepEqual(repaired[i].photoBytes,f.good,'Original accompanying photo untouched');
    if(f.state==='valid')assert.deepEqual(repaired[i].poster,f.good,'Existing good poster kept byte-for-byte');
@@ -469,7 +480,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   // A full new document must read the already persisted cache; no editor
   // save or re-import was invoked. All prior data and the same account stay.
   await go('/mijn-leven');
-  assert.deepEqual(await verifyLibrary(),repaired,'Repaired stills persist across fresh library entry');
+  const reopened=await verifyLibrary();
+  const stable=rows=>rows.map(r=>({...r,row:withoutNoGpsMarker(r.row)}));
+  assert.deepEqual(stable(reopened),stable(repaired),'Repaired stills persist across fresh library entry');
   console.log('TALERA_LIBRARY_AUTOMATIC_OLD_VIDEO_MISSING_AND_INVALID_JPEG_REPAIRED_PASS',browser.browserType().name());
   await go('/tell');
 

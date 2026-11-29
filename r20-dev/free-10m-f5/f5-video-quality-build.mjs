@@ -86,12 +86,16 @@ export function installVideoQualityEditor(html){
  '<script type="module" src="'+modulePath+'"></script></head>','VIDEO_EDITOR_HEAD_DRIFT');
 }
 export function installVideoQualityMenu(source){
+ // A select is a real functional control, not an empty placeholder section.
+ // Keep the existing cleaner for truly empty/unsupported menu groups.
+ source=once(source,"if(options.querySelector('button,a,input,textarea'))continue;",
+  "if(options.querySelector('button,a,input,textarea,select'))continue;",'VIDEO_SETTINGS_SECTION_CLEANER_DRIFT');
  const anchor='  section(t("menu.settings.audioSection1"),';
  source=once(source,anchor,`  taleraVideoQualitySection()+\n${anchor}`,'VIDEO_SETTINGS_DRIFT');
  const makeSection=`
 function taleraVideoQualitySection(){
  const copy=videoQualityStrings(window.TaleraI18n?.language),current=getVideoQuality();
- return section(copy[0],'<div class="info" style="margin:0"><label for="talera-video-quality">'+esc(copy[0])+'<select id="talera-video-quality" name="talera-video-quality">'+VIDEO_QUALITY_VALUES.map((v,i)=>'<option value="'+v+'"'+(v===current?' selected':'')+'>'+esc(copy[i+2])+'</option>').join('')+'</select></label><small>'+esc(copy[1])+'</small></div>');
+ return section(copy[0],'<div class="info" style="margin:0"><select id="talera-video-quality" name="talera-video-quality" aria-label="'+esc(copy[0])+'" aria-describedby="talera-video-quality-help">'+VIDEO_QUALITY_VALUES.map((v,i)=>'<option value="'+v+'"'+(v===current?' selected':'')+'>'+esc(copy[i+2])+'</option>').join('')+'</select><small id="talera-video-quality-help">'+esc(copy[1])+'</small></div>');
 }
 shell.addEventListener('change',event=>{
  const select=event.target;

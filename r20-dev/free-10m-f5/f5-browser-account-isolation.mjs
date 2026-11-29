@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium,devices} from 'playwright';
 import {languageCatalog} from './f5-language-catalog.mjs';
 import {guestClientScript} from './f5-guest-experience.mjs';
+import {WELCOME_URL,LEGACY_DESIGN_OG_IMAGE} from './f5-domain-links.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const generated=path.join(here,'generated');
@@ -2041,7 +2042,7 @@ try{
  await page.locator('#talera-more-menu [data-action="back"]').first().click();
  console.log('TALERA_MY_PEOPLE_EXISTING_MENU_LOCAL_PASS');
  await view(page,'help');
- const helpLink=page.locator('#talera-more-menu a[href="https://talera-website.pages.dev/welkom/"]');
+ const helpLink=page.locator('#talera-more-menu a[href="'+WELCOME_URL+'"]');
  assert.equal(await helpLink.count(),1,'Keep the existing TALERA help web link');
  assert.equal(await helpLink.getAttribute('target'),'_blank');
  assert.equal(await page.locator('#talera-more-menu [data-view="privacy"]').count(),0,
@@ -2490,6 +2491,8 @@ try{
      assert.match(html,/<meta property="og:title" content="synthetic ACCOUNT ISOLATION 1">/);
      assert.match(html,/<meta name="twitter:card" content="summary">/);
      assert.match(html,/<meta property="og:image" content=/);
+     assert.equal((html.match(/<meta property="og:image" content=/g)||[]).length,1,'One authorized guest preview only');
+     assert.ok(!html.includes(LEGACY_DESIGN_OG_IMAGE),'No historical design-worker preview');
      assert.ok(html.includes(issued.link+'/preview'));
      assert.ok(!html.includes('class="stage"'),
        'Separate improvised WhatsApp guest hero has been retired');

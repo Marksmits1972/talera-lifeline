@@ -1,3 +1,4 @@
+import {publicGuestUrl} from './f5-domain-links.mjs';
 import {chooseLanguage,requestLanguage,translate} from './f5-language.mjs';
 // TALERA Free F5 - ONE continuous Free acceptance candidate, not a public release approval.
 // Normal user registration and login control all personal data; no invitation
@@ -958,12 +959,11 @@ function guestCookie(hash,value,expiresAt){
 function guestPreviewMeta(request,basePath,gate){
  const u=new URL(request.url),lang=requestLanguage(request),hasPreview=gate.hasPreview;
  if(gate.compact){
-  const publicOrigin=u.origin==='https://talera-free-f5-storage-qa-20261109.mark-a39.workers.dev'?'https://talera.app':u.origin;
   return '<meta property="og:type" content="article">'+
    '<meta property="og:site_name" content="TALERA">'+
    '<meta property="og:title" content="'+safeShareHtml(gate.previewTitle||translate(lang,'guest.preview.title'))+'">'+
    '<meta name="twitter:card" content="summary">'+
-   '<meta property="og:url" content="'+safeShareHtml(publicOrigin+basePath)+'">'+
+   '<meta property="og:url" content="'+safeShareHtml(publicGuestUrl(u.origin,basePath))+'">'+
    '<meta property="og:image" content="'+safeShareHtml(u.origin+(hasPreview?basePath+'/preview':'/pwa-512.png'))+'">'+
    '<meta property="og:image:width" content="512"><meta property="og:image:height" content="512">';
  }
@@ -972,7 +972,7 @@ function guestPreviewMeta(request,basePath,gate){
   '<meta property="og:title" content="'+safeShareHtml(translate(lang,'guest.preview.title'))+'">'+
   '<meta property="og:description" content="'+safeShareHtml(translate(lang,'guest.preview.description'))+'">'+
   '<meta name="twitter:card" content="summary_large_image">'+
-  '<meta property="og:url" content="'+safeShareHtml(u.origin+basePath)+'">'+
+  '<meta property="og:url" content="'+safeShareHtml(publicGuestUrl(u.origin,basePath))+'">'+
   '<meta property="og:image" content="'+safeShareHtml(u.origin+(hasPreview?basePath+'/preview':'/pwa-512.png'))+'">';
 }
 function guestClaimPage(request,hash,gate,basePath){
@@ -1113,7 +1113,7 @@ async function publicWhatsAppMemory(request,env){
   '<meta property="og:title" content="'+safeShareHtml(translate(previewLanguage,'guest.preview.title'))+'">'+
   '<meta property="og:description" content="'+safeShareHtml(translate(previewLanguage,'guest.preview.description'))+'">'+
   '<meta name="twitter:card" content="summary_large_image">'+
-  '<meta property="og:url" content="'+safeShareHtml(u.href)+'">'+
+  '<meta property="og:url" content="'+safeShareHtml(publicGuestUrl(u.origin,u.pathname))+'">'+
   (gate.protected?'<meta property="og:image" content="'+safeShareHtml(u.origin+(gate.hasPreview?u.pathname+'/preview':'/pwa-512.png'))+'">':
     content.hasPhoto?'<meta property="og:image" content="'+safeShareHtml(u.origin+u.pathname+'/photo')+'">':'');
  // Use the SAME packaged original TALERA presenter as authenticated /present.

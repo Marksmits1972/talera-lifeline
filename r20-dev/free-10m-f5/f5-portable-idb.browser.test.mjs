@@ -210,6 +210,65 @@ try{
  assert.deepEqual(result.restored.narrationCues.map(x=>x.t),[0,2000,5000]);
  assert.deepEqual(result.restored.items.map(x=>x.key),[id+':0',id+':1',id+':2']);
  assert.deepEqual(result.binary,[Array.from(image),Array.from(movie),Array.from(audio)]);
+ // The real domain change is the SAME authenticated account scope on a
+ // different browser origin, not a legacy unscoped import. Reuse the same
+ // product adapter and synthetic original media. Both stores must exist
+ // through the normal app before a restore; do not invent a migration API.
+ const sameAccountDb='talera-free-local-'+'b'.repeat(32)+'-v1';
+ const sameAccountArchive=await pageA.evaluate(async ({legacyDb,sameAccountDb})=>{
+  const p=await import('/f5-library-persistence.mjs');
+  const m=await import('/f5-portable-idb.mjs');
+  const old=await p.openExisting(legacyDb,false);
+  let rows;try{rows=await p.readAll(old)}finally{old.close()}
+  const req=indexedDB.open(sameAccountDb,1);
+  req.onupgradeneeded=()=>{
+   req.result.createObjectStore('stories',{keyPath:'id'});
+   req.result.createObjectStore('files',{keyPath:'key'});
+  };
+  const db=await new Promise((ok,err)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>err(req.error)});
+  try{await p.restoreRowsAtomic(db,rows)}finally{db.close()}
+  const archive=await m.exportExistingFreeLibrary(sameAccountDb);
+  return Array.from(new Uint8Array(await archive.arrayBuffer()));
+ },{legacyDb,sameAccountDb});
+ const migrated=await pageB.evaluate(async ({bytes,sameAccountDb,otherDb,id})=>{
+  const p=await import('/f5-library-persistence.mjs');
+  const m=await import('/f5-portable-idb.mjs');
+  const archive=new Blob([new Uint8Array(bytes)]);
+  const req=indexedDB.open(sameAccountDb,1);
+  req.onupgradeneeded=()=>{
+   req.result.createObjectStore('stories',{keyPath:'id'});
+   req.result.createObjectStore('files',{keyPath:'key'});
+  };
+  const empty=await new Promise((ok,err)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>err(req.error)});
+  empty.close();
+  const reject=async(fn,code)=>{try{await fn();return false}catch(e){return String(e.message).includes(code)}};
+  const consentRequired=await reject(()=>m.previewFreeLibraryRestore(archive,sameAccountDb),'DIFFERENT_ORIGIN_REQUIRES_EXPLICIT_CONSENT');
+  const otherAccountDenied=await reject(()=>m.previewFreeLibraryRestore(archive,otherDb,{allowOtherOrigin:true}),'OTHER_ACCOUNT_BLOCKED');
+  const review=await m.previewFreeLibraryRestore(archive,sameAccountDb,{allowOtherOrigin:true});
+  if(!review.safeToRestore||!review.crossOrigin||review.sourceScope!==sameAccountDb||review.targetScope!==sameAccountDb)
+   throw Error('Same-account migration preview incorrect');
+  const finished=await m.restoreFreeLibrary(archive,sameAccountDb,{allowOtherOrigin:true,confirmed:true});
+  const db=await p.openExisting(sameAccountDb,false);
+  let rows;try{rows=await p.readAll(db)}finally{db.close()}
+  const story=rows.stories.find(row=>row.id===id);
+  const originals=await Promise.all([0,1,2].map(async n=>Array.from(new Uint8Array(await rows.files.find(row=>row.key===id+':'+n).blob.arrayBuffer()))));
+  return {consentRequired,otherAccountDenied,finished,story,originals};
+ },{bytes:sameAccountArchive,sameAccountDb,otherDb:targetDb,id});
+ assert.equal(migrated.consentRequired,true);
+ assert.equal(migrated.otherAccountDenied,true);
+ assert.equal(migrated.finished.readbackPassed,true);
+ assert.equal(migrated.story.id,id);
+ assert.deepEqual(migrated.story.items.map(x=>x.key),[id+':0',id+':1',id+':2']);
+ assert.deepEqual(migrated.originals,[Array.from(image),Array.from(movie),Array.from(audio)]);
+ const sourceOriginals=await pageA.evaluate(async ({sameAccountDb,id})=>{
+  const p=await import('/f5-library-persistence.mjs');
+  const db=await p.openExisting(sameAccountDb,false);
+  let rows;try{rows=await p.readAll(db)}finally{db.close()}
+  if(!rows.stories.some(x=>x.id===id))throw Error('Source account memory lost');
+  return Promise.all([0,1,2].map(async n=>Array.from(new Uint8Array(await rows.files.find(row=>row.key===id+':'+n).blob.arrayBuffer()))));
+ },{sameAccountDb,id});
+ assert.deepEqual(sourceOriginals,migrated.originals,'Source remains intact after cross-origin restore');
+ console.log('TALERA_F5_SAME_ACCOUNT_CROSS_ORIGIN_PRESERVED_SOURCE_AND_ORIGINALS_PASS');
  assert.equal(posts,0,'No personal content may travel to any HTTP API');
  console.log('TALERA_F5_REAL_BROWSER_CROSS_ORIGIN_ARCHIVE_PASS',JSON.stringify({
   syntheticTwoOrigins:true,originalsByteIdentical:true,voiceCuesUnchanged:true,

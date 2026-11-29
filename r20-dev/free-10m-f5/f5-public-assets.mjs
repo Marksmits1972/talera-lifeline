@@ -1,3 +1,4 @@
+import {publicGuestUrl,rewriteWelcomeLink,stripLegacyDesignOpenGraph} from './f5-domain-links.mjs';
 import {PREVIEW_SIZE,PREVIEW_LIMIT,validCompactJPEG,sanitizeCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {installCharacteristicSearchHome,installCharacteristicSearchPresentation} from './f5-topic-search.mjs';
 import {localizeEmbeddedPlayer} from './f5-embed-language-build.mjs';
@@ -2157,7 +2158,7 @@ const guestPages={};
 const languageAssets=new Set();
 function localizeCore(html,route){const result=centralizeCoreLanguage(html,route);writeFileSync(path.join(publicDir,'__talera_free','assets',result.asset),result.engine,'utf8');languageAssets.add(result.asset);return result.html;}
 for(const [route,filename] of Object.entries(routes)){
- const raw=readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8');
+ const raw=stripLegacyDesignOpenGraph(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'));
  let guest=raw;
  if(route==='/present'){
    guest=removeBuiltInPresentationExamples(guest);
@@ -2341,7 +2342,7 @@ for(const name of paths){
  let shipped=first.body;
  if(name==='/__clean/menu-integration.mjs'){
    writeFileSync(path.join(generated,'approved-menu-original.mjs'),first.body);
-   shipped=installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(first.body)))))));
+   shipped=rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(first.body))))))));
  }
  if(name==='/__clean/share-controller.mjs'){
    // Only the guest-link controller: seven days is the fixed duration.
@@ -2638,8 +2639,7 @@ window.__taleraShareProgress=taleraShareProgress;
    if(!message)throw Error('Schrijf eerst je persoonlijke bericht.');
    // Only the validated outgoing caption uses the existing public redirect.
    // Claims, media and storage stay on the exact same canonical app origin.
-   const url=target.origin==='https://talera-free-f5-storage-qa-20261109.mark-a39.workers.dev'
-     ?'https://talera.app'+target.pathname:target.href;
+   const url=(${publicGuestUrl.toString()})(target.origin,target.pathname);
    const caption=message+'\n\n'+url;
    const fallback=()=>{taleraRememberWhatsAppHandoff();location.assign('https://wa.me/?text='+encodeURIComponent(caption))};
    // The link is the only rich-content source. Never attach a free-standing image.

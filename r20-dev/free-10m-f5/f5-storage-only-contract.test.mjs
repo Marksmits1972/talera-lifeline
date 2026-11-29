@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import {scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 import './f5-editor-clean-layout.test.mjs';
+import './f5-domain-links.test.mjs';
+import {LEGACY_DESIGN_OG_IMAGE,WELCOME_URL} from './f5-domain-links.mjs';
 import '../free-10m-social-do/guest-preview-policy.test.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
 import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
@@ -14,6 +16,18 @@ import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
 
 const root='r20-dev/';
+const publicRoot=root+'free-10m-delivery/public';
+for(const map of [referencePages,guestPages]){
+ for(const [route,asset] of Object.entries(map)){
+  if(!['/mijn-leven','/present','/tell'].includes(route))continue;
+  const html=readFileSync(publicRoot+asset,'utf8');
+  assert.ok(!html.includes(LEGACY_DESIGN_OG_IMAGE),'Legacy design metadata in served '+route);
+ }
+}
+const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs');
+const menu=readFileSync(publicRoot+verifiedPublicScripts['/__clean/menu-integration.mjs'],'utf8');
+assert.ok(menu.includes(WELCOME_URL),'Packaged menu must use the approved welcome destination');
+
 const base='https://talera-design-cleanup-fase1-test-20261107.mark-a39.workers.dev';
 const build=readFileSync(root+'free-10m-delivery/build.mjs','utf8');
 const assets=readFileSync(root+'free-10m-f5/f5-public-assets.mjs','utf8');

@@ -4186,8 +4186,8 @@ async function testTimelineLoupe(){
       originalEventDate:true,storedCreationTimestamps:true,
       realIphoneAccepted:false}));
 
-  // Owner-approved large HOME image: random private original photo from the
-  // year under the EXISTING indicator, without changing playback or storage.
+  // Owner-approved large HOME image: random private MEMORY from the
+  // selected year, always showing that memory's first presentation photo.
   // This runs on the SAME local TALERA app/account and is synthetic only.
   const yearHeroRecords=await page.evaluate(async()=>{
     const makePhoto=async(color,name)=>{
@@ -4200,11 +4200,15 @@ async function testTimelineLoupe(){
       title:'Year slider 2024 original photos',date:'2024-06-15',
       text:'Synthetic in-app hero contract'
     },[await makePhoto('#d42135','red'),await makePhoto('#29aa42','green')]);
+    const other=await window.TaleraMemories.save({
+      title:'Year slider 2024 other original photos',date:'2024-09-17',
+      text:'Synthetic in-app hero contract'
+    },[await makePhoto('#d9a62d','ochre'),await makePhoto('#982dbb','purple')]);
     const newer=await window.TaleraMemories.save({
       title:'Year slider 2025 original photo',date:'2025-08-10',
       text:'Synthetic in-app hero contract'
     },[await makePhoto('#2356bd','blue')]);
-    return {older:older.id,newer:newer.id};
+    return {older:older.id,other:other.id,newer:newer.id};
   });
   await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
   try{
@@ -4217,7 +4221,7 @@ async function testTimelineLoupe(){
         const slider=document.getElementById('v17-year-slider');
         return Array.isArray(saved)&&ids.every(id=>saved.some(s=>s.id===id))&&
           Number(slider?.max)>=2026;
-      },[yearHeroRecords.older,yearHeroRecords.newer]);
+      },[yearHeroRecords.older,yearHeroRecords.other,yearHeroRecords.newer]);
       if(ready===true)break;
       await new Promise(resolve=>setTimeout(resolve,200));
     }
@@ -4234,10 +4238,10 @@ async function testTimelineLoupe(){
     });
     throw Error('SAME_HOME_YEAR_FIXTURE_READBACK '+JSON.stringify(state)+' '+String(error));
   }
-  const chooseOriginalYear=async(year,id)=>{
-    const yearEventDiagnostic=await page.evaluate(y=>{
+  const chooseOriginalYear=async(year,id,random=.999)=>{
+    const yearEventDiagnostic=await page.evaluate(([y,rng])=>{
       // Deterministic RNG only INSIDE technical test. Product uses Math.random.
-      window.Math.random=()=>.999;
+      window.Math.random=()=>rng;
       const rail=document.getElementById('v17-year-slider');
       const inspect=()=>({value:rail.value,min:rail.min,max:rail.max,type:rail.type,
         selected:document.getElementById('v17-selected-year')?.textContent,
@@ -4250,7 +4254,7 @@ async function testTimelineLoupe(){
       rail.dispatchEvent(new Event('change',{bubbles:true}));
       const change=inspect();
       return {year:y,before,set,input,change};
-    },year);
+    },[year,random]);
     console.log('TALERA_HOME_SLIDER_OWNER_RANDOM_DIAGNOSTIC',
       JSON.stringify(yearEventDiagnostic));
     try{
@@ -4301,10 +4305,20 @@ async function testTimelineLoupe(){
     }
     throw Error('OWNER_YEAR_HERO_DECODE_FAILED '+JSON.stringify({year,last}));
   };
-  const greenYear=await chooseOriginalYear(2024,yearHeroRecords.older);
-  assert.ok(greenYear[1]>greenYear[0]*1.5&&greenYear[1]>greenYear[2]*1.5,
-    'Selected-year random photo did not choose second ORIGINAL 2024 picture: '+
-    JSON.stringify(greenYear));
+  // Two memories have two distinct pictures each. The original catalog's
+  // read order determines the random choice; both extremes must select a
+  // different memory, never that memory's second picture.
+  const choices=await page.evaluate(async()=> (await window.TaleraMemories.list())
+    .filter(r=>r.source==='pwa-local'&&String(r.date||'').slice(0,4)==='2024')
+    .map(r=>r.id));
+  assert.deepEqual([...choices].sort(),[yearHeroRecords.older,yearHeroRecords.other].sort());
+  for(const [id,random] of [[choices[0],0],[choices[1],.999]]){
+    const first=await chooseOriginalYear(2024,id,random);
+    const expected=id===yearHeroRecords.older?[212,33,53]:[217,166,45];
+    assert.ok(first.every((value,i)=>Math.abs(value-expected[i])<=15),
+      'Random selected-year memory must always display its first ORIGINAL photo: '+
+      JSON.stringify({id,first,expected}));
+  }
   const blueYear=await chooseOriginalYear(2025,yearHeroRecords.newer);
   assert.ok(blueYear[2]>blueYear[0]*1.5&&blueYear[2]>blueYear[1]*1.5,
     'Hero kept old year or old photo instead of original 2025 media: '+
@@ -4324,9 +4338,9 @@ async function testTimelineLoupe(){
   assert.ok(await page.evaluate(async ids=>{
     for(const id of ids)if(!(await window.TaleraMemories.get(id)))return false;
     return true;
-  },[yearHeroRecords.older,yearHeroRecords.newer]));
+  },[yearHeroRecords.older,yearHeroRecords.other,yearHeroRecords.newer]));
   console.log('TALERA_HOME_RANDOM_PHOTO_SELECTED_YEAR_PASS',
-    JSON.stringify({originalYearIndicator:true,randomAcrossPhotos:true,
+    JSON.stringify({originalYearIndicator:true,randomAcrossMemories:true,firstPhotoOnly:true,
       switchAfterSliderRelease:true,emptyYearDoesNotShowAnotherYear:true,
       storedRecordsPreserved:true,presentationUntouched:true,
       realIphoneAccepted:false}));

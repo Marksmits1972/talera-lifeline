@@ -21,11 +21,16 @@ export async function verifyCharacteristicSearch({browser,origin,gate,sid,mobile
    const rows=await page.evaluate(async()=>{
     const tags=[['Familie','Vakantie','Kinderen'],[' Familie ','vakantie'],['Vakantie'],['Werk'],['Familie','familie'],Array.from({length:9},(_,i)=>'Extra '+(i+1))];
     const rows=[];
-    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;
-    canvas.getContext('2d').fillRect(0,0,32,32);
-    const image=await new Promise(r=>canvas.toBlob(r,'image/png'));
+    const photo=async(width,height,name)=>{
+     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+     canvas.getContext('2d').fillRect(0,0,width,height);
+     return new File([await new Promise(r=>canvas.toBlob(r,'image/png'))],name,{type:'image/png'});
+    };
     for(let i=0;i<tags.length;i++){
-     rows.push(await window.TaleraMemories.save({title:'Synthetic characteristic '+i,text:'Synthetic regression',date:'200'+i+'-06-01',tags:tags[i]},[new File([image],'original.png',{type:'image/png'})]));
+     // First images are unique across all memories. The second photo is
+     // deliberately a different size, so a wrong later cover cannot pass.
+     const files=[await photo(32+i,32,'first.png'),await photo(64+i,48,'second.png')];
+     rows.push(await window.TaleraMemories.save({title:'Synthetic characteristic '+i,text:'Synthetic regression',date:'200'+i+'-06-01',tags:tags[i]},files));
     }
     await window.__taleraTopics.refresh();return rows;
    });
@@ -78,12 +83,30 @@ export async function verifyCharacteristicSearch({browser,origin,gate,sid,mobile
    await page.waitForFunction(()=>!!window.__taleraTopics);
    await page.evaluate(async id=>{await window.TaleraMemories.setTags(id,['Familie','Vakantie']);await window.__taleraTopics.refresh();},rows[0].id);
    assert.equal(await panel.locator('input[type=checkbox]').count(),12);
-   // Existing one-topic tile still goes to the original ?theme= route.
-   const tile=page.locator('#demoCards button.talera-topic-card').first();
-   await tile.click();
-   await page.waitForURL(u=>u.pathname==='/present'&&u.searchParams.has('theme'));
-   await page.goBack({waitUntil:'domcontentloaded'});
-   await page.waitForURL(url);
+   // The existing scope remains active, but the clicked tile must start
+   // with the exact memory and first photo visible on the Home tile.
+   const verifyCover=async(tile,scope)=>{
+    const image=tile.locator('img');
+    await image.waitFor({state:'visible',timeout:15000});
+    const handle=await image.elementHandle();
+    const dimensions=await (await page.waitForFunction(img=>img.complete&&img.naturalWidth>0?{w:img.naturalWidth,h:img.naturalHeight}:false,handle,{timeout:15000})).jsonValue();
+    const index=dimensions.w-32;
+    assert.ok(index>=0&&index<rows.length&&dimensions.h===32,'Tile must use the first photo, never the second: '+JSON.stringify(dimensions));
+    const expected=rows[index];
+    await Promise.all([page.waitForURL(u=>u.pathname==='/present'&&u.searchParams.has(scope)&&u.searchParams.get('memory')===expected.id,{timeout:18000}),tile.click()]);
+    await page.waitForFunction(({id,key})=>{
+     const m=window.__taleraTimelineRuntime?.currentMemory?.();
+     return m?.storyId===id&&!m._photoLoading&&m._photoIndex===0&&m._zeroFrames?.[0]?.key===key&&
+       [...document.querySelectorAll('#photoStage img')].some(img=>img.complete&&img.src===m.photos[0]&&img.naturalWidth>0);
+    },{id:expected.id,key:expected.items[0].key},{timeout:18000});
+    const scopeProof=await page.evaluate(()=>({ids:window.__taleraPhotoBook.list().map(m=>m.storyId),chosen:window.__taleraTimelineRuntime.currentMemory().storyId}));
+    assert.equal(scopeProof.chosen,expected.id);
+    assert.ok(scopeProof.ids.includes(expected.id));
+    console.log('TALERA_HOME_'+scope.toUpperCase()+'_COVER_EXACT_FIRST_PHOTO_PASS');
+    await home();
+   };
+   await verifyCover(page.locator('#demoCards button.talera-topic-card').first(),'theme');
+   await verifyCover(page.locator('#v18-eras-grid button.v18-era').first(),'decade');
    // Original files and stable IDs survive all selections and tag updates.
    const preserved=await page.evaluate(async rows=>{
     const current=await window.TaleraMemories.list();

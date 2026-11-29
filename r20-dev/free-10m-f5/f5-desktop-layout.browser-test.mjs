@@ -96,7 +96,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    }
    const row=await window.TaleraMemories.save({
     title:'Desktop geometry regression',date:new Date().toISOString().slice(0,10),
-    time:'12:00:00',text:'Synthetic local layout fixture'
+    time:'12:00:00',text:'Synthetic local layout fixture',tags:['Desktop']
    },files);
    return row.id;
   });
@@ -104,7 +104,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(href=>{
    const image=document.getElementById('heroImage');
-   return document.getElementById('heroCaption')?.dataset.presentHref===href&&image?.complete&&image.naturalWidth>0;
+   return document.getElementById('heroCaption')?.dataset.presentHref===href&&image?.complete&&image.naturalWidth===160&&image.naturalHeight===120;
   },href,{timeout:20000});
   const sizes=[];
   for(const [width,height] of widths){
@@ -141,6 +141,13 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   },id,{timeout:20000});
   await page.waitForFunction(()=>!document.documentElement.classList.contains('talera-direct-memory-entering'),null,{timeout:8000});
   await page.waitForFunction(()=>[...document.querySelectorAll('#photoStage img.example-photo,#photoStage img.talera-story-synced-sharp')].some(e=>e.complete&&e.naturalWidth>0),null,{timeout:15000});
+  // The presentation opens its real first frame, not merely the right memory ID.
+  assert.equal(await page.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex),0);
+  await page.waitForFunction(()=>{
+   const m=window.__taleraTimelineRuntime?.currentMemory?.();
+   return m?.photos?.length===3&&m._photoIndex===0&&[...document.querySelectorAll('#photoStage img.example-photo,#photoStage img.talera-story-synced-sharp')].some(e=>e.complete&&e.naturalWidth===160&&e.naturalHeight===120&&e.src===m.photos[0]);
+  },null,{timeout:10000});
+  console.log('TALERA_HOME_HERO_FIRST_PRESENTATION_PHOTO_PASS');
   const presentations=[];
   for(const [width,height] of widths){
    await page.setViewportSize({width,height});

@@ -186,8 +186,7 @@ function preventHomeMenuPresentationFlash(html,requestUrl){
 
 function hideUnselectedEntryPhoto(html,requestUrl){
  const url=new URL(requestUrl);
- if(url.pathname!=='/present'||url.searchParams.size!==1||
-    !url.searchParams.has('memory')||!allowedLocalUiSearch(url))return html;
+ if(url.pathname!=='/present'||!url.searchParams.has('memory')||!allowedLocalUiSearch(url))return html;
  const id=url.searchParams.get('memory');
  // R19 handles original IDs 1..50. Do not gate unsupported numeric navigation.
  const existingRef=/^\d+$/.test(id)&&((Number(id)>=1&&Number(id)<=50)||
@@ -298,6 +297,16 @@ function allowedVersionCheck(url,method){
 function allowedLocalUiSearch(url){
   if(!PUBLIC_PAGES.has(url.pathname))return false;
   const pairs=[...url.searchParams.entries()];
+  // One Home tile has one exact opening memory AND its original scope.
+  // Only a local story ID and precisely one existing theme/decade selector
+  // may be combined. Never accept repeated keys or arbitrary query data.
+  if(url.pathname==='/present'&&pairs.length===2&&url.searchParams.getAll('memory').length===1&&LOCAL_STORY_ID.test(url.searchParams.get('memory')||'')){
+    const scope=pairs.find(([key])=>key!=='memory');
+    if(!scope||!['theme','decade'].includes(scope[0]))return false;
+    const single=new URL('/present',url.origin);
+    single.searchParams.set(scope[0],scope[1]);
+    return allowedLocalUiSearch(single);
+  }
   if(pairs.length!==1)return false;
   const [key,id]=pairs[0];
   // The approved Mijn leven bottom-bar "Meer" points to exactly this

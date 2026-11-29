@@ -1111,29 +1111,27 @@ try{
      JSON.stringify({syntheticOnly:true,sameOrigin:true,sameAccount:true,
        originalBytesIntact:true,realIPhoneAccepted:false}));
  }finally{await untitledViewer.close()}
- // The approved Home previously hid the ORIGINAL memory cards unconditionally.
- // If these existing records have no topics, they must not produce an empty
- // Home while the same account's stories and photos remain in IndexedDB.
+ // Product owner 28 Nov: never show a duplicate gallery; all records,
+ // including untitled/untagged ones, remain accessible in the existing timeline.
  const untitledHome=await page.context().newPage();
  try{
-   const response=await untitledHome.goto(origin+'/mijn-leven',
-     {waitUntil:'domcontentloaded'});
+   const response=await untitledHome.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
    assert.equal(response.status(),200);
-   await untitledHome.waitForFunction(async id=>{
-     const store=window.TaleraMemories;
-     if(typeof store?.list!=='function')return false;
-     const rows=await store.list();
-     const cards=document.getElementById('myCards');
-     return rows.some(x=>x.id===id) && cards?.children.length>0 &&
-       document.documentElement.classList.contains('talera-untagged-memory-cards') &&
-       getComputedStyle(cards).display!=='none';
-   },untitled.id,{timeout:25000});
-   console.log('TALERA_F5_UNTAGGED_OWNER_HOME_EXISTING_CARDS_VISIBLE_PASS',
-     JSON.stringify({syntheticOnly:true,oldCardsReused:true,
-       originalRecordsUnchanged:true,realIPhoneAccepted:false}));
+   await untitledHome.waitForFunction(()=>{
+    const cards=document.getElementById('myCards'),heading=document.getElementById('myCount')?.parentElement;
+    return document.querySelector('#demoCards.talera-own-topics-ready')&&cards&&heading&&
+      getComputedStyle(cards).display==='none'&&getComputedStyle(heading).display==='none';
+   },null,{timeout:25000});
+   const persisted=await untitledHome.evaluate(async id=>{
+     const row=await window.TaleraMemories.get(id);
+     return {id:row?.id,bytes:(await window.TaleraMemories.blob(row.items[0].key))?.size,
+       topics:document.querySelectorAll('#demoCards .talera-topic-card').length};
+   },untitled.id);
+   assert.deepEqual(persisted,{id:untitled.id,bytes:untitled.photoBytes,topics:0});
+   console.log('TALERA_F5_UNTAGGED_OWNER_HOME_GALLERY_HIDDEN_RECORDS_INTACT_PASS');
  }finally{await untitledHome.close()}
- // Regression first: the original approved topic tiles must coexist with
- // previously saved untitled/untagged stories in the SAME owner library.
+ // Regression: approved topic tiles coexist with untitled/untagged stories
+ // in the SAME owner library without a second gallery.
  // Nothing here creates a new user-visible topic or migrates original media.
  const tagged=await page.evaluate(async png=>{
    const image=new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],
@@ -1148,73 +1146,19 @@ try{
  try{
    const res=await mixedHome.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
    assert.equal(res.status(),200);
-   // Read the complete DOM snapshot in the same synchronous polling turn.
-   // Topic rendering and original-card rendering finish independently.
-   // An async storage predicate can return before a subsequent refresh finishes.
-   const shown=await (await mixedHome.waitForFunction(ids=>{
-     const cards=document.querySelector('#myCards');
+   // Wait for real topic render; the old personal gallery stays hidden even
+   // after async hydration and after reload, with tagged AND untagged rows.
+   const checkHome=()=>mixedHome.waitForFunction(()=>{
+     const cards=document.querySelector('#myCards'),heading=document.getElementById('myCount')?.parentElement;
      const topics=document.querySelector('#demoCards');
-     const visible=node=>!!node&&getComputedStyle(node).display!=='none';
-     const snapshot={
-       cardsVisible:visible(cards),topicsVisible:visible(topics),
-       topicCards:[...topics?.children||[]].map(x=>({text:x.textContent?.trim(),
-         html:x.outerHTML.slice(0,900)})).slice(0,3),
-       originalCards:[...cards?.children||[]].map(x=>({text:x.textContent?.trim(),
-         id:new URL((x.matches('a.memory-card')?x:x.querySelector('a.memory-card'))?.getAttribute('href')||'',location.origin).searchParams.get('memory'),
-         html:x.outerHTML.slice(0,1000),visible:visible(x)})).slice(0,5),
-       topicOnlyClass:document.documentElement.classList.contains('talera-untagged-memory-cards')
-     };
-     if(!snapshot.cardsVisible||!snapshot.topicsVisible||!snapshot.topicOnlyClass||
-        !snapshot.originalCards.some(x=>x.id===ids.untitled&&x.visible)||
-        !snapshot.originalCards.some(x=>x.id===ids.other&&x.visible)||
-        !snapshot.originalCards.some(x=>x.id===ids.tagged&&!x.visible)||
-        !snapshot.topicCards.some(x=>x.text.includes('Reizen')))return false;
-     return snapshot;
-   },{untitled:untitled.id,tagged:tagged.id,other:a.id},{timeout:18000})).jsonValue();
-   console.log('TALERA_F5_MIXED_TOPIC_HOME_CURRENT_RENDER',JSON.stringify(shown));
-   assert.equal(shown.topicsVisible,true,'Previously approved topic tiles disappeared');
-   assert.equal(shown.cardsVisible,true,
-     'Saved untitled/no-topic story is INVISIBLE as soon as one tagged story exists');
-   assert.equal(shown.topicOnlyClass,true,
-     'Existing original cards must remain visible alongside approved topic tiles');
-   assert.ok(shown.originalCards.some(x=>x.id===untitled.id&&x.visible),
-     'The untitled/no-topic story must have its EXISTING clickable card');
-   assert.ok(shown.originalCards.some(x=>x.id===a.id&&x.visible),
-     'Other untagged owner stories must remain visible');
-   assert.ok(shown.originalCards.some(x=>x.id===tagged.id&&!x.visible),
-     'A tagged story must not be duplicated in both Home sections');
-   assert.ok(shown.topicCards.some(x=>x.text.includes('Reizen')),
-     'Existing approved owner topic tile disappeared');
+     return cards&&heading&&topics&&getComputedStyle(cards).display==='none'&&
+       getComputedStyle(heading).display==='none'&&getComputedStyle(topics).display!=='none'&&
+       topics.querySelectorAll('.talera-topic-card').length===1&&
+       topics.querySelector('.talera-topic-card')?.textContent.includes('Reizen');
+   },null,{timeout:25000});
+   await checkHome();
    await mixedHome.reload({waitUntil:'domcontentloaded'});
-   try{
-     await mixedHome.waitForFunction(ids=>{
-       const cards=document.querySelector('#myCards');
-       const links=[...cards?.querySelectorAll('a[href*="?memory="]')||[]];
-       const tag=links.find(a=>a.href.includes(encodeURIComponent(ids.tagged)));
-       const own=links.find(a=>a.href.includes(encodeURIComponent(ids.untitled)));
-       const tagCard=tag?.closest('.talera-v7-published-card')||tag;
-       const ownCard=own?.closest('.talera-v7-published-card')||own;
-       return tagCard&&ownCard&&getComputedStyle(tagCard).display==='none'&&
-         getComputedStyle(ownCard).display!=='none'&&getComputedStyle(own).display!=='none'&&
-         getComputedStyle(cards).display!=='none'&&
-         document.querySelectorAll('#demoCards .talera-topic-card').length===1;
-     },{untitled:untitled.id,tagged:tagged.id},{timeout:8500});
-   }catch(e){
-     const diagnostic=await mixedHome.evaluate(async()=>{
-       const cards=document.querySelector('#myCards'),topics=document.querySelector('#demoCards');
-       const rows=await window.TaleraMemories?.list?.();
-       return {url:location.href,classes:document.documentElement.className,
-         rows:rows?.map(x=>({id:x.id,tags:x.tags,title:x.title})),
-         cardsStyle:cards&&getComputedStyle(cards).display,
-         cards:[...cards?.children||[]].map(x=>({href:x.getAttribute('href'),
-           display:getComputedStyle(x).display,html:x.outerHTML.slice(0,250)})),
-         topics:[...topics?.children||[]].map(x=>x.textContent?.trim()),
-         filter:!!cards?.__taleraApplyTopicCardVisibility,
-         observer:!!cards?.__taleraTopicCardObserver};
-     });
-     console.log('TALERA_F5_MIXED_TOPIC_POST_RELOAD_DIAGNOSTIC',JSON.stringify(diagnostic));
-     throw e;
-   }
+   await checkHome();
    const persisted=await mixedHome.evaluate(async ids=>{
      const store=window.TaleraMemories;
      const a=await store.get(ids.untitled),b=await store.get(ids.tagged);
@@ -1228,7 +1172,7 @@ try{
    assert.deepEqual(persisted.taggedTags,['Reizen']);
    assert.equal(persisted.aBytes,untitled.photoBytes);
    assert.ok(persisted.bBytes>10);
-   console.log('TALERA_F5_MIXED_TOPIC_AND_UNTAGGED_ORIGINAL_CARDS_VISIBLE_PASS',
+   console.log('TALERA_F5_MIXED_TOPIC_NO_DUPLICATE_GALLERY_ORIGINAL_RECORDS_INTACT_PASS',
      JSON.stringify({syntheticOnly:true,originalMemoryIdsUnchanged:true,
        originalPhotoBytesUnchanged:true,noDuplicateTaggedStoryCards:true,
        approvedTopicTilesPreserved:true,realIphoneAccepted:false}));

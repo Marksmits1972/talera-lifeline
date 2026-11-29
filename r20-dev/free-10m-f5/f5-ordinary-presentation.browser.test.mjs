@@ -3109,8 +3109,8 @@ async function testTimelineLoupe(){
     if(!window.TaleraMemories?.list)return false;
     const rows=await window.TaleraMemories.list();
     const own=document.getElementById('myCards');
-    return rows.some(r=>r.id===id)&&own?.children?.length>0&&
-      getComputedStyle(own).display!=='none';
+    return rows.some(r=>r.id===id)&&!!own&&
+      getComputedStyle(own).display==='none';
   },sixPhotoStory.id,{timeout:15000});
   // A refreshed PWA gets new HTML/scripts; the account UUID, physical
   // IndexedDB namespace, original file hashes, photo order and cues must
@@ -3121,8 +3121,8 @@ async function testTimelineLoupe(){
     if(typeof window.TaleraMemories?.list!=='function')return false;
     const rows=await window.TaleraMemories.list();
     const cards=document.getElementById('myCards');
-    return rows.some(x=>x.id===id)&&!!cards?.children?.length&&
-      getComputedStyle(cards).display!=='none';
+    return rows.some(x=>x.id===id)&&!!cards&&
+      getComputedStyle(cards).display==='none';
   },sixPhotoStory.id,{timeout:15000});
   const sixPhotoReload=await page.evaluate(async id=>{
     const me=await fetch('/api/me',{credentials:'same-origin'});
@@ -3141,8 +3141,7 @@ async function testTimelineLoupe(){
     const own=document.getElementById('myCards');
     return {account,id:row.id,keys:row.items.map(x=>x.key),digests:hashes,
       cues:row.narrationCues,dbs,title:row.title,tags:row.tags||[],
-      ownCardVisible:!!own&&own.children.length>0&&
-        getComputedStyle(own).display!=='none'};
+      ownGalleryHidden:!!own&&getComputedStyle(own).display==='none'};
   },sixPhotoStory.id);
   assert.equal(sixPhotoReload.account,sixPhotoStory.account);
   assert.equal(sixPhotoReload.id,sixPhotoStory.id);
@@ -3152,7 +3151,7 @@ async function testTimelineLoupe(){
   assert.deepEqual(sixPhotoReload.dbs,sixPhotoStory.dbs);
   assert.equal(sixPhotoReload.title,'');
   assert.deepEqual(sixPhotoReload.tags,[]);
-  assert.equal(sixPhotoReload.ownCardVisible,true);
+  assert.equal(sixPhotoReload.ownGalleryHidden,true);
   await load(page,sixPhotoStory.id,6);
   await page.waitForFunction(()=>{
     const audio=document.querySelector('.talera-independent-narrator-layer audio');

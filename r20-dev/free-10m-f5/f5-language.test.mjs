@@ -273,4 +273,8 @@ test('compiled characteristic filter retains account-isolated private library an
  assert.equal(context.localOfflinePage(u),'/present');
  assert.equal(context.localOfflinePage(new URL('/present?memory=local-12345678','https://example.invalid')),'/present');
  assert.equal(context.localOfflinePage(new URL('/present?theme=Familie&extra=1','https://example.invalid')),null);
+ for(const query of ['theme=Familie&memory=local-12345678','decade=2020&memory=local-12345678'])
+   assert.equal(context.localOfflinePage(new URL('/present?'+query,'https://example.invalid')),'/present');
+ for(const query of ['theme=Familie&memory=1','theme=Familie&memory=local-12345678&extra=1','decade=2021&memory=local-12345678','memory=local-12345678&memory=local-87654321'])
+   assert.equal(context.localOfflinePage(new URL('/present?'+query,'https://example.invalid')),null);
 });

@@ -302,6 +302,18 @@ async function run(){
   assert.equal(viewed.status,200,
     'Published personal memory MUST open the original presentation player');
   assert.equal(viewed.stage,'personalized-durable-account');
+  // A cover opens its actual story without dropping the original topic or decade.
+  for(const scope of ['theme=Familie','decade=2020']){
+    const selected=await request('GET','/present?'+scope+'&memory=local-f5-test-story-001',{cookie:identities[0].cookie});
+    assert.equal(selected.status,200,'Exact scoped local opening must be supported');
+    assert.equal(selected.stage,'personalized-durable-account');
+    assert.ok(String(selected.data).includes('talera-direct-memory-entering'));
+  }
+  for(const query of ['theme=Familie&memory=1','decade=2021&memory=local-f5-test-story-001',
+    'theme=Familie&memory=local-f5-test-story-001&other=yes','memory=local-f5-test-story-001&memory=local-f5-test-story-002',
+    'theme=Familie&decade=2020'])
+    assert.equal((await request('GET','/present?'+query,{cookie:identities[0].cookie})).status,404,'Refuse nonexact scoped memory entry: '+query);
+
   // Exactly the approved bottom navigation href of "Meer" on Mijn leven.
   // This does NOT create a new menu or change the source interface.
   const originalMore=await request('GET','/present?talera_menu=hub',{

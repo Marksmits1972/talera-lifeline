@@ -15,7 +15,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  const refs=(catalog,key)=>catalog.filter(owned).flatMap(row=>row.items.filter(item=>isVideo(item)&&item.key===key));
  const shape=row=>row?.payloadKey?JSON.stringify([row.key,row.payloadKey,row.metadata]):JSON.stringify([row?.key,row?.blob?.size,row?.blob?.type,row?.blob?.name,row?.blob?.lastModified]);
  const rawBlob=row=>{try{return decodeInline(row)?.blob??null}catch(_){return null}};
- const active=signal=>!signal?.aborted&&document.visibilityState!=='hidden';
+ const active=signal=>!signal||(!signal.aborted&&document.visibilityState!=='hidden');
  // Timeout means unknown, not a corrupt file: never replace a good still
  // just because a backgrounded or busy iPhone did not decode it in time.
  function inspectPoster(blob,signal){

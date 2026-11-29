@@ -2126,6 +2126,33 @@ document.addEventListener('visibilitychange',()=>{
 
 // The old immutable 7-Nov shell held 500 demonstrations and could reappear
 // whenever an iPhone session expired. NEVER serve that snapshot as a fallback.
+// Home uses the same unfiltered, edge-to-edge photo surface as the existing
+// mobile presentation. A white page backing behind a ready hero differs from
+// the presentation's #000 backing. Keep the separate light library sheet and
+// the existing native status-bar configuration: iOS owns its foreground.
+// No effect on desktop, an empty library, or the other Home tabs.
+function alignHomePhotoEdge(html,route){
+ if(route!=='/mijn-leven')return html;
+ for(const token of ['id="heroImage"','data-talera-hero="true"','id="sheet"','name="apple-mobile-web-app-status-bar-style" content="black-translucent"','viewport-fit=cover']){
+   assert.ok(html.includes(token),'HOME_PHOTO_EDGE_SOURCE_DRIFT: '+token);
+ }
+ assert.equal(html.split('</head>').length,2,'HOME_PHOTO_EDGE_HEAD_DRIFT');
+ assert.ok(!html.includes('id="talera-home-photo-edge"'),'HOME_PHOTO_EDGE_DUPLICATE');
+ const css=`<style id="talera-home-photo-edge">
+@media not all and (min-width:1024px) and (hover:hover) and (pointer:fine){
+ html[data-talera-hero="true"]:has(body[data-tab="mine"] #heroImage.ready),
+ html[data-talera-hero="true"] body[data-tab="mine"]:has(#heroImage.ready){
+   background-color:#000000!important;
+   transition:background-color 0s linear!important;
+ }
+ body[data-tab="mine"] .hero:has(#heroImage.ready)::after{
+   background:linear-gradient(180deg,rgba(7,20,34,0) 0%,rgba(9,30,48,.06) 34%,rgba(10,27,39,.25) 55%,rgba(7,23,36,.70) 100%);
+ }
+}
+</style>`;
+ return html.replace('</head>',()=>css+'</head>');
+}
+
 const guestPages={};
 const languageAssets=new Set();
 function localizeCore(html,route){const result=centralizeCoreLanguage(html,route);writeFileSync(path.join(publicDir,'__talera_free','assets',result.asset),result.engine,'utf8');languageAssets.add(result.asset);return result.html;}
@@ -2177,6 +2204,7 @@ for(const [route,filename] of Object.entries(routes)){
    (route!=='/present'||guest.includes('id="photoStage"')),
    'GUEST_ORIGINAL_ENTRY_DOM_MISSING');
  guest=installDesktopMemoryTransition(installDesktopPresentationLayout(installDesktopHomeLayout(guest,route),route),route);
+ guest=alignHomePhotoEdge(guest,route);
  guest=localizeCore(guest,route);
  if(route==='/tell')guest=installMemoryFirstEditor(guest,{authenticated:false});
  const guestFile=sha(guest)+'.html';
@@ -2230,6 +2258,7 @@ for(const [route,filename] of Object.entries(routes)){
  html=installDesktopMemoryTransition(installDesktopPresentationLayout(installDesktopHomeLayout(html,route),route),route);
  if(route==='/mijn-leven')html=installCharacteristicSearchHome(html);
  if(route==='/present')html=installCharacteristicSearchPresentation(html);
+ html=alignHomePhotoEdge(html,route);
  html=localizeCore(html,route);
  if(route==='/present')html=installOrdinaryPhotoPause(html);
  html=installVoiceOrb(html,route);

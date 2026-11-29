@@ -313,8 +313,57 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   await page.locator('#talera-desktop-present-link').waitFor({state:'hidden'});
   const home=await page.evaluate(()=>({width:innerWidth,sheet:document.getElementById('sheet').getBoundingClientRect().width,
    hero:document.querySelector('.hero').getBoundingClientRect().width,
+   sheetBacking:getComputedStyle(document.getElementById('sheet')).backgroundColor,
    desktop:matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)').matches}));
   assert.ok(!home.desktop&&close(home.sheet,home.width)&&close(home.hero,home.width),'Original mobile Home geometry '+JSON.stringify(home));
+  // A signed-out/empty Home keeps its original light backing. Use this
+  // same mobile context with its disposable account and a real stored photo
+  // to exercise the actual Home photo selection, not a second app.
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor),'rgb(255, 255, 255)');
+  await mobile.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',
+   path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
+  await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>!!window.TaleraMemories?.save);
+  const mobilePhotoId=await page.evaluate(async()=>{
+   const canvas=document.createElement('canvas');canvas.width=240;canvas.height=320;
+   const ctx=canvas.getContext('2d');
+   ctx.fillStyle='#f5e8cd';ctx.fillRect(0,0,120,320);
+   ctx.fillStyle='#142c48';ctx.fillRect(120,0,120,320);
+   const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));
+   const row=await window.TaleraMemories.save({
+    title:'Home photo edge regression',date:new Date().toISOString().slice(0,10),
+    time:'12:00:00',text:'Synthetic local layout fixture',tags:[]
+   },[new File([blob],'home-edge-regression.png',{type:'image/png'})]);
+   return row.id;
+  });
+  await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(id=>{
+   const photo=document.getElementById('heroImage');
+   return photo?.complete&&photo.naturalWidth===240&&photo.classList.contains('ready')&&
+    document.getElementById('heroCaption')?.dataset.presentHref==='/present?memory='+encodeURIComponent(id);
+  },mobilePhotoId,{timeout:20000});
+  const edge=await page.evaluate(()=>{
+   const photo=document.getElementById('heroImage'),hero=photo.closest('.hero'),sheet=document.getElementById('sheet');
+   const style=getComputedStyle(photo),rect=photo.getBoundingClientRect(),panel=sheet.getBoundingClientRect();
+   return {
+    x:rect.left,y:rect.top,width:rect.width,height:rect.height,viewportWidth:innerWidth,viewportHeight:innerHeight,
+    fit:style.objectFit,position:style.objectPosition,filter:style.filter,mask:style.maskImage,
+    heroTint:getComputedStyle(hero,'::after').backgroundImage,heroFilter:getComputedStyle(hero).filter,
+    backing:getComputedStyle(document.documentElement).backgroundColor,
+    bodyBacking:getComputedStyle(document.body).backgroundColor,
+    sheetBacking:getComputedStyle(sheet).backgroundColor,sheetBottom:panel.bottom,
+    status:document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content,
+    viewport:document.querySelector('meta[name="viewport"]').content
+   };
+  });
+  assert.ok(close(edge.x,0)&&close(edge.y,0)&&close(edge.width,edge.viewportWidth)&&close(edge.height,edge.viewportHeight),'Uninterrupted mobile Home photo plane '+JSON.stringify(edge));
+  assert.equal(edge.fit,'cover');assert.equal(edge.position,'50% 35%');
+  assert.equal(edge.filter,'none');assert.equal(edge.heroFilter,'none');assert.equal(edge.mask,'none');
+  assert.match(edge.heroTint,/rgba\(7, 20, 34, 0\) 0%/);
+  assert.equal(edge.backing,'rgb(0, 0, 0)');assert.equal(edge.bodyBacking,'rgb(0, 0, 0)');
+  assert.ok(close(edge.sheetBottom,edge.viewportHeight)&&edge.sheetBacking===home.sheetBacking,'Existing light sheet still reaches the bottom '+JSON.stringify(edge));
+  assert.equal(edge.status,'black-translucent');assert.match(edge.viewport,/viewport-fit=cover/);
+  console.log('TALERA_MOBILE_HOME_PHOTO_EDGE_PASS',JSON.stringify(edge));
   await page.goto(origin+'/present',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>!!document.getElementById('surface'));
   const presentation=await page.evaluate(()=>({width:innerWidth,surface:document.getElementById('surface').getBoundingClientRect().width,photoFit:getComputedStyle(document.getElementById('memoryPhotoA')).objectFit}));

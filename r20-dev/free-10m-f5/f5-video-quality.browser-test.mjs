@@ -41,10 +41,17 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   for(let i=0;i<180;i++){
    const result=await page.evaluate(async count=>{
     const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-    return d.catalog?.some(g=>g.media?.length===count)&&d.originals.filter(([,v])=>v instanceof Blob).length>=count&&
-     !document.body.innerText.includes('Import nog niet klaar');
+    const error=document.getElementById('error')?.textContent||'';
+    if(count===3&&/nog niet veilig bewaard|Opslaan mislukt|Import nog niet klaar/i.test(error)){
+     // Existing synthetic-picker trace records the actual IDB request error,
+     // operation and key; never output a real media's bytes.
+     return {failure:error,trace:window.__taleraIdbTestTrace?.slice(-70)||[]};
+    }
+    return {ready:d.catalog?.some(g=>g.media?.length===count)&&d.originals.filter(([,v])=>v instanceof Blob).length>=count&&
+     !document.body.innerText.includes('Import nog niet klaar')};
    },count);
-   if(result)return;
+   if(result.failure)throw Error('VIDEO_QUALITY_REAL_IDB_FAILURE '+JSON.stringify(result));
+   if(result.ready)return;
    await new Promise(r=>setTimeout(r,1000));
   }
   throw Error('VIDEO_QUALITY_DRAFT_TIMEOUT: '+(await page.locator('body').innerText()).slice(0,600));

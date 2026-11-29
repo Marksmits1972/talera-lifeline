@@ -93,6 +93,8 @@ const oldLogical=pool.logicalRows([rowFor(planA),rowFor(planB),physical,{key:'ra
 const logical=pool.logicalRows([rowFor(planA),rowFor(planB),binaryPhysical,{key:'raw-old',blob:video}]);
 assert.deepEqual(await logical[0].blob.arrayBuffer(),await oldLogical[0].blob.arrayBuffer());
 const inline=await pool.encodeInline({key:'draft',blob:renamed});
+const observerFailure=await pool.encodeInline({key:'draft',blob:renamed},()=>{throw Error('UI observer')});
+assert.ok(await identicalLibraryFile({key:'draft',blob:renamed},pool.decodeInline(observerFailure)));
 assert.equal(inline.blob,undefined);
 assert.deepEqual(await pool.decodeInline(inline).blob.arrayBuffer(),await renamed.arrayBuffer());
 assert.equal(pool.decodeInline(inline).blob.lastModified,renamed.lastModified);
@@ -195,7 +197,10 @@ for(let n=0;n<testSize;n+=block.size)largeParts.push(block.slice(0,Math.min(bloc
 const largeVideo=new File(largeParts,'large.mov',{type:'video/quicktime',lastModified:123456});
 const nativePool=createOriginalPayloadStorage({nativeVideoBlobs:true});
 const binaryPool=createOriginalPayloadStorage({nativeVideoBlobs:false});
-const largeDraft=await nativePool.encodeInline({key:'large-draft',blob:largeVideo});
+const copiedChunks=[];
+const largeDraft=await nativePool.encodeInline({key:'large-draft',blob:largeVideo},(done,total)=>copiedChunks.push([done,total]));
+assert.deepEqual(copiedChunks,Array.from({length:Math.ceil(testSize/block.size)},(_,i)=>[Math.min(testSize,(i+1)*block.size),testSize]));
+console.log('TALERA_BATCH_COPY_PROGRESS_REAL_CHUNKS_PASS');
 assert.deepEqual(Object.keys(largeDraft).sort(),['blob','key']);
 assert.notEqual(largeDraft.blob,largeVideo,'Store an owned file, not the picker File object');
 assert.ok(await identicalLibraryFile({key:'large-draft',blob:largeVideo},binaryPool.decodeInline(largeDraft)));

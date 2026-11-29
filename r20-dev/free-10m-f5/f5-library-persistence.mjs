@@ -85,7 +85,7 @@ export function createOriginalPayloadStorage({nativeVideoBlobs=globalThis.naviga
  }
  // Technical draft/preview Blob values use the same binary compatibility
  // adapter; non-media manifest/cache objects retain their original shape.
- async function encodeInline(row){
+ async function encodeInline(row,onProgress){
   if(!(row?.blob instanceof Blob))return row;
   if(Object.keys(row).sort().join(',')!=='blob,key')failFormat('inline-row-shape');
   const parts=[],native=largeVideo(row.blob);
@@ -95,6 +95,7 @@ export function createOriginalPayloadStorage({nativeVideoBlobs=globalThis.naviga
    if(bytes.byteLength!==end-offset)failFormat('inline-incomplete-bytes');
    // Own the bytes; never keep slices tied to a transient picker or archive.
    parts.push(native?new Blob([bytes]):bytes);
+   if(typeof onProgress==='function')try{onProgress(end,row.blob.size)}catch{} // UI cannot invalidate a byte-owned write.
   }
   if(native)return {key:row.key,blob:fileFromParts(parts,originalMetadata(row.blob),row.blob.size)};
   return {key:row.key,binaryParts:parts,metadata:originalMetadata(row.blob)};

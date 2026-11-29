@@ -29,7 +29,7 @@ assert.ok(storage&&storage.includes('async function save(input,uploads,editId,ca
 assert.ok(storage.includes('if(existing&&canonicalIds===undefined)for('));
 assert.ok(storage.includes("taleraPayload.writePlans(tx.objectStore('files'),fresh"));
 assert.ok(edited.includes("draftWriteRows:writeDraftRows,draftDeleteKeys:deleteDraftKeys,"));
-assert.ok(edited.includes("async function writeFiles(entries){if(!taleraDraftCatalogReadable)")&&edited.includes("return mem.draftWriteRows(entries.map("));
+assert.ok(edited.includes("async function writeFiles(entries,onProgress){if(!taleraDraftCatalogReadable)")&&edited.includes("return mem.draftWriteRows(entries.map(")&&edited.includes("onProgress(key.slice(PREFIX.length),done,total)"));
 assert.ok(edited.includes("async function deleteFiles(ids){if(!taleraDraftCatalogReadable)")&&edited.includes("return mem.draftDeleteKeys(ids.map("));
 assert.ok(!edited.includes("async function writeFiles(entries){const db=await dbOpen()"));
 assert.ok(edited.includes("draftReadPayload:readDraftPayload,"));

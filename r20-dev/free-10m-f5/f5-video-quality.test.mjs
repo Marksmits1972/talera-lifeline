@@ -48,3 +48,29 @@ test('unsupported HDR is preserved, never silently flattened',async()=>{
  const r=await optimizeVideo(file,'1080',{loadMedia:async()=>media});
  assert.equal(r.file,file);assert.equal(r.reason,'HDR_OR_ALPHA_UNVERIFIED');assert.equal(disposed,1);
 });
+
+test('batch progress is byte-weighted, monotonic, capped before actual save and safe to cancel',async()=>{
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+ const src=readFileSync(new URL('./f5-media-import-progress.mjs',import.meta.url),'utf8');
+ const start=src.indexOf('let taleraBatch=null;'),end=src.indexOf('\n\`;',start);
+ assert.ok(start>=0&&end>start);
+ const values=[];
+ const ring={classList:{remove(){}},setAttribute(k,v){if(k==='aria-valuenow')values.push(Number(v))}};
+ const ctx={kind:f=>f.kind,DOMException,setTimeout,ring};
+ runInNewContext(src.slice(start,end)+`
+ taleraBatch={ids:new Map(),root:{hidden:true},ring,fill:{style:{}},value:{},valueNow:-1,total:0,cancelled:false,locked:false};
+ taleraBatchConfigure([['small',{size:20,kind:'photo'}],['big',{size:80,kind:'video'}]],'720');
+ taleraBatchConversion('big',50);
+ taleraBatchConversion('big',25);
+ taleraBatchConversion('big',100);
+ taleraBatchCopied('small',20,20);
+ taleraBatchCopied('big',20,40);
+ taleraBatchCopied('big',40,40);
+ `,ctx);
+ assert.deepEqual(values,[0,22,44,55,77,99]);
+ await runInNewContext("taleraBatchComplete(Promise.reject(Error('save rejected')))",ctx);
+ assert.equal(values.at(-1),99,'Failure must never show 100%');
+ await runInNewContext("taleraBatchComplete(Promise.resolve())",ctx);
+ assert.equal(values.at(-1),100,'Only resolved existing save permits 100%');
+ assert.throws(()=>runInNewContext("taleraBatch.cancelled=true;taleraBatchCheck()",ctx),{name:'AbortError'});
+});

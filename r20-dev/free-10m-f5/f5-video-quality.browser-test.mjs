@@ -183,6 +183,52 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.deepEqual(backup,{size,stories:1});
   console.log('TALERA_LARGE_VIDEO_EXISTING_BACKUP_RESTORE_PASS',JSON.stringify({webkit,size}));
  }
+ // A single actual picker selection with one small photo and one larger
+ // video, not two separate imports. The original save and existing group
+ // cap remain in force; all prior bytes and identifiers are still checked.
+ {
+  await choose('original');
+  const png=await page.evaluate(async()=>{
+   const canvas=document.createElement('canvas');canvas.width=12;canvas.height=12;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#d87d23';ctx.fillRect(0,0,12,12);
+   const b=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   return [...new Uint8Array(await b.arrayBuffer())];
+  });
+  const photo=Buffer.from(png),padding=Buffer.alloc(10*1024*1024);
+  padding.writeUInt32BE(padding.length,0);padding.write('free',4);
+  const video=Buffer.concat([bytes,padding]);
+  await page.evaluate(()=>{
+   window.__taleraBatchTest={values:[],panels:0,visible:false};
+   let prior=null;
+   new MutationObserver(()=>{
+    const panel=document.querySelector('.talera-batch-progress');
+    if(panel&&panel!==prior){window.__taleraBatchTest.panels++;prior=panel}
+    if(!panel)return;
+    const ring=panel.querySelector('[role=progressbar]'),v=ring.getAttribute('aria-valuenow');
+    if(v!==null&&Number(v)!==window.__taleraBatchTest.values.at(-1))window.__taleraBatchTest.values.push(Number(v));
+    if(panel.getBoundingClientRect().width>100)window.__taleraBatchTest.visible=true;
+   }).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  });
+  await page.locator('#taleraV9AddMediaInput').setInputFiles([
+   {name:'batch-mixed-photo.png',mimeType:'image/png',buffer:photo},
+   {name:'batch-mixed-video.mp4',mimeType:'video/mp4',buffer:video}
+  ]);
+  await awaitDraft(5);
+  await page.locator('.talera-batch-progress').waitFor({state:'detached',timeout:30000});
+  const outcome=await page.evaluate(async()=>{
+   const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+   const files=[];
+   for(const [,f] of d.originals.filter(([,f])=>f.name.startsWith('batch-mixed-')))files.push([f.name,Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('')]);
+   return {...window.__taleraBatchTest,files};
+  });
+  assert.equal(outcome.panels,1,'One overlay for the whole selection');
+  assert.ok(outcome.visible,'The overlay must be visible');
+  assert.equal(outcome.values.at(-1),100);
+  assert.ok(outcome.values.some(v=>v>0&&v<99),'Actual intermediate progress required');
+  assert.deepEqual(outcome.values,[...outcome.values].sort((a,b)=>a-b));
+  assert.deepEqual(Object.fromEntries(outcome.files),{'batch-mixed-photo.png':createHash('sha256').update(photo).digest('hex'),'batch-mixed-video.mp4':createHash('sha256').update(video).digest('hex')});
+  console.log('TALERA_BATCH_MIXED_SELECTION_REAL_PROGRESS_PASS',JSON.stringify({webkit,values:outcome.values}));
+ }
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');

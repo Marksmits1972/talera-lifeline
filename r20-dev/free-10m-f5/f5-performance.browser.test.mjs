@@ -100,6 +100,25 @@ try{
      await cdp.detach();
     }
     console.log('TALERA_PERFORMANCE_RAPID',JSON.stringify({sample,engine,count,steps:seq.length,before,after,jsHeapBytes,finalCorrect:true,notNativeMemory:true}));
+    // Return to an early record after the inactivity-retention pass. This
+    // verifies recreated temporary media, not merely reduced URL counts.
+    const early=seq[0],returnStart=performance.now();
+    const discarded=await page.evaluate(id=>{
+     const rt=window.__taleraTimelineRuntime,m=rt.findMemory({storyId:id});
+     if(!m)throw Error('Early fixture absent from real timeline');
+     const wasUnhydrated=!!m._photoLoading;
+     rt.setCenter(m.ms);rt.writeMemory(m);rt.draw();return wasUnhydrated;
+    },early);
+    await page.waitForFunction(presentReady,early,{timeout:30000});
+    const color=await page.evaluate(id=>{
+     const m=window.__taleraTimelineRuntime.currentMemory();
+     if(m.storyId!==id)throw Error('Wrong return story');
+     const image=[...document.querySelectorAll('#photoStage img')].find(x=>x.src===m.image&&x.complete&&x.naturalWidth);
+     const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(image,0,0,1,1);return [...x.getImageData(0,0,1,1).data].slice(0,3);
+    },early);
+    assert.ok(Math.abs(color[0]-0)<12&&Math.abs(color[1]-60)<12&&Math.abs(color[2]-160)<12,'Wrong photo pixels after distant return: '+color.join(','));
+    console.log('TALERA_PERFORMANCE_RETURN_EARLY',JSON.stringify({sample,engine,count,discarded,readyMs:performance.now()-returnStart,correctPixels:true}));
+
    }
    const editStart=performance.now();
    await page.goto(origin+'/tell?edit='+encodeURIComponent(selected),{waitUntil:'domcontentloaded'});
@@ -144,11 +163,18 @@ try{
     assert.equal(mixed.sha,expected,'4K original bytes changed');assert.equal(mixed.videoBytes,bytes.length);
     const start=performance.now();
     await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.id),{waitUntil:'domcontentloaded'});
-    let videoReadyMs=null,videoError=null;
+    let videoReadyMs=null,videoError=null,videoTrace=null;
     try{
      await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&Array.from(document.querySelectorAll('video')).some(v=>v.src.startsWith('blob:')&&v.readyState>=2&&v.videoWidth===3840&&v.videoHeight===2160),mixed.id,{timeout:25000});
      videoReadyMs=performance.now()-start;
-    }catch(e){videoError=e.message.slice(0,160)}
+    }catch(e){
+     videoError=e.message.slice(0,160);
+     videoTrace=await page.evaluate(()=>{
+      const m=window.__taleraTimelineRuntime?.currentMemory?.();
+      return {active:m?.storyId||null,loading:m?._photoLoading,frames:m?._zeroFrames?.map(f=>({kind:f.kind,hasCover:!!f.url})),
+       videos:Array.from(document.querySelectorAll('video')).map(v=>({src:v.src.startsWith('blob:'),ready:v.readyState,network:v.networkState,paused:v.paused,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,message:v.error?.message?.slice(0,150)||null}))};
+     }).catch(()=>null);
+    }
     const voiceStart=performance.now();
     await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.voiceId),{waitUntil:'domcontentloaded'});
     let voiceReadyMs=null,voiceError=null;
@@ -156,7 +182,7 @@ try{
      await page.waitForFunction(id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a&&a.readyState>=2&&a.src.startsWith('blob:')},mixed.voiceId,{timeout:25000});
      voiceReadyMs=performance.now()-voiceStart;
     }catch(e){voiceError=e.message.slice(0,160)}
-    console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,voiceError}));
+    console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,videoTrace,voiceError}));
     if(videoError||voiceError)failures.push(Error('Could not measure actual decoded active video/voice; see TALERA_PERFORMANCE_MIXED'));
    }
 

@@ -6,13 +6,14 @@ import {referencePages} from './generated/public-template-map.mjs';
 const load=route=>readFileSync('r20-dev/free-10m-delivery/public'+referencePages[route],'utf8');
 const present=load('/present'),home=load('/mijn-leven');
 const slice=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
-const readWarm=slice(present,' async function warmFirstPhoto(memory,decodeMissingVideo=true){',' function f5ScheduleWarm(){');
+const readWarm=slice(present,' async function warmFirstPhoto(memory,decodeMissingVideo=true){',' window.__taleraAdoptPlayedCover=');
 let reads=0,release,revoked=[];
 const store={displayUrl:async()=>{reads++;return new Promise(r=>release=r)}};
 const create=new Function('store','URL','Blob',`
  const presentationLibrary=store;
  let f5PresentationClosed=false;
  const f5WarmReads=new Map();
+ const f5TouchFrames=()=>{};
  ${readWarm}
  return {read:warmFirstPhoto,close:()=>{f5PresentationClosed=true}};
 `);
@@ -86,7 +87,7 @@ console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');
 
 const hydrationHelpers=slice(present,' let f5VoiceRead=null,f5VoiceBusy=false;',' let currentPresentation=null');
 const hydration=slice(present,' async function hydrate(memory){',' function disposePresentation(){');
-const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0};
+const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0,covers:0};
 const hydrationApi=new Function('control','URL','Blob',`
  let f5PresentationClosed=false;
  const loaded=new Map(),pending=new Map();
@@ -96,7 +97,8 @@ const hydrationApi=new Function('control','URL','Blob',`
   displayUrl(key){control.read.push(key);return key==='slow'?new Promise(r=>control.slow=r):Promise.resolve('blob:'+key)},
   blob(key){control.voiceReads.push(key);return key==='voice'?new Promise(r=>control.voice=r):Promise.resolve(new Blob(['voice']))}
  };
- const warmFirstPhoto=async()=>{},placeholder='placeholder',videoPoster='poster',taleraClosedMakeCover=()=>{};
+ const f5TouchFrames=()=>{};
+ const warmFirstPhoto=async()=>{},placeholder='placeholder',videoPoster='poster',taleraClosedMakeCover=()=>control.covers++;
  ${hydrationHelpers}
  ${hydration}
  return {hydrate,voice:f5ReadActiveVoice,loaded,pending,switchTo:m=>{control.current=m;if(f5VoiceRead&&f5VoiceRead.id!==m?.id)f5VoiceRead=null}};
@@ -113,6 +115,10 @@ control.voice(new Blob(['old']));await new Promise(r=>setTimeout(r,0));
 await hydrationApi.hydrate(current);assert.equal(current._photoLoading,false);
 assert.deepEqual(control.voiceReads,['voice','voice2']);
 const voice=await hydrationApi.voice(current,'voice2');assert.equal(await voice.text(),'voice');assert.equal(control.voiceReads.length,2);
+const ordinaryVideo={id:'active-video',_taleraLocal:true,_photoLoading:true,_zeroItems:[{key:'video-no-poster',kind:'video'}]};
+hydrationApi.switchTo(ordinaryVideo);await hydrationApi.hydrate(ordinaryVideo);
+assert.equal(ordinaryVideo._zeroFrames[0].url,null);
+assert.equal(control.covers,0,'Do not start a competing hidden decoder for the active ordinary original');
 console.log('TALERA_ACTIVE_FRAME_AND_VOICE_PREPARATION_PASS: superseded second cover released, no third cover read, active audio read once and prepared without early playback');
 const year=slice(home,'let homeClosed=false;','const render=(year,moveHero)=>');
 const yearTimers=new Map();let yearTimerId=0,yearJobs=0;
@@ -125,3 +131,74 @@ yearApi.push({img:newImage,run:async()=>{yearJobs++}});yearApi.pumpYearThumbs(65
 for(const fn of yearTimers.values())fn();
 assert.equal(yearJobs,1,'only latest year loads after input debounce');
 console.log('TALERA_YEAR_COVER_REPLACE_QUEUE_PASS');
+const originalRead=slice(present,'const f5OriginalReads=new Map();','async function f5ReadOriginalBlob(key){');
+const originalFactory=new Function('f5ReadOriginalBlob','window',originalRead+';return blob');
+let originalCalls=0;const originalResolvers=[];
+const originalMock=()=>{originalCalls++;return new Promise(r=>originalResolvers.push(r))};
+const accountOne=originalFactory(originalMock,{addEventListener(){}});
+const accountTwo=originalFactory(originalMock,{addEventListener(){}});
+const key='local-technical:0',canonicalA=accountOne(key),canonicalB=accountOne(key),distinctAccount=accountTwo(key);
+assert.equal(originalCalls,2,'same account and original: one read; another scope: separate read');
+const bytes1=new Blob(['canonical-original']),bytes2=new Blob(['another-account']);
+originalResolvers.shift()(bytes1);originalResolvers.shift()(bytes2);
+assert.strictEqual(await canonicalA,bytes1);assert.strictEqual(await canonicalB,bytes1);assert.strictEqual(await distinctAccount,bytes2);
+const sidecarA=accountOne(key+':phone-v1'),sidecarB=accountOne(key+':phone-v1');
+assert.equal(originalCalls,4,'Do not conflate mutable sidecar read and new write');
+originalResolvers.shift()(bytes1);originalResolvers.shift()(bytes1);await Promise.all([sidecarA,sidecarB]);
+const freshCanonical=accountOne(key);assert.equal(originalCalls,5,'No cache after completed original read');
+originalResolvers.shift()(bytes1);await freshCanonical;
+console.log('TALERA_CANONICAL_ORIGINAL_SINGLE_FLIGHT_PASS');
+
+const retention=slice(present,' const f5RecentFrames=new Map();',' let f5VoiceRead=null,f5VoiceBusy=false;');
+const retentionControl={active:'story-0',moving:false,revoked:[],elements:[{src:'blob:story-1',getAttribute:()=>null}]};
+const retentionApi=new Function('control','URL',`
+ let f5PresentationClosed=false;
+ const loaded=new Map(),pending=new Map(),f5WarmReads=new Map();
+ const runtime={currentMemory:()=>({id:control.active}),isMoving:()=>control.moving};
+ const window={},document={querySelectorAll:()=>control.elements};
+ const placeholder='placeholder',videoPoster='video';
+ const setTimeout=()=>1;
+ ${retention}
+ return {loaded,pending,setWanted:ids=>f5WantedCovers=new Set(ids),touch:f5TouchFrames,trim:f5TrimRetainedFrames,recent:f5RecentFrames};
+`)(retentionControl,{revokeObjectURL:u=>retentionControl.revoked.push(u)});
+const models=Array.from({length:30},(_,i)=>({
+ id:'story-'+i,_taleraLocal:true,_photoLoading:false,_taleraFirstWarm:{key:'media-'+i,url:'blob:story-'+i},
+ _zeroItems:[{key:'media-'+i,kind:'photo'}],_taleraNarrationCues:[{t:100,index:0,mediaId:'media-'+i}],
+ photos:['blob:story-'+i],_zeroFrames:[{key:'media-'+i,url:'blob:story-'+i}],image:'blob:story-'+i
+}));
+for(const m of models){retentionApi.loaded.set(m.id,[m.image]);retentionApi.touch(m)}
+retentionApi.setWanted(['story-2']);retentionApi.pending.set('story-3',Promise.resolve());
+retentionApi.trim();
+assert.equal(retentionApi.recent.size,18);
+for(let i=0;i<4;i++){assert.ok(retentionApi.loaded.has('story-'+i));assert.ok(!retentionControl.revoked.includes('blob:story-'+i))}
+assert.equal(models[4]._photoLoading,true);assert.deepEqual(models[4]._zeroItems,[{key:'media-4',kind:'photo'}]);
+assert.deepEqual(models[4]._taleraNarrationCues,[{t:100,index:0,mediaId:'media-4'}]);
+assert.equal(models[4].image,'placeholder');assert.equal(retentionControl.revoked.length,12);
+console.log('TALERA_RETAINED_FRAME_WINDOW_PASS: cap 18 inactive/selected/warm records, 12 released, active/attached/nearby/pending protected, original IDs and cue metadata retained');
+
+const adoption=slice(present,' window.__taleraAdoptPlayedCover=',' function f5ScheduleWarm(){');
+const adoptionControl={current:null,reads:0,created:0,decoderCalls:0,resolve:null};
+const adoptionApi=new Function('control','URL','Blob',`
+ let f5PresentationClosed=false;
+ const window={},loaded=new Map();
+ const runtime={currentMemory:()=>control.current};
+ const presentationLibrary={blob:async()=>{control.reads++;return new Promise(r=>control.resolve=r)}};
+ const f5TouchFrames=()=>{},taleraClosedMakeCover=()=>control.decoderCalls++;
+ ${adoption}
+ return {loaded,adopt:window.__taleraAdoptPlayedCover,fallback:window.__taleraTryMissingPosterAfterFailure};
+`)(adoptionControl,{createObjectURL:()=>{adoptionControl.created++;return 'blob:adopted'}},Blob);
+const playing={id:'active',_photoIndex:0,_zeroFrames:[{kind:'video',key:'first-video',url:null}],photos:['placeholder']};
+adoptionControl.current=playing;adoptionApi.loaded.set(playing.id,[]);
+const adoptionTask=adoptionApi.adopt(playing,'first-video',0);
+adoptionControl.resolve(new Blob(['jpeg'],{type:'image/jpeg'}));await adoptionTask;
+assert.equal(playing.image,'blob:adopted');assert.equal(playing._zeroFrames[0].url,'blob:adopted');
+assert.deepEqual(adoptionApi.loaded.get(playing.id),['blob:adopted']);
+assert.equal(adoptionControl.decoderCalls,0);
+const switched={id:'switched',_zeroFrames:[{kind:'video',key:'second',url:null}],photos:[]};
+adoptionControl.current=switched;adoptionApi.loaded.set(switched.id,[]);
+const lateAdopt=adoptionApi.adopt(switched,'second',0);adoptionControl.current=playing;
+adoptionControl.resolve(new Blob(['jpeg'],{type:'image/jpeg'}));await lateAdopt;
+assert.equal(adoptionControl.created,1,'No late temporary URL after changing active memory');
+adoptionApi.fallback(switched,0);assert.equal(adoptionControl.decoderCalls,0);
+adoptionControl.current=switched;adoptionApi.fallback(switched,0);assert.equal(adoptionControl.decoderCalls,1);
+console.log('TALERA_ACTIVE_NATIVE_VIDEO_POSTER_PRIORITY_PASS');

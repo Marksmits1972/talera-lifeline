@@ -27,6 +27,25 @@ async function displayBlob(key){
 function f5ClearDisplayReads(){f5DisplayReads.clear()}
 window.addEventListener('pagehide',f5ClearDisplayReads);
 async function f5ReadDisplayBlob(key){`,'DISPLAY_IN_FLIGHT');
+ // Only account-owned canonical original IDs, never mutable sidecars,
+ // draft rows, manifests, or preview-policy requests. The existing
+ // mediaUrl() still creates a separate URL for each consumer. This avoids
+ // materializing a large original twice when its poster repair and active
+ // player start together, without changing the logical library.
+ if(route==='/present'){
+  const original='async function blob(key){const db=await open();';
+  html=replaceOnce(html,original,String.raw`const f5OriginalReads=new Map();
+async function blob(key){
+ const id=String(key||'');
+ if(!/^local-[a-z0-9-]+:(?:[0-9]+|new-[a-z0-9-]+)$/i.test(id))return f5ReadOriginalBlob(id);
+ if(f5OriginalReads.has(id))return f5OriginalReads.get(id);
+ const task=f5ReadOriginalBlob(id);
+ f5OriginalReads.set(id,task);
+ try{return await task}finally{if(f5OriginalReads.get(id)===task)f5OriginalReads.delete(id)}
+}
+window.addEventListener('pagehide',()=>f5OriginalReads.clear(),{once:true});
+async function f5ReadOriginalBlob(key){const db=await open();`,'ORIGINAL_MEDIA_IN_FLIGHT');
+ }
  if(route!=='/mijn-leven')return html;
  // Only simultaneous catalog reads. No long-lived snapshot; a later refresh
  // (including after editing, restore, logout) always reads the actual store.
@@ -207,6 +226,49 @@ export function optimizeExistingPresentation(html){
  let f5WarmQueue=[],f5WarmTimer=null,f5WarmBusy=false;
  // Hydrate the active story only. Abort obsolete I/O between reads; retain
  // the first-cover URL because the existing timeline may still paint it.
+ const f5RecentFrames=new Map();
+ const f5RetainedLimit=18; // bounded inactive cover/frame records, not a data limit.
+ let f5TrimTimer=null,f5WantedCovers=new Set();
+ function f5TouchFrames(memory){
+   if(!memory?._taleraLocal||memory._taleraReceived)return;
+   f5RecentFrames.delete(memory.id);f5RecentFrames.set(memory.id,memory);
+   if(f5RecentFrames.size>f5RetainedLimit)f5ScheduleTrim();
+ }
+ function f5ScheduleTrim(){
+   if(f5PresentationClosed||f5TrimTimer!==null)return;
+   f5TrimTimer=setTimeout(()=>{
+    f5TrimTimer=null;
+    if(f5PresentationClosed)return;
+    if(runtime.isMoving()||window.__taleraBandRolling){f5ScheduleTrim();return}
+    f5TrimRetainedFrames();
+   },450);
+ }
+ function f5TrimRetainedFrames(){
+   const active=runtime.currentMemory()?.id;
+   const attached=[];
+   for(const el of document.querySelectorAll('[src], [poster], [style*="blob:"]')){
+    for(const value of [el.src,el.currentSrc,el.poster,el.getAttribute('src'),el.getAttribute('style')])
+     if(typeof value==='string'&&value.includes('blob:'))attached.push(value);
+   }
+   for(const [id,memory] of f5RecentFrames){
+    if(f5RecentFrames.size<=f5RetainedLimit)break;
+    if(id===active||f5WantedCovers.has(id)||pending.has(id)||
+       f5WarmReads.has(id+':still')||f5WarmReads.has(id+':decode'))continue;
+    const warm=memory._taleraFirstWarm?.url;
+    const urls=[...new Set([...(loaded.get(id)||[]),warm].filter(u=>u&&u.startsWith('blob:')))];
+    // A previous frame/overlay may still be connected; never revoke it
+    // simply because the timeline now reports a different memory.
+    if(urls.some(url=>attached.some(value=>value.includes(url))))continue;
+    if(!urls.length){f5RecentFrames.delete(id);continue}
+    for(const url of urls)URL.revokeObjectURL(url);
+    loaded.delete(id);f5RecentFrames.delete(id);
+    memory._taleraFirstWarm=null;
+    memory.photos=[];memory._zeroFrames=[];memory._taleraFrames=[];
+    memory._photoIndex=0;memory._photoLoading=true;
+    memory.image=memory._zeroItems?.find(x=>x.kind==='photo'||x.kind==='video')?.kind==='video'?videoPoster:placeholder;
+    memory.previewImage=memory.thumbnail=memory.image;
+   }
+ }
  let f5VoiceRead=null,f5VoiceBusy=false;
  function f5CurrentHydration(memory){
    return !f5PresentationClosed&&(memory._taleraReceived||runtime.currentMemory()?.id===memory.id);
@@ -248,9 +310,31 @@ export function optimizeExistingPresentation(html){
  one('   if(!url)return;\n   memory._taleraFirstWarm=',String.raw`   if(!url)return;
    if(f5PresentationClosed){URL.revokeObjectURL(url);return}
    memory._taleraFirstWarm=`,'LATE_WARM_RESULT');
+ one('   memory.previewImage=url;\n }','   memory.previewImage=url;\n   f5TouchFrames(memory);\n }','TOUCH_WARM_COVER');
  // The wheel produces a new desired set, not an ever-growing queue of old
  // positions. At most one optional read in flight and two queued covers.
- html=range(html,' const warmCoverPending=new Set();',' async function hydrate(memory){',String.raw` function f5ScheduleWarm(){
+ html=range(html,' const warmCoverPending=new Set();',' async function hydrate(memory){',String.raw` window.__taleraAdoptPlayedCover=async(memory,key,index)=>{
+   if(f5PresentationClosed||memory._taleraReceived||runtime.currentMemory()?.id!==memory.id)return;
+   const frame=memory._zeroFrames?.[index],urls=loaded.get(memory.id);
+   if(!frame||frame.key!==key||frame.url||!urls)return;
+   try{
+    const b=await presentationLibrary.blob(key+':phone-v1');
+    if(f5PresentationClosed||runtime.currentMemory()?.id!==memory.id||loaded.get(memory.id)!==urls||
+       frame.url||!(b instanceof Blob)||!b.size||!b.type.startsWith('image/'))return;
+    const url=URL.createObjectURL(b);urls.push(url);frame.url=url;
+    if(Array.isArray(memory.photos))memory.photos[index]=url;
+    if(index===0){memory.thumbnail=memory.previewImage=url}
+    if(memory._photoIndex===index)memory.image=url;
+    f5TouchFrames(memory);
+   }catch{}
+ };
+ window.__taleraTryMissingPosterAfterFailure=(memory,index)=>{
+   if(f5PresentationClosed||memory._taleraReceived||runtime.currentMemory()?.id!==memory.id)return;
+   const frame=memory._zeroFrames?.[index],urls=loaded.get(memory.id);
+   if(frame?.kind==='video'&&!frame.url&&urls)
+    void taleraClosedMakeCover(memory,frame,index,urls);
+ };
+ function f5ScheduleWarm(){
    if(f5PresentationClosed||f5WarmBusy||f5WarmTimer!==null||!f5WarmQueue.length)return;
    f5WarmTimer=setTimeout(async()=>{
     f5WarmTimer=null;
@@ -264,6 +348,7 @@ export function optimizeExistingPresentation(html){
  }
  window.__taleraPrewarmLocalCovers=memories=>{
    if(f5PresentationClosed)return;
+   f5WantedCovers=new Set(memories.filter(Boolean).map(m=>m.id));
    f5WarmQueue=memories.filter(m=>m?._taleraLocal&&!m._taleraFirstWarm&&!loaded.has(m.id)&&!pending.has(m.id)).slice(0,2);
    f5ScheduleWarm();
  };
@@ -280,6 +365,17 @@ export function optimizeExistingPresentation(html){
        f5PrepareVoice(memory);
        for(const item of memory._zeroItems.filter(x=>x.kind!=='audio')){
          if(!f5CurrentHydration(memory)){f5DiscardHydration(memory,urls);return}`,'HYDRATE_JOIN');
+ one('       loaded.set(memory.id,urls);','       loaded.set(memory.id,urls);f5TouchFrames(memory);','TOUCH_HYDRATED_FRAME');
+ one("       if(frames[0]?.kind==='video'&&!frames[0].url)\n         void taleraClosedMakeCover(memory,frames[0],0,urls);",String.raw`       if(frames[0]?.kind==='video'&&!frames[0].url){
+         // An ordinary owner video already starts its original native
+         // decoder. Its existing confirmed-frame repair supplies the
+         // poster; never launch a competing hidden 4K decoder here.
+         if(memory._taleraReceived||memory._zeroItems.some(x=>x.kind==='audio'))
+           void taleraClosedMakeCover(memory,frames[0],0,urls);
+       }`,'ACTIVE_VIDEO_BEFORE_POSTER');
+ one("void cache(key,video,valid).then(ok=>{posterDone=ok===true}", "void cache(key,video,valid).then(ok=>{posterDone=ok===true;if(posterDone&&valid())window.__taleraAdoptPlayedCover?.(memory,key,index)}",'ADOPT_REPAIRED_COVER');
+ one("          else closeOrdinaryVideo();\n        };","          else {closeOrdinaryVideo();window.__taleraTryMissingPosterAfterFailure?.(memory,index)}\n        };",'OPTIONAL_POSTER_AFTER_ERROR');
+
  one('         if(url)urls.push(url);\n         frames.push',String.raw`         if(!f5CurrentHydration(memory)){f5DiscardHydration(memory,urls,url);return}
          if(url)urls.push(url);
          frames.push`,'HYDRATE_ABORT');
@@ -303,12 +399,14 @@ export function optimizeExistingPresentation(html){
  one('const blob=await presentationLibrary.blob(voice.key);','const blob=await f5ReadActiveVoice(memory,voice.key);','ACTIVE_VOICE_READ');
  one(' function activate(memory){\n   if(window.__taleraSharePauseActive)return;',String.raw` function activate(memory){
    if(f5VoiceRead&&f5VoiceRead.id!==memory?.id)f5VoiceRead=null;
+   if(memory&&((loaded.get(memory.id)||[]).length||memory._taleraFirstWarm))f5TouchFrames(memory);
    if(f5PresentationClosed||window.__taleraSharePauseActive)return;`,'ACTIVATE_CLOSED');
  // Install the lifetime guard before the very first asynchronous catalog I/O,
  // not after boot. Existing cleanup of players/media still executes below.
  one(' runtime.subscribe(activate);\n try{',String.raw` runtime.subscribe(activate);
  window.addEventListener('pagehide',()=>{
    f5PresentationClosed=true;f5WarmQueue=[];f5VoiceRead=null;
+   if(f5TrimTimer!==null)clearTimeout(f5TrimTimer);f5RecentFrames.clear();f5WantedCovers.clear();
    if(f5WarmTimer!==null)clearTimeout(f5WarmTimer);
    f5WarmTimer=null;
  },{once:true});

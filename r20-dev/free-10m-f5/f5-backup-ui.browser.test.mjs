@@ -158,7 +158,11 @@ try{
  // Drive the SAME backup page and write/read actual browser-managed file
  // bytes. The picker UI is replaced by a controlled browser FileSystem handle
  // for automation only; external desktop user acceptance remains separate.
- await a.waitForFunction(()=>document.getElementById('storage-summary').textContent.includes('Herinneringen:'));
+ // The fixture database was seeded AFTER initial navigation. Refresh the
+ // same page's catalogue explicitly; no background polling is intended.
+ await a.locator('#storage-refresh').click();
+ await a.waitForFunction(()=>document.getElementById('storage-summary').textContent.includes('Herinneringen: 1'));
+ assert.match(await a.locator('#storage-summary').textContent(),/Van 3 mediabestanden is de omvang niet bekend/);
  assert.match(await a.locator('#storage-capacity').textContent(),/browseropslag|opslagschatting/);
  await a.evaluate(()=>{
   Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{

@@ -71,7 +71,7 @@ export function installVideoQualityEditor(html){
     const bytes=entries.reduce((sum,[,f])=>sum+f.size,0);
     if(qualityModule&&!await qualityModule.checkVideoStorage(bytes))throw Error(strings[8]);
   }
-  const taleraReportVideoFallback=()=>{if(taleraVideoFallbacks.length){const q=taleraVideoFallbacks.join(', ');showError(q+': '+taleraVideoFallbackText)}};
+  const taleraReportVideoFallback=()=>{if(taleraVideoFallbacks.length){const q=taleraVideoFallbacks.join(', ');showError([errorMsg,q+': '+taleraVideoFallbackText].filter(Boolean).join(' '))}};
   busy('Concept voorbereiden',rows.length+' beelden');`;
  html=once(html,start,replacement,'VIDEO_IMPORT_PREPARE_DRIFT');
  // Keep the pre-existing exact completion handlers unchanged: the Worker

@@ -1,5 +1,7 @@
 import {installLibraryVideoPosters} from './f5-library-video-posters.mjs';
 import {publicGuestUrl,rewriteWelcomeLink,stripLegacyDesignOpenGraph} from './f5-domain-links.mjs';
+import {installVideoQualityLimits,installVideoQualityEditor,installVideoQualityMenu} from './f5-video-quality-build.mjs';
+import {createRequire} from 'node:module';
 import {PREVIEW_SIZE,PREVIEW_LIMIT,validCompactJPEG,sanitizeCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {installCharacteristicSearchHome,installCharacteristicSearchPresentation} from './f5-topic-search.mjs';
 import {localizeEmbeddedPlayer} from './f5-embed-language-build.mjs';
@@ -2351,6 +2353,7 @@ for(const [route,filename] of Object.entries(routes)){
  if(route==='/present')html=installOrdinaryPhotoPause(html);
  html=installVoiceOrb(html,route);
  if(route==='/tell')html=installMemoryFirstEditor(html);
+ if(route==='/tell')html=installVideoQualityEditor(installVideoQualityLimits(html));
  html=installInternalPresentation(html,route);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
@@ -2430,6 +2433,7 @@ for(const name of paths){
  if(name==='/__clean/menu-integration.mjs'){
    writeFileSync(path.join(generated,'approved-menu-original.mjs'),first.body);
    shipped=rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(first.body))))))));
+   shipped=installVideoQualityMenu(shipped);
  }
  if(name==='/__clean/share-controller.mjs'){
    // Only the guest-link controller: seven days is the fixed duration.
@@ -2946,6 +2950,22 @@ async function taleraVerifiedGuestShareMime(item,original,position){
  }
  const filename=sha(shipped)+'.'+ext;
  writeFileSync(path.join(publicDir,'__talera_free','f5scripts',filename),shipped,'utf8');
+ scripts[name]='/__talera_free/f5scripts/'+filename;
+}
+// Self-host the pinned local encoder bridge. No CDN or media upload.
+const videoRequire=createRequire(import.meta.url);
+const mediaRoot=path.resolve(path.dirname(videoRequire.resolve('mediabunny')),'../..');
+const mediaPackage=JSON.parse(readFileSync(path.join(mediaRoot,'package.json'),'utf8'));
+assert.equal(mediaPackage.version,'1.66.0','VIDEO_CODEC_VERSION_DRIFT');
+const mediaLicense=readFileSync(path.join(mediaRoot,'LICENSE'),'utf8');
+const mediaModule=readFileSync(path.join(mediaRoot,'dist/bundles/mediabunny.min.mjs'),'utf8');
+const videoSources={
+ '/__clean/talera-video-quality.mjs':readFileSync(path.join(here,'f5-video-quality.mjs'),'utf8'),
+ '/__clean/talera-mediabunny.mjs':'/* Mediabunny 1.66.0; source https://github.com/Vanilagy/mediabunny/tree/v1.66.0\n'+mediaLicense.replaceAll('*/','* /')+'\n*/\n'+mediaModule
+};
+for(const [name,source] of Object.entries(videoSources)){
+ const filename=sha(source)+'.mjs';
+ writeFileSync(path.join(publicDir,'__talera_free','f5scripts',filename),source,'utf8');
  scripts[name]='/__talera_free/f5scripts/'+filename;
 }
 assert.ok(scripts['/__clean/menu-integration.mjs'],

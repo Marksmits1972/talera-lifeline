@@ -28,6 +28,15 @@ for(const map of [referencePages,guestPages]){
 const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs');
 const menu=readFileSync(publicRoot+verifiedPublicScripts['/__clean/menu-integration.mjs'],'utf8');
 assert.ok(menu.includes(WELCOME_URL),'Packaged menu must use the approved welcome destination');
+assert.ok(menu.includes('talera-video-quality')&&menu.includes('talera-video-quality-v1'),
+  'The existing settings menu must expose the local quality preference');
+for(const route of ['/__clean/talera-video-quality.mjs','/__clean/talera-mediabunny.mjs'])
+ assert.ok(readFileSync(publicRoot+verifiedPublicScripts[route],'utf8').length>100,'Missing local video module: '+route);
+const videoEditor=readFileSync(publicRoot+referencePages['/tell'],'utf8');
+assert.ok(videoEditor.includes('video:Infinity')&&videoEditor.includes("k==='photo'&&f.size>20*1024*1024"),
+ 'Remove the old video-only ceiling without changing the photo limit');
+assert.ok(videoEditor.includes('taleraReportVideoFallback')&&videoEditor.includes('video-sources-v1'),
+ 'Video fallback and duplicate-source recognition must be packaged in the real editor');
 
 const base='https://talera-design-cleanup-fase1-test-20261107.mark-a39.workers.dev';
 const build=readFileSync(root+'free-10m-delivery/build.mjs','utf8');

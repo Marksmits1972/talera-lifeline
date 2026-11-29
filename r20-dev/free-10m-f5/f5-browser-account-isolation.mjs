@@ -3183,8 +3183,11 @@ try{
        },files);
        if(record.items.length!==4)return {error:'missing original media in library'};
        const thumb=await photo('#cf9d44','existing-video-still.png');
-       if(!await window.TaleraMemories.cacheVideoPoster(record.items[3].key,thumb))
-         return {error:'cannot cache stored video thumbnail'};
+       // Deliberately non-decodable byte fixture: seed a previously stored
+       // legacy sidecar, and prove new writes reject its unproven fake frame.
+       if(await window.TaleraMemories.cacheVideoPoster(record.items[3].key,thumb))
+         return {error:'unproven video thumbnail accepted by guarded writer'};
+       await window.TaleraMemories.draftWriteRows([[record.items[3].key+':phone-v1',thumb]]);
        const thumbSha=Array.from(new Uint8Array(await crypto.subtle.digest(
          'SHA-256',await thumb.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
        const cues=[{t:0,index:0,mediaId:record.items[0].key},
@@ -3429,8 +3432,10 @@ try{
          const ctx=canvas.getContext('2d');ctx.fillStyle='hsl('+(i*54)+',60%,48%)';
          ctx.fillRect(0,0,24,24);
          const still=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.85));
-         if(!await window.TaleraMemories.cacheVideoPoster(row.items[i].key,still))
-           return {error:'stored thumbnail '+i+' could not be cached'};
+         // Seed already stored legacy sidecars for byte-identical share tests.
+         if(await window.TaleraMemories.cacheVideoPoster(row.items[i].key,still))
+           return {error:'unproven fake video thumbnail '+i+' accepted'};
+         await window.TaleraMemories.draftWriteRows([[row.items[i].key+':phone-v1',still]]);
          hashes.push(Array.from(new Uint8Array(await crypto.subtle.digest(
            'SHA-256',await still.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join(''));
        }
@@ -3546,8 +3551,8 @@ try{
          text:'This genuine video is the FIRST item and the story remains private.',
          narrationCues:[]
        },[clip]);
-       const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.85));
-       if(!await window.TaleraMemories.cacheVideoPoster(row.items[0].key,image))
+       const image=await window.TaleraMemories.makeVideoPoster(clip);
+       if(!image||!await window.TaleraMemories.isProvenVideoPoster(image)||!await window.TaleraMemories.cacheVideoPoster(row.items[0].key,image))
          throw Error('Cold first-video thumbnail must already exist in library');
        return row.id;
      });

@@ -1133,6 +1133,15 @@ function rebuildDirectOrdinaryPresentation(html){
     'FIRST_VIDEO_COVER_FALLBACK');
   // The shared library-level cache writer is installed on all authenticated routes below.
   once("async function taleraClosedMakeCover(memory,frame,index,urls){","async function taleraClosedMakeCover(memory,frame,index,urls,prewarm=false){",'PREWARM_NATIVE_FRAME');
+  // The authenticated prewarm uses the same confirmed-frame acquisition as
+  // the editor and library. Keep the existing guest/legacy fallback and
+  // original presentation scheduling; only the optional image producer changes.
+  once("    src=await presentationLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    const blob=await new Promise(resolve=>{",
+    "    const ownMaker=typeof store.makeVideoPoster==='function';\n    let blob;\n    if(ownMaker){\n      const original=await presentationLibrary.blob(frame.key);\n      blob=await store.makeVideoPoster(original);\n    }else{\n    src=await presentationLibrary.mediaUrl(frame.key);\n    if(!src)return;\n    blob=await new Promise(resolve=>{",
+    'CONFIRMED_OWN_PREWARM_FRAME');
+  once("      v.src=src;v.load();\n    });\n    if(!blob?.size||!loaded.has(memory.id))return;",
+    "      v.src=src;v.load();\n    });\n    }\n    if(!blob?.size||!loaded.has(memory.id))return;",
+    'KEEP_LEGACY_PREWARM_FALLBACK');
   once("    if(!blob?.size||!loaded.has(memory.id))return;","    if(!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;",'PREWARM_BEFORE_REGISTER');
   once("    urls.push(cover);memory.previewImage=cover;memory.photos[index]=cover;\n    if(index===0)memory.thumbnail=cover;","    if(prewarm)memory._taleraFirstWarm={key:frame.key,url:cover};\n    else urls.push(cover);\n    memory.previewImage=cover;\n    if(Array.isArray(memory.photos))memory.photos[index]=cover;\n    if(index===0)memory.thumbnail=cover;",'KEEP_SINGLE_VIDEO_COVER_URL');
   once("      if(runtime.currentMemory()?.id===memory.id)window.__taleraV31SelectPhoto?.(memory.id,index,false);\n    }\n  }catch(e){console.warn('TALERA videostill niet beschikbaar',e)}","      if(!prewarm&&runtime.currentMemory()?.id===memory.id)window.__taleraV31SelectPhoto?.(memory.id,index,false);\n    }\n    try{await store.cacheVideoPoster?.(frame.key,blob)}catch(e){console.warn('TALERA videominiatuur niet bewaard',e)}\n    return cover;\n  }catch(e){console.warn('TALERA videostill niet beschikbaar',e)}",'PERSIST_JPEG_NO_ORIGINAL_MUTATION');

@@ -74,11 +74,13 @@ export function installVideoQualityEditor(html){
   const taleraReportVideoFallback=()=>{if(taleraVideoFallbacks.length){const q=taleraVideoFallbacks.join(', ');showError(q+': '+taleraVideoFallbackText)}};
   busy('Concept voorbereiden',rows.length+' beelden');`;
  html=once(html,start,replacement,'VIDEO_IMPORT_PREPARE_DRIFT');
- // Both successful append/create completions already wait for the existing
- // draft transaction. Only after it completes do we report fallback.
- const finish='notifyImportStatus();reportIncompleteReview()';
- assert.equal(html.split(finish).length,3,'VIDEO_IMPORT_COMPLETION_DRIFT');
- html=html.replaceAll(finish,finish+';taleraReportVideoFallback()');
+ // Keep the pre-existing exact completion handlers unchanged: the Worker
+ // adds its unreadable-library warning to them later. Observe the same saved
+ // promise independently, only after its original completion callback.
+ const appended="        notifyImportStatus();\n      });\n    return;\n  }\n  const made=makeGroups(rows);";
+ html=once(html,appended,appended.replace("    return;","    void saved.then(taleraReportVideoFallback).catch(()=>{});\n    return;"),'VIDEO_APPEND_COMPLETION_DRIFT');
+ const created="showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message);notifyImportStatus()});\n }catch(e)";
+ html=once(html,created,created.replace("\n }catch(e)","\n  void saved.then(taleraReportVideoFallback).catch(()=>{});\n }catch(e)"),'VIDEO_CREATE_COMPLETION_DRIFT');
  // Fetch only public application code; import itself does not load the codec.
  return once(html,'</head>',
  '<script type="module" src="'+modulePath+'"></script></head>','VIDEO_EDITOR_HEAD_DRIFT');

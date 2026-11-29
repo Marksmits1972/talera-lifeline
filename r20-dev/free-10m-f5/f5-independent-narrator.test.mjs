@@ -177,10 +177,10 @@ const ctx={
 };
 vm.runInNewContext(source+
   '\nthis.create=taleraCreateIndependentNarrator;',ctx);
-let fetchedMedia=[];
+let fetchedMedia=[],deferredVoice=null;
 const motor=ctx.create({
  stage,store:{
-  blob:async id=>{assert.equal(id,'voice-original');return new FakeBlob()},
+  blob:async id=>{assert.equal(id,'voice-original');return deferredVoice||new FakeBlob()},
   mediaUrl:async id=>{fetchedMedia.push(id);return 'blob:synthetic-'+id}
  },runtime:{currentMemory:()=>({id:current})}
 });
@@ -336,7 +336,12 @@ ctx.taleraMountVoiceOrb=layer=>{
 const voiceOnly={id:'pwa:voice-only-synthetic',_zeroItems:[{kind:'audio',key:'voice-original'}],
   _zeroFrames:[],_taleraNarrationCues:[],_taleraNarrationDurationMs:301000};
 assert.deepEqual(Array.from(motor.plan(voiceOnly).cues),[]);
-current=voiceOnly.id;await motor.open(voiceOnly);
+current=voiceOnly.id;
+let releaseVoice;deferredVoice=new Promise(resolve=>{releaseVoice=resolve});
+const pendingVoice=motor.open(voiceOnly);
+assert.equal(orbMounts,1,'The approved orb must mount before a cold original audio read completes');
+assert.equal(orbBlob,null);assert.equal(permanentAudio.paused,true);
+releaseVoice(new FakeBlob());await pendingVoice;deferredVoice=null;
 assert.equal(orbMounts,1);assert.ok(orbBlob instanceof FakeBlob);
 assert.equal(permanentAudio.paused,false);
 permanentAudio.currentTime=301;permanentAudio.ontimeupdate();

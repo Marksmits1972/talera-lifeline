@@ -1,10 +1,11 @@
 // TALERA Free: owner-approved visual-only blue voice symbol (28-11-2026).
 // Same recorder, local signal analysis and independent narrator. No new audio, storage or network.
-function taleraMountVoiceOrb(host,{recording=false}={}){
+function taleraMountVoiceOrb(host,{recording=false,previewStage=null}={}){
   function clamp(v,a,b){return v<a?a:(v>b?b:v)}
   const root=document.createElement('div');
-  root.className='talera-voice-orb';
+  root.className=previewStage?'talera-voice-orb-preview':'talera-voice-orb';
   root.style.cssText='position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,#101f35,#14283e);pointer-events:none;overflow:hidden';
+  if(previewStage)root.style.zIndex='5';
   const visual=document.createElement('div');
   visual.className='talera-voice-orb-visual';
   visual.style.cssText='position:absolute;left:0;right:0;top:12%;bottom:22%;display:grid;place-items:center';
@@ -65,7 +66,9 @@ function taleraMountVoiceOrb(host,{recording=false}={}){
   }
   function layout(){
     if(disposed||!root.getBoundingClientRect)return;
-    const area=root.getBoundingClientRect();
+    // A translated wheel tile has the same layout as the resting stage.
+    // Use the stage's unshifted bounds, not the tile's offscreen coordinates.
+    const area=(previewStage||root).getBoundingClientRect();
     if(!area.width||!area.height)return;
     let edge=area.bottom;
     const nodes=controls();
@@ -124,6 +127,14 @@ function taleraMountVoiceOrb(host,{recording=false}={}){
       const movement=.76+visualEnergy*(.27+.25*Math.sin(flowClock*1.8+i*1.37));
       bar.style.height=(profile[i]*100*movement).toFixed(2)+'%';
     });
+  }
+  // The wheel's still uses the exact same markup and geometry. No observers,
+  // animation frames, audio decode, playback, persisted thumbnail or network.
+  if(previewStage){
+    root.setAttribute('aria-hidden','true');
+    timing.style.visibility='hidden';
+    mode(false);paint(0,performance.now(),true);
+    return {layout,destroy:()=>{disposed=true;root.remove()}};
   }
   // Observe local control layout only while this voice-only surface exists.
   // No independent timer, renderer or audio player is created.

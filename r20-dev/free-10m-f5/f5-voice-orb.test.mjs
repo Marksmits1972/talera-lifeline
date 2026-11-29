@@ -90,6 +90,19 @@ caption.getBoundingClientRect=()=>rect(0,715,390,625);dock.getBoundingClientRect
 clock+=300;pOrb.playbackTick({duration:2,currentTime:.5,paused:true,readyState:4});
 assert.equal(pTiming.style.bottom,'210px','Tijdbalk volgt veranderde deelpositie, ook bij pauze');
 pOrb.destroy();assert.equal(stage.children.length,0);
+// The exact same static wheel visual exists with no audio or observers.
+const previewHost=new Element('tile');
+const previewStage={getBoundingClientRect:()=>rect(0,0,390,844)};
+const preview=ctx.mount(previewHost,{previewStage});
+const still=previewHost.children[0];
+assert.equal(still.className,'talera-voice-orb-preview');
+assert.equal(still.dataset.level,'0.000');
+assert.equal(still.children[0].children[0].children.length,4);
+assert.equal(still.children[1].style.visibility,'hidden');
+assert.equal(still.children[1].style.bottom,'210px');
+assert.equal(decodeCalls,1);assert.equal(scheduled.size,0);
+preview.destroy();assert.equal(previewHost.children.length,0);
+console.log('TALERA_VOICE_ORB_STATIC_PREVIEW_CONTRACT_PASS');
 assert.ok(!/\b(fetch|indexedDB|localStorage|sessionStorage|MediaRecorder|createMediaElementSource)\s*\(/.test(source));
 console.log('TALERA_VOICE_ORB_BLUE_SYMBOL_AND_RESPONSIVE_TIMING_CONTRACT_PASS');
 console.log('TALERA_VOICE_ORB_SIGNAL_LIFECYCLE_CONTRACT_PASS');

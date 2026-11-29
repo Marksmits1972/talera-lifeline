@@ -159,6 +159,77 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     }
     await page.setViewportSize({width:390,height:844});
     console.log('TALERA_VOICE_ORB_BLUE_SYMBOL_AND_SHARE_DOCK_GEOMETRY_PASS',JSON.stringify({recording:true,preview:true,pausedPresentation:true,widths:[390,320,430,1280]}));
+    // Real stored neighbour, no fictitious app or media. Exercise the existing
+    // moving wheel BEFORE selecting the voice memory, from both directions.
+    const neighbours=await page.evaluate(async id=>{
+      const row=await window.TaleraMemories.get(id);
+      const canvas=document.createElement('canvas');canvas.width=64;canvas.height=96;
+      canvas.getContext('2d').fillStyle='#c46337';canvas.getContext('2d').fillRect(0,0,64,96);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      const day=new Date(row.date+'T12:00:00Z');
+      const out=[];
+      for(const offset of [-2,-1]){
+        const date=new Date(day.getTime()+offset*86400000).toISOString().slice(0,10);
+        const saved=await window.TaleraMemories.save({title:'Synthetic voice swipe photo '+offset,date,text:''},
+          [new File([blob],'voice-swipe.png',{type:'image/png'})]);
+        out.push(saved.id);
+      }
+      return out;
+    },id);
+    await page.goto(origin+'/present?memory='+encodeURIComponent(neighbours[1]),{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&
+      !window.__taleraTimelineRuntime.currentMemory()._photoLoading,neighbours[1],{timeout:20000});
+    const indexDirection=await page.evaluate(({voiceId,photoId})=>{
+      const list=window.__taleraPhotoBook.list();
+      return list.findIndex(m=>m.storyId===voiceId)-list.findIndex(m=>m.storyId===photoId);
+    },{voiceId:id,photoId:neighbours[1]});
+    assert.equal(Math.abs(indexDirection),1,'Voice-only fixture must be the actual immediate neighbour');
+    const sample=()=>page.evaluate(voiceId=>{
+      const voice=window.__taleraPhotoBook.list().find(m=>m.storyId===voiceId);
+      const tile=[...document.querySelectorAll('.talera-wheel-page')].find(el=>el.dataset.owner===String(voice.id));
+      const preview=tile?.querySelector('.talera-voice-orb-preview'),rect=preview?.getBoundingClientRect(),stage=document.getElementById('photoStage').getBoundingClientRect();
+      return {visible:!!preview&&getComputedStyle(preview).visibility==='visible'&&rect.right>stage.left&&rect.left<stage.right,
+        rings:preview?.querySelectorAll('.talera-voice-orb-ring').length,bars:preview?.querySelectorAll('.talera-voice-orb-bar').length,
+        blue:preview&&getComputedStyle(preview).backgroundImage.includes('rgb(16, 31, 53)'),
+        level:preview?.dataset.level,voices:document.querySelectorAll('.talera-independent-narrator-layer audio').length};
+    },id);
+    const drag=async direction=>{
+      const b=await page.locator('#memoryStoryScroll').boundingBox();
+      const x=b.x+b.width*(direction>0?.82:.18),y=b.y+b.height*.42;
+      await page.mouse.move(x,y);await page.mouse.down();
+      await page.mouse.move(x-direction*b.width*.47,y,{steps:8});
+      await page.waitForFunction(()=>window.__taleraIntegratedBand?.getState()?.drag&&window.__taleraIntegratedBand.getState().active);
+    };
+    await drag(indexDirection);
+    const entering=await sample();
+    const pixels=await page.screenshot();
+    const rgb=await page.evaluate(async({png,dir})=>{
+      const img=new Image();img.src='data:image/png;base64,'+png;await img.decode();
+      const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+      const stage=document.getElementById('photoStage').getBoundingClientRect();
+      const x=Math.floor((stage.left+stage.width*(dir>0?.92:.08))*img.width/innerWidth);
+      const y=Math.floor((stage.top+stage.height*.62)*img.height/innerHeight);
+      return [...ctx.getImageData(x,y,1,1).data];
+    },{png:pixels.toString('base64'),dir:indexDirection});
+    assert.ok(rgb[2]>rgb[0]+12&&rgb[0]<100,'Actual incoming rendered pixel must be dark blue instead of white '+rgb);
+    // Slow release selects the adjacent story, rather than momentum-skipping it.
+    await page.waitForTimeout(400);await page.mouse.up();
+    await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&
+      !window.__taleraIntegratedBand?.getState()?.active,id,{timeout:15000});
+    await page.locator('#photoStage .talera-voice-orb').waitFor({timeout:10000});
+    await drag(-indexDirection);
+    const outgoing=await sample();
+    await page.waitForTimeout(400);await page.mouse.up();
+    await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&
+      !window.__taleraIntegratedBand?.getState()?.active,neighbours[1],{timeout:15000});
+    const proof={entering,outgoing};
+    for(const view of Object.values(proof)){
+      assert.ok(view.visible&&view.blue&&view.rings===3&&view.bars===10&&view.level==='0.000',
+        'Incoming/outgoing voice tile must have the original static blue visual '+JSON.stringify(proof));
+    }
+    assert.equal(entering.voices,0,'The incoming still must not create a player or start audio');
+    console.log('TALERA_VOICE_ORB_SWIPE_STATIC_PREVIEW_PASS',JSON.stringify(proof));
     await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
     await page.locator('#speak').waitFor({timeout:15000});
     await page.locator('#speak').click();

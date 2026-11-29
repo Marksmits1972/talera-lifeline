@@ -500,6 +500,13 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     s.tapTarget?.addEventListener('touchstart',s.onSoundTouchStart,{capture:true,passive:true});
     s.tapTarget?.addEventListener('touchend',s.onSoundTouchEnd,{capture:true,passive:false});
     document.body.classList.add('talera-v61-narration-visual');
+    // Paint synchronously before the original audio is retrieved. The still
+    // remains visible while a cold read or decoding is in progress.
+    if(voiceOnly){
+      photo.hidden=true;
+      try{s.voiceOrb=taleraMountVoiceOrb(layer)}
+      catch(error){console.warn('TALERA voice visualization unavailable',error)}
+    }
     const blob=await store.blob(voice.key);
     if(!isCurrent(s))return;
     if(!(blob instanceof Blob)||!blob.size){
@@ -508,13 +515,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       if(plan.frames.length)displayPhoto(s,plan.frames[0]);
       return;
     }
-    if(voiceOnly){
-      photo.hidden=true;
-      try{
-        s.voiceOrb=taleraMountVoiceOrb(layer);
-        void s.voiceOrb.preparePlayback(blob);
-      }catch(error){console.warn('TALERA voice visualization unavailable',error)}
-    }
+    if(s.voiceOrb)void s.voiceOrb.preparePlayback(blob);
     s.voiceUrl=URL.createObjectURL(blob);
     const audio=sharedAudible.claim(s,s.voiceUrl);
     layer.appendChild(audio);s.audio=audio;

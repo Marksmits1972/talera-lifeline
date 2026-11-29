@@ -1704,43 +1704,82 @@ function observeQuickOverview(e){
       ctx.drawImage(bitmap,0,0,sourceW,sourceH,0,0,sw,sh);
       if(!local)bitmap.close();`,'CONTRAST_LOCAL_SAMPLE');
  // Visual-only redraw: the original draw still owns time, date and selection.
- // A stationary touch or fading ink never enters the existing selection code.
+ // Sample the current displayed photo zone using the SAME decoded bitmap,
+ // before it is released. Centre-aligned cover/contain are the existing
+ // photo layouts. When the ruler also crosses a letterboxed area, retain
+ // the conservative existing upper-image sample and the local edge.
+ one(`      const sourceW=local?img.naturalWidth:bitmap.width;
+      const sourceH=Math.max(1,Math.round((local?img.naturalHeight:bitmap.height)*.24));
+      ctx.drawImage(bitmap,0,0,sourceW,sourceH,0,0,sw,sh);`,`      const sourceW=local?img.naturalWidth:bitmap.width;
+      const imageH=local?img.naturalHeight:bitmap.height;
+      const sourceH=Math.max(1,Math.round(imageH*.24));
+      const ruler=timeline.querySelector('#timelineCanvas'),r=ruler?.getBoundingClientRect(),ir=img.getBoundingClientRect();
+      const fit=getComputedStyle(img).objectFit;
+      let exact=false;
+      if(r&&ruler.clientHeight>0&&ir.width>0&&ir.height>0&&(fit==='cover'||fit==='contain')){
+        const scale=(fit==='cover'?Math.max:Math.min)(ir.width/sourceW,ir.height/imageH);
+        const left=ir.left+(ir.width-sourceW*scale)/2,top=ir.top+(ir.height-imageH*scale)/2;
+        const y=r.top+(ruler.clientHeight-64-11)*r.height/ruler.clientHeight;
+        const sampleH=45*r.height/ruler.clientHeight;
+        const sx=(r.left-left)/scale,sy=(y-top)/scale,bw=r.width/scale,bh=sampleH/scale;
+        if(sx>=-.01&&sy>=-.01&&sx+bw<=sourceW+.01&&sy+bh<=imageH+.01&&bw>0&&bh>0){
+          ctx.drawImage(bitmap,Math.max(0,sx),Math.max(0,sy),bw,bh,0,0,sw,sh);exact=true;
+        }
+      }
+      if(!exact)ctx.drawImage(bitmap,0,0,sourceW,sourceH,0,0,sw,sh);`,'RULER_VISIBLE_SAMPLE');
+ // Voice-only media already supplies its own dark surface. Read its
+ // existing DOM presence only; do not change the voice/player lifecycle.
+ one('    const img=frontPhoto();\n    if(!img||!img.src)return;',`    const voice=stage.querySelector('.talera-voice-orb');
+    if(voice&&voice.getBoundingClientRect().width>0&&getComputedStyle(voice).visibility!=='hidden'){
+      timeline.dataset.rulerProfile='llllllllllll';apply('light');return;
+    }
+    const img=frontPhoto();
+    if(!img||!img.src){fallback();return;}`,'RULER_VOICE_SURFACE');
+ one('      apply(mode,busy);',`      // Aggregate the already-read samples; no new image lookup or storage.
+      // The line keeps its overall ink with a tiny edge; individual labels
+      // adapt to the local sky, foliage or other mixed detail.
+      let profile='';
+      for(let j=0;j<12;j++){
+        let n=0,sum=0,sq=0;
+        for(let y=0;y<sh;y++)for(let x=j*6;x<(j+1)*6;x++){
+          const i=(y*sw+x)*4;if(data[i+3]<24)continue;
+          const v=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255;
+          n++;sum+=v;sq+=v*v;
+        }
+        const mean=n?sum/n:.5,detail=n?Math.sqrt(Math.max(0,sq/n-mean*mean)):1;
+        const tone=n?(mean<.5?'l':'d'):(mode==='light'?'l':'d');
+        profile+=(!exact||busy||detail>.13||Math.abs(mean-.5)<.10)?tone.toUpperCase():tone;
+      }
+      if(timeline.dataset.rulerProfile!==profile)timeline.dataset.rulerProfile=profile;
+      apply(mode,busy||!exact);`,'RULER_LUMINANCE_PROFILE');
+ one("    apply('dark',true);\n  }\n\n  async function analyse()", "    delete timeline.dataset.rulerProfile;apply('dark',true);\n  }\n\n  async function analyse()", 'RULER_SAMPLE_FALLBACK');
  one('function draw() {','function draw(taleraVisualOnly=false) {','VISUAL_ONLY_ENTRY');
  one('  ctx.clearRect(0,0,w,h);\n\n  const [startMs,endMs]=bounds();',
-     '  ctx.clearRect(0,0,w,h);\n  taleraRulerInk=timelineRulerInk(surface.dataset.taleraLoupe==="open"?1:taleraRulerStrength,surface.dataset.restContrast==="light");\n\n  const [startMs,endMs]=bounds();','SHARED_INK');
+     '  ctx.clearRect(0,0,w,h);\n  taleraRulerInk=taleraRulerInkAt();\n\n  const [startMs,endMs]=bounds();','SHARED_INK');
  one('  ctx.strokeStyle=major?"rgba(15,39,71,.66)":"rgba(62,74,89,.24)";',
-     '  ctx.strokeStyle=major?taleraRulerInk.major:taleraRulerInk.minor;','TICK_INK');
- one('    ctx.fillStyle="rgba(15,39,71,.90)";','    ctx.fillStyle=taleraRulerInk.label;','LABEL_INK');
+     '  const ink=taleraRulerInkAt(x);\n  ctx.strokeStyle=major?ink.major:ink.minor;','TICK_INK');
+ one('  ctx.lineTo(x,axisY+(major?10:5));\n  ctx.stroke();',
+     '  ctx.lineTo(x,axisY+(major?10:5));\n  paintTimelineRulerStroke(ctx,ink);','TICK_EDGE');
+ one('    ctx.fillStyle="rgba(15,39,71,.90)";','    ctx.fillStyle=ink.label;','LABEL_INK');
  one('      ctx.fillStyle=strongSub?"rgba(15,39,71,.82)":"rgba(62,74,89,.58)";',
-     '      ctx.fillStyle=strongSub?taleraRulerInk.strongSub:taleraRulerInk.sub;','SUB_LABEL_INK');
+     '      ctx.fillStyle=strongSub?ink.strongSub:ink.sub;','SUB_LABEL_INK');
+ one('    ctx.fillText(label,x,axisY+22);','    paintTimelineRulerLabel(ctx,ink,label,x,axisY+22);','LABEL_EDGE');
+ one('      ctx.fillText(sub,x,axisY+34);','      paintTimelineRulerLabel(ctx,ink,sub,x,axisY+34);','SUB_EDGE');
  one('function drawScale(level,startMs,endMs,w,axisY) {\n  ctx.strokeStyle="rgba(91,143,185,.44)";',
      'function drawScale(level,startMs,endMs,w,axisY) {\n  ctx.strokeStyle=taleraRulerInk.axis;','AXIS_INK');
+ one('  ctx.beginPath();ctx.moveTo(0,axisY+.5);ctx.lineTo(w,axisY+.5);ctx.stroke();',
+     '  ctx.beginPath();ctx.moveTo(0,axisY+.5);ctx.lineTo(w,axisY+.5);paintTimelineRulerStroke(ctx,taleraRulerInk);','AXIS_EDGE');
  one('    ctx.strokeStyle="rgba(15,39,71,.66)";ctx.lineWidth=1.5;',
-     '    ctx.strokeStyle=taleraRulerInk.major;ctx.lineWidth=1.5;','FINAL_TICK_INK');
+     '    const ink=taleraRulerInkAt(x);\n    ctx.strokeStyle=ink.major;ctx.lineWidth=1.5;','FINAL_TICK_INK');
+ one('    ctx.beginPath();ctx.moveTo(x,axisY-11);ctx.lineTo(x,axisY+10);ctx.stroke();',
+     '    ctx.beginPath();ctx.moveTo(x,axisY-11);ctx.lineTo(x,axisY+10);paintTimelineRulerStroke(ctx,ink);','FINAL_TICK_EDGE');
  one('    ctx.textAlign="center";ctx.fillStyle="rgba(15,39,71,.90)";',
-     '    ctx.textAlign="center";ctx.fillStyle=taleraRulerInk.label;','FINAL_LABEL_INK');
+     '    ctx.textAlign="center";ctx.fillStyle=ink.label;','FINAL_LABEL_INK');
  one('    ctx.fillStyle="rgba(62,74,89,.58)";\n    ctx.font="11px Inter,-apple-system,sans-serif";',
-     '    ctx.fillStyle=taleraRulerInk.sub;\n    ctx.font="11px Inter,-apple-system,sans-serif";','FINAL_SUB_INK');
- // All new backing is decorative. Leave the existing transparent hit plane,
- // top photo treatment, needle, date badge and media layers exactly in place.
- one('  const axisY=h-64;\n  const level=activeLevel();',`  const axisY=h-64;
-  const level=activeLevel();
-  if(surface.dataset.taleraLoupe!=="open"){
-    const left=Math.max(0,Math.min(w,(LIFE_START-startMs)/(endMs-startMs)*w)-12);
-    const right=Math.min(w,Math.max(0,(LIFE_END-startMs)/(endMs-startMs)*w)+12);
-    // Match the actually painted ruler, including the native canvas translation.
-    // Margins: 7px around the major tick top (-11) and last label baseline (+34).
-    const rulerRect=canvas.getBoundingClientRect(),surfaceRect=surface.getBoundingClientRect();
-    const sx=rulerRect.width/w,sy=rulerRect.height/h;
-    const localX=surface.clientWidth/Math.max(1,surfaceRect.width);
-    const localY=surface.clientHeight/Math.max(1,surfaceRect.height);
-    const shadeTop=((rulerRect.top-surfaceRect.top+(axisY-18)*sy)*localY)+'px';
-    const shadeLeft=((rulerRect.left-surfaceRect.left+left*sx)*localX)+'px';
-    const shadeWidth=(Math.max(0,right-left)*sx*localX)+'px';
-    const shadeHeight=(59*sy*localY)+'px';
-    for(const [key,value] of [['--talera-ruler-top',shadeTop],['--talera-ruler-left',shadeLeft],['--talera-ruler-width',shadeWidth],['--talera-ruler-height',shadeHeight]])
-      if(surface.style.getPropertyValue(key)!==value)surface.style.setProperty(key,value);
-  }`,'LOCAL_SHADE_BOUNDS');
+     '    ctx.fillStyle=ink.sub;\n    ctx.font="11px Inter,-apple-system,sans-serif";','FINAL_SUB_INK');
+ one('    ctx.fillText(calendarAge+" "+(window.TaleraI18n?.t("present.ageUnit")||"jaar"),x,axisY+22);',
+     '    paintTimelineRulerLabel(ctx,ink,calendarAge+" "+(window.TaleraI18n?.t("present.ageUnit")||"jaar"),x,axisY+22);','FINAL_LABEL_EDGE');
+ one('    ctx.fillText(String(lastYear),x,axisY+34);','    paintTimelineRulerLabel(ctx,ink,String(lastYear),x,axisY+34);','FINAL_SUB_EDGE');
  // Share the original canvas, density-beacons, tick appearance and date badge.
  one('function drawDensity(level,startMs,endMs,w,axisY) {',
   'function drawDensity(level,startMs,endMs,w,axisY,project=null) {','DENSITY_PROJECTION');
@@ -1762,6 +1801,11 @@ function observeQuickOverview(e){
   '  }\n  if(taleraVisualOnly===true)return;\n  const localOnTimeline=MEMORIES.find(m=>m.id===activeMemoryId);','PAINT_END');
  const marker='surface.addEventListener("pointerdown",e=>{';
  const bind=`
+function taleraRulerInkAt(x=null){
+ return timelineRulerInkAt({strength:taleraRulerStrength,light:surface.dataset.restContrast==="light",
+   busy:surface.dataset.restDetail==="busy",profile:surface.dataset.rulerProfile||'',x,width:canvas.clientWidth,
+   empty:document.documentElement.dataset.taleraTimelineWindow==="empty",loupe:surface.dataset.taleraLoupe==="open"});
+}
 const taleraLoupe=mountTimelineLoupe({
  surface,lifeStart:LIFE_START,lifeEnd:LIFE_END,locale:()=>window.TaleraI18n?.locale||'nl-NL',
  selection:()=>({id:MEMORIES.find(m=>m.id===activeMemoryId)?.id??null,ms:centerMs}),
@@ -1825,10 +1869,7 @@ function taleraNativeTimelineStart(){
  '#surface,#surface *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;touch-action:none!important}'+
  '#talera-timeline-loupe{position:absolute;top:var(--talera-loupe-top,6px);left:50%;width:66.666667%;height:calc((100% - 50px) * .66666667);transform:translateX(-50%);box-sizing:border-box;border-radius:15px;border:1px solid rgba(255,248,232,.32);background:rgba(20,35,46,.70);z-index:1;pointer-events:none;overflow:hidden;box-shadow:0 5px 22px #0003}'+
  '#talera-timeline-loupe[hidden]{display:none!important}'+
- '#talera-timeline-ruler-shade{position:absolute;top:var(--talera-ruler-top,0px);left:var(--talera-ruler-left,0px);width:var(--talera-ruler-width,0px);height:var(--talera-ruler-height,59px);border-radius:8px;z-index:1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(20,35,46,.64) 11%,rgba(20,35,46,.64) 89%,transparent);opacity:var(--talera-ruler-focus,0);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}'+
- '#surface[data-talera-loupe="open"]>#talera-timeline-ruler-shade{opacity:0!important}'+
- '#surface>#timelineCanvas{opacity:calc(.84 + .16 * var(--talera-ruler-focus,0))!important;filter:drop-shadow(0 0 1px rgba(255,255,255,.72)) drop-shadow(0 1px 1px rgba(15,39,71,.45))!important;transition:none!important}'+
- '#surface[data-rest-contrast="light"]>#timelineCanvas{filter:drop-shadow(0 1px 1px rgba(15,39,71,.7))!important}'+
+ '#surface>#timelineCanvas{opacity:calc(.84 + .16 * var(--talera-ruler-focus,0))!important;filter:none!important;transition:none!important}'+
  '#surface[data-talera-loupe="open"]>#timelineCanvas{opacity:1!important;filter:none!important;transition:none!important}'+
  '#surface[data-talera-loupe="open"]>.center-needle{z-index:4!important;opacity:1!important;top:calc(var(--talera-loupe-top,6px) + 8px)!important;margin-top:0!important;bottom:auto!important;height:calc((100% - 50px) * .66666667 - 11px)!important;min-height:0!important;max-height:none!important}'+
  '</style>';

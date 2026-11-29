@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {nearestVisibleMemory,selectionBounds} from './f5-timeline-window.mjs';
-import {timelineRulerInk,paintLoupeWeekdayLabels,createLoupeScale,nextLoupeMove,alignLoupeToNativeAxis,LOUPE_DATE_GAP,LOUPE_HOLD_MS,LOUPE_SLOP_PX,LOUPE_VISUAL_SCALE,LOUPE_VISIBLE_DAYS,LOUPE_PANEL_SCALE,LOUPE_TOUCH_ZONE} from './f5-timeline-loupe.mjs';
+import {timelineRulerInk,timelineRulerInkAt,paintTimelineRulerStroke,paintTimelineRulerLabel,paintLoupeWeekdayLabels,createLoupeScale,nextLoupeMove,alignLoupeToNativeAxis,LOUPE_DATE_GAP,LOUPE_HOLD_MS,LOUPE_SLOP_PX,LOUPE_VISUAL_SCALE,LOUPE_VISIBLE_DAYS,LOUPE_PANEL_SCALE,LOUPE_TOUCH_ZONE} from './f5-timeline-loupe.mjs';
 const DAY=86400000,start=Date.UTC(2000,0,1),end=start+100*DAY;
 const memories=[{id:'a',ms:start+10*DAY},{id:'b',ms:start+10*DAY},{id:'c',ms:start+11*DAY},{id:'d',ms:start+19*DAY}];
 const scale=createLoupeScale(memories,start,end);
@@ -36,16 +36,33 @@ assert.deepEqual(nextLoupeMove(empty,42,-1,null),{position:0});
 assert.deepEqual(nextLoupeMove(empty,42,200,null),{position:100});
 console.log('TALERA_TIMELINE_LOUPE_CONTINUOUS_CALENDAR_DISTINCT_STOPS_PASS');
 
-// Same focused ink in both views; resting ink adapts without recoloring beacons.
-const activeInk=timelineRulerInk(1),darkInk=timelineRulerInk(0),lightInk=timelineRulerInk(0,true);
-assert.deepEqual(activeInk,timelineRulerInk(1,true));
+// Same palette and geometry, with local ink and NO rectangular backing.
+// The loupe uses the same warm ivory on its existing tinted glass.
+const activeInk=timelineRulerInk(1,true,false,true),darkInk=timelineRulerInk(0),lightInk=timelineRulerInk(0,true);
 assert.equal(activeInk.label,'rgba(255,248,232,1)');
-assert.equal(darkInk.label,'rgba(15,39,71,0.96)');
-assert.equal(lightInk.label,'rgba(247,244,239,0.91)');
-assert.notDeepEqual(timelineRulerInk(.5),activeInk);
+assert.equal(timelineRulerInk(1).label,'rgba(15,39,71,1)');
+assert.equal(darkInk.label,'rgba(15,39,71,0.92)');
+assert.equal(lightInk.label,'rgba(255,248,232,0.92)');
+assert.equal(timelineRulerInk(1,true).label,activeInk.label);
 assert.notDeepEqual(timelineRulerInk(.5),darkInk);
 assert.deepEqual(timelineRulerInk(-1),darkInk);
-assert.deepEqual(timelineRulerInk(2),activeInk);
+assert.deepEqual(timelineRulerInk(2),timelineRulerInk(1));
+const mixed={strength:1,width:390,profile:'DDDDDDLLLLLL'};
+const onSky=timelineRulerInkAt({...mixed,x:100}),onTree=timelineRulerInkAt({...mixed,x:290});
+assert.equal(onSky.label,'rgba(15,39,71,1)');
+assert.equal(onTree.label,'rgba(255,248,232,1)');
+assert.equal(onSky.edge,'rgba(255,248,232,0.92)');
+assert.equal(onTree.edge,'rgba(15,39,71,0.92)');
+assert.ok(onSky.edgeWidth>0&&onSky.edgeWidth<=1.6);
+assert.ok(timelineRulerInkAt({...mixed,x:100,strength:0}).edgeWidth<onSky.edgeWidth);
+assert.equal(timelineRulerInkAt({...mixed,empty:true,x:290,light:true}).label,onSky.label);
+assert.equal(timelineRulerInkAt({...mixed,empty:true,x:290,light:true}).edgeWidth,0);
+assert.equal(timelineRulerInkAt({...mixed,loupe:true,x:100}).label,activeInk.label);
+assert.equal(timelineRulerInkAt({...mixed,loupe:true,x:100}).edgeWidth,0);
+const marks=[],inkCtx={lineWidth:1.5,save(){},restore(){this.lineWidth=1.5},stroke(){marks.push(['stroke',this.lineWidth])},strokeText(text,x,y){marks.push(['edge',text,x,y])},fillText(text,x,y){marks.push(['fill',text,x,y])}};
+paintTimelineRulerStroke(inkCtx,onSky);paintTimelineRulerLabel(inkCtx,onSky,'50 jaar',37,62);
+assert.deepEqual(marks,[['stroke',3.1],['stroke',1.5],['edge','50 jaar',37,62],['fill','50 jaar',37,62]]);
+console.log('TALERA_RULER_ADAPTIVE_INK_NO_BACKING_CONTRACT_PASS');
 // The new visual row must preserve every native tick and remove the dates.
 // All five TALERA languages are exercised using the existing local calendar.
 for(const locale of ['nl-NL','en-GB','de-DE','fr-FR','es-ES']){

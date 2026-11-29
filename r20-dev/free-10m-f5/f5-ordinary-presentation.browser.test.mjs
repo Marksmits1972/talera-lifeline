@@ -571,11 +571,12 @@ async function testTimelineLoupe(){
   await lp.waitForFunction(()=>!!window.TaleraMemories?.save);
   const ids=await lp.evaluate(async()=>{
    const dates=['2003-02-03','2003-02-03','2003-02-04','2003-02-06'];
-   const colors=['#922244','#228844','#225599','#aa8822'];
+   const colors=['#faf5e9','#183049','#225599','#aa8822'];
    const result=[];
    for(let i=0;i<dates.length;i++){
-    const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
-    const ctx=canvas.getContext('2d');ctx.fillStyle=colors[i];ctx.fillRect(0,0,48,48);
+    const canvas=document.createElement('canvas');canvas.width=96;canvas.height=192;
+    const ctx=canvas.getContext('2d');ctx.fillStyle=colors[i];ctx.fillRect(0,0,96,192);
+    if(i===2){ctx.fillStyle='#faf5e9';ctx.fillRect(0,0,48,192);ctx.fillStyle='#183049';ctx.fillRect(48,0,48,192);}
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     const row=await window.TaleraMemories.save({title:'Loupe '+i,date:dates[i],time:'12:00:00',text:'Synthetic timeline regression'},[new File([blob],'loupe-'+i+'.png',{type:'image/png'})]);
     result.push(row.id);
@@ -607,42 +608,42 @@ async function testTimelineLoupe(){
   // A stationary touch changes only ruler ink. It must not change the
   // chosen memory/date, photo styling, original hit plane or playback.
   const appearance=()=>lp.evaluate(()=>{
-   const surface=document.getElementById('surface'),shade=document.getElementById('talera-timeline-ruler-shade');
+   const surface=document.getElementById('surface');
    const canvas=document.getElementById('timelineCanvas'),raw=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
-   let ivory=0;
-   for(let i=0;i<raw.length;i+=4)if(raw[i]>240&&raw[i+1]>230&&raw[i+2]>210&&raw[i+3]>180)ivory++;
-   const css=getComputedStyle(shade),stage=document.getElementById('photoStage');
+   let ivory=0,navy=0,painted=0;
+   for(let i=0;i<raw.length;i+=4){
+    if(raw[i+3]>80)painted++;
+    if(raw[i]>240&&raw[i+1]>230&&raw[i+2]>210&&raw[i+3]>180)ivory++;
+    if(raw[i]<40&&raw[i+1]<60&&raw[i+2]>45&&raw[i+2]<100&&raw[i+3]>180)navy++;
+   }
+   const stage=document.getElementById('photoStage');
    const photo=stage.querySelector('.photo-layer.is-front .example-photo');
-   const r=canvas.getBoundingClientRect(),s=shade.getBoundingClientRect();
-   const surfaceRect=surface.getBoundingClientRect(),date=document.getElementById('focusText').getBoundingClientRect();
+   const r=canvas.getBoundingClientRect(),date=document.getElementById('focusText').getBoundingClientRect();
    const sy=r.height/canvas.clientHeight,axis=r.top+(canvas.clientHeight-64)*sy;
-   return {shadeTop:s.top,shadeBottom:s.bottom,shadeLeft:s.left,shadeRight:s.right,
-    rulerLeft:r.left,rulerRight:r.right,axis,sy,dateTop:date.top,surfaceWidth:surfaceRect.width,
-    strength:Number(surface.style.getPropertyValue('--talera-ruler-focus')||0),opacity:Number(css.opacity),
-    height:shade.getBoundingClientRect().height,width:shade.getBoundingClientRect().width,
-    hit:getComputedStyle(surface,'::after').pointerEvents,shadeEvents:css.pointerEvents,
+   return {rulerLeft:r.left,rulerRight:r.right,axis,sy,dateTop:date.top,
+    strength:Number(surface.style.getPropertyValue('--talera-ruler-focus')||0),
+    backing:!!document.getElementById('talera-timeline-ruler-shade'),profile:surface.dataset.rulerProfile||'',
+    inkOpacity:Number(getComputedStyle(canvas).opacity),painted,navy,ivory,
+    hit:getComputedStyle(surface,'::after').pointerEvents,
     topTreatment:getComputedStyle(surface,'::before').backdropFilter,
-    photoFilter:photo&&getComputedStyle(photo).filter,ivory};
+    photoFilter:photo&&getComputedStyle(photo).filter};
   });
-  // The original photo's top treatment animates on page entry. Compare the
-  // settled existing photo, not two different frames of that entry effect.
+  await lp.waitForFunction(()=>/^[dDlL]{12}$/.test(document.getElementById('surface').dataset.rulerProfile||''));
+  // Compare the settled existing photo, not two different entry frames.
   await lp.waitForTimeout(700);
   const resting=await appearance(),beforeTouch=await state();
-  assert.equal(resting.opacity,0);assert.equal(resting.shadeEvents,'none');
+  assert.equal(resting.backing,false);
   await lp.mouse.move(x,y);await lp.mouse.down();
   const touching=await appearance(),duringTouch=await state();
-  assert.equal(touching.strength,1);assert.equal(touching.opacity,1);
-  const assertRulerAlignment=(g,edge)=>{
-   assert.ok(g.width>0&&Math.abs(g.height-59*g.sy)<1,'Local ruler strip only: '+JSON.stringify(g));
-   assert.ok(Math.abs(g.shadeTop-(g.axis-18*g.sy))<1&&Math.abs(g.shadeBottom-(g.axis+41*g.sy))<1,
-    'The actual translated ruler, every tick and label have equal 7px margins: '+JSON.stringify(g));
-   assert.ok(g.shadeBottom<g.dateTop,'The strip must stop above the independent date: '+JSON.stringify(g));
-   assert.ok(g.shadeLeft>=g.rulerLeft-1&&g.shadeRight<=g.rulerRight+1,'Do not extend outside the visible ruler: '+JSON.stringify(g));
-   if(edge)assert.ok(g.width>g.surfaceWidth*.45&&g.width<g.surfaceWidth*.60,'End-of-life ruler backing stops near the needle: '+JSON.stringify(g));
-   else assert.ok(g.width>g.surfaceWidth*.95,'Interior ruler spans the visible scale: '+JSON.stringify(g));
-  };
-  assertRulerAlignment(touching,false);
-  assert.ok(touching.ivory>0,'Focused ruler uses the common ivory ink');
+  assert.equal(touching.strength,1);assert.equal(touching.backing,false);
+  assert.ok(touching.inkOpacity>resting.inkOpacity&&touching.painted>0);
+  assert.equal(touching.axis,resting.axis);assert.equal(touching.dateTop,resting.dateTop);
+  assert.equal(touching.rulerLeft,resting.rulerLeft);assert.equal(touching.rulerRight,resting.rulerRight);
+  // Original synthetic same-day order is not assumed to be insertion order:
+  // whichever solid first image is chosen must get its corresponding ink.
+  if(/^d+$/i.test(touching.profile))assert.ok(touching.navy>0,'Light photo uses navy ink');
+  else if(/^l+$/i.test(touching.profile))assert.ok(touching.ivory>0,'Dark photo uses ivory ink');
+  else assert.ok(touching.navy>0&&touching.ivory>0,'Mixed photo uses both adaptive tones');
   assert.equal(touching.hit,resting.hit);assert.equal(touching.topTreatment,resting.topTreatment);
   assert.equal(touching.photoFilter,resting.photoFilter);
   assert.equal(duringTouch.center,beforeTouch.center);assert.equal(duringTouch.id,beforeTouch.id);
@@ -654,9 +655,30 @@ async function testTimelineLoupe(){
   await lp.mouse.up();
   await lp.waitForFunction(()=>Number(document.getElementById('surface').style.getPropertyValue('--talera-ruler-focus'))===0);
   const released=await appearance(),afterTouch=await state();
-  assert.equal(released.opacity,0);assert.equal(afterTouch.id,beforeTouch.id);
+  assert.equal(released.backing,false);assert.equal(released.inkOpacity,resting.inkOpacity);assert.equal(afterTouch.id,beforeTouch.id);
   assert.equal(afterTouch.center,beforeTouch.center);assert.equal(afterTouch.date,beforeTouch.date);
   console.log('TALERA_TIMELINE_LOCAL_CONTRAST_FOCUS_AND_FADE_PASS');
+  // Exercise the same product renderer on actual decoded light/dark and
+  // split images, not merely the colour helper or CSS declarations.
+  for(const [i,kind] of [[0,'light'],[1,'dark'],[2,'mixed']]){
+   await load(lp,ids[i],1);
+   await lp.waitForFunction(kind=>{
+    const profile=document.getElementById('surface').dataset.rulerProfile||'';
+    return kind==='light'?/^d{12}$/i.test(profile):kind==='dark'?/^l{12}$/i.test(profile):/d/i.test(profile)&&/l/i.test(profile);
+   },kind);
+   await lp.waitForTimeout(400);
+   await lp.mouse.move(x,y);await lp.mouse.down();
+   const ink=await appearance();
+   assert.equal(ink.backing,false);assert.equal(ink.strength,1);
+   if(kind==='light')assert.ok(ink.navy>0,'Light picture must show navy scale ink');
+   if(kind==='dark')assert.ok(ink.ivory>0,'Dark picture must show ivory scale ink');
+   if(kind==='mixed')assert.ok(ink.navy>0&&ink.ivory>0,'Mixed picture shows local contrasting ink');
+   await lp.mouse.up();
+  }
+  await load(lp,expected[0].id,1);
+  await lp.waitForFunction(()=>!window.__taleraIntegratedBand?.getState()?.active);
+  console.log('TALERA_TIMELINE_LIGHT_DARK_MIXED_PHOTO_INK_PASS');
+
   await lp.mouse.click(x,y);await lp.waitForTimeout(LOUPE_HOLD_MS+100);
   assert.equal((await state()).open,false,'A tap must not open the loupe');
   // An intentional drag, followed by a pause, can never open the loupe.
@@ -693,7 +715,7 @@ async function testTimelineLoupe(){
   assert.ok(geometry.needleBottom<=geometry.panelBottom+1,'Needle stays within the reduced card');
   assert.match(geometry.panelColor,/rgba\(20, 35, 46, 0\.7\)/,'Tinted translucent glass instead of opaque white');
   const loupeAppearance=await appearance();
-  assert.equal(loupeAppearance.opacity,0,'The loupe replaces, never stacks, the local shade');
+  assert.equal(loupeAppearance.backing,false,'Only the existing loupe glass is visible');
   assert.ok(loupeAppearance.ivory>0,'Loupe retains the focused shared ink after release');
   assert.ok(geometry.panelTop>=0,'No clipped upper corners: '+JSON.stringify(geometry));
   assert.equal(geometry.canvasCount,1);assert.equal(geometry.canvasOpacity,'1');assert.equal(geometry.userSelect,'none');
@@ -1025,8 +1047,9 @@ async function testTimelineLoupe(){
   await lp.waitForFunction(()=>!window.__taleraIntegratedBand?.getState()?.active);
   await lp.evaluate(()=>{const runtime=window.__taleraTimelineRuntime;runtime.setCenter(runtime.lifeEnd);runtime.clearTimelineSelection();runtime.draw()});
   const edge=await appearance();
-  assertRulerAlignment(edge,true);
-  console.log('TALERA_TIMELINE_RULER_ACTUAL_TRANSLATED_ALIGNMENT_PASS',JSON.stringify({engine:webkitPickerOnly?'webkit':'chromium',interior:touching,edge,physicalIphoneAccepted:false}));
+  assert.equal(edge.backing,false);assert.ok(edge.navy>0,'Empty paper uses navy, not the previous photo profile');
+  assert.ok(edge.axis<edge.dateTop);
+  console.log('TALERA_TIMELINE_RULER_ADAPTIVE_INK_NO_BACKING_PASS',JSON.stringify({engine:webkitPickerOnly?'webkit':'chromium',interior:touching,edge,physicalIphoneAccepted:false}));
 
   assert.deepEqual(errs,[]);
   console.log('TALERA_SHARED_TIMELINE_LOUPE_BROWSER_PASS',JSON.stringify({engine:webkitPickerOnly?'webkit':'chromium',sameTimestamp:true,weekBoundary:true,originalOrder:true,closedTapConsumed:true,lowerSwipeKeepsLoupe:true,physicalIphoneAccepted:false}));

@@ -8,30 +8,63 @@ export const LOUPE_TOUCH_ZONE=1/3;
 export const LOUPE_VISIBLE_DAYS=6/LOUPE_VISUAL_SCALE;
 export const LOUPE_DATE_GAP=12;
 // Shared visual ink only; the existing coordinates and selection are unchanged.
-export function timelineRulerInk(strength=0,lightRest=false){
+// A touch strengthens the same ink instead of painting a backdrop or switching
+// every mark to white. Glass in the loupe has a stable dark tint.
+export function timelineRulerInk(strength=0,lightRest=false,busy=false,loupe=false){
  const t=Math.max(0,Math.min(1,strength));
- const blend=(dark,light,focused)=>{
-  const a=lightRest?light:dark;
-  const rgb=a.slice(0,3).map((v,i)=>Math.round(v+(focused[i]-v)*t));
-  const alpha=Math.round((a[3]+(focused[3]-a[3])*t)*1000)/1000;
+ const light=loupe||lightRest;
+ const blend=(dark,ivory,rest,focus)=>{
+  const rgb=light?ivory:dark;
+  const alpha=Math.round((rest+(focus-rest)*t)*1000)/1000;
   return 'rgba('+rgb.join(',')+','+alpha+')';
  };
+ const navy=[15,39,71],ivory=[255,248,232];
  return {
-  major:blend([15,39,71,.76],[247,244,239,.76],[255,248,232,.98]),
-  minor:blend([62,74,89,.38],[247,244,239,.40],[255,248,232,.65]),
-  label:blend([15,39,71,.96],[247,244,239,.91],[255,248,232,1]),
-  strongSub:blend([15,39,71,.87],[247,244,239,.84],[255,248,232,.96]),
-  sub:blend([62,74,89,.76],[247,244,239,.73],[255,248,232,.9]),
-  axis:blend([91,143,185,.58],[247,244,239,.52],[255,248,232,.86])
+  major:blend(navy,ivory,.76,.98),
+  minor:blend(navy,ivory,.40,.68),
+  label:blend(navy,ivory,.92,1),
+  strongSub:blend(navy,ivory,.84,.96),
+  sub:blend(navy,ivory,.73,.91),
+  axis:blend(navy,ivory,.55,.91),
+  // Only the actual ink gets a thin opposite-colour edge on busy or
+  // uncertain imagery. No continuous strip, shadow field or photo blur.
+  edge:blend(ivory,navy,.54,.92),
+  edgeWidth:busy&&!loupe ? .8+.8*t : 0
  };
+}
+
+// The analyser stores a small, ephemeral horizontal luminance profile of
+// the displayed photo zone. No photo data is read during gestures. A mark
+// keeps one colour throughout its glyphs; the axis uses the overall tone.
+export function timelineRulerInkAt({strength=0,light=false,busy=false,profile='',x=null,width=0,empty=false,loupe=false}={}){
+ if(loupe)return timelineRulerInk(1,true,false,true);
+ if(empty)return timelineRulerInk(strength,false,false);
+ if(x!==null&&width>0&&/^[dDlL]{12}$/.test(profile)){
+  const index=Math.max(0,Math.min(11,Math.floor(x/width*12)));
+  const cell=profile[index];
+  light=cell.toLowerCase()==='l';
+  busy=busy||cell===cell.toUpperCase();
+ }
+ return timelineRulerInk(strength,light,busy||!profile);
+}
+export function paintTimelineRulerStroke(ctx,ink){
+ if(ink.edgeWidth>0){
+  ctx.save();ctx.strokeStyle=ink.edge;ctx.lineWidth+=ink.edgeWidth;
+  ctx.stroke();ctx.restore();
+ }
+ ctx.stroke();
+}
+export function paintTimelineRulerLabel(ctx,ink,label,x,y){
+ if(ink.edgeWidth>0){
+  ctx.save();ctx.strokeStyle=ink.edge;ctx.lineWidth=ink.edgeWidth;
+  ctx.lineJoin='round';ctx.strokeText(label,x,y);ctx.restore();
+ }
+ ctx.fillText(label,x,y);
 }
 
 // Observe the existing gesture, never own it. Repaint only canvas ink;
 // no selection, navigation, playback, pointer capture or gesture changes.
 export function mountTimelineRulerAppearance({surface,repaint,setStrength}){
- const shade=document.createElement('div');
- shade.id='talera-timeline-ruler-shade';shade.setAttribute('aria-hidden','true');
- surface.insertBefore(shade,surface.firstChild);
  let strength=0,frame=0;
  const pressed=new Set();
  function render(value){
@@ -65,9 +98,11 @@ export function mountTimelineRulerAppearance({surface,repaint,setStrength}){
  window.addEventListener('blur',reset,{passive:true});
  window.addEventListener('pagehide',reset,{passive:true});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()},{passive:true});
- new MutationObserver(()=>{
-  if(surface.dataset.taleraLoupe!=='open')repaint();
- }).observe(surface,{attributes:true,attributeFilter:['data-rest-contrast']});
+ const repaintInk=()=>{if(surface.dataset.taleraLoupe!=='open')repaint()};
+ new MutationObserver(repaintInk).observe(surface,{attributes:true,attributeFilter:['data-rest-contrast','data-rest-detail','data-ruler-profile']});
+ // An empty date window must use navy on the original paper, never a stale
+ // colour profile from the previously shown photograph.
+ new MutationObserver(repaintInk).observe(document.documentElement,{attributes:true,attributeFilter:['data-talera-timeline-window']});
 }
 const LOUPE_INITIAL_TOP=6;
 const LOUPE_MS_DAY=86400000;
@@ -137,7 +172,7 @@ export function nextLoupeMove(scale,position,target,selectedId){
 // The loupe retains the native day tick marks and calendar projection, but
 // uses the former second label row for one substantially larger weekday.
 // All coordinates are in the original ruler's (pre-zoom) drawing space.
-export function paintLoupeWeekdayLabels({ctx,from,to,lifeStart,lifeEnd,locale,project,axisY,availableHeight,dayWidth,tick,ink=timelineRulerInk(1)}){
+export function paintLoupeWeekdayLabels({ctx,from,to,lifeStart,lifeEnd,locale,project,axisY,availableHeight,dayWidth,tick,ink=timelineRulerInk(1,true,false,true)}){
  const dt=new Date(from);dt.setHours(0,0,0,0);
  const weekday=new Intl.DateTimeFormat(locale,{weekday:'short'});
  const labelTop=axisY+12;
@@ -385,7 +420,7 @@ export function mountTimelineLoupe({surface,openNative,closeNative,selection,sel
    // No aggregate density bars in the loupe: exactly one narrow original
    // story beacon per memory, in the existing timeline color.
    drawMemoryBeacons(3,from,to,w,axisY,m=>x(scale.byId.get(m.id)?.position??scale.positionAt(m.ms)));
-   const ink=timelineRulerInk(1);
+   const ink=timelineRulerInk(1,true,false,true);
    ctx.strokeStyle=ink.axis;ctx.lineWidth=1.2;
    ctx.beginPath();ctx.moveTo(left,axisY+.5);ctx.lineTo(right,axisY+.5);ctx.stroke();
    paintLoupeWeekdayLabels({

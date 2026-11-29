@@ -49,13 +49,13 @@ vm.runInContext(wheel,context,{filename:'actual-generated-wheel.js'});
 const rt=context.__taleraTimelineRuntime,band=context.__taleraIntegratedBand;
 
 const root=doc.documentElement.dataset,day=86400000,year=365.2425*day,surface=get('surface'),snap=context.__gripTestSnapshot;
-// Match the real mobile transform (canvas -26 CSS px), not offsetTop.
+// The earlier decorative contrast strip is gone. The original translated
+// canvas is still the ruler and all existing geometry tests below remain.
 rt.draw();
-assert.equal(surface.style.getPropertyValue('--talera-ruler-top'),'72px');
-assert.equal(surface.style.getPropertyValue('--talera-ruler-height'),'59px');
-assert.equal(surface.style.getPropertyValue('--talera-ruler-left'),'0px');
-assert.ok(Number.parseFloat(surface.style.getPropertyValue('--talera-ruler-width'))<220);
-console.log('TALERA_NATIVE_RULER_TRANSLATED_ALIGNMENT_CONTRACT_PASS');
+assert.ok(!surface.children.some(n=>n.id==='talera-timeline-ruler-shade'));
+assert.ok(!html.includes('#talera-timeline-ruler-shade'));
+assert.equal(get('timelineCanvas').getBoundingClientRect().top,-26);
+console.log('TALERA_NATIVE_RULER_NO_BACKING_CONTRACT_PASS');
 const state=()=>({ ...snap(), age:(rt.centerMs()-rt.lifeStart)/year,selected:rt.currentMemory()?.id??null,mode:root.taleraTimelineWindow });
 const pointer=(type,id,x,y=45)=>({type,pointerId:id,pointerType:'touch',button:0,isPrimary:true,target:{closest(){return null}},clientX:x,clientY:y,cancelable:true,preventDefault(){},stopImmediatePropagation(){}});
 function tick(ms=16){

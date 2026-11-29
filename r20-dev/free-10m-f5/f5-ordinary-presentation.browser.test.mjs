@@ -300,9 +300,6 @@ backupRegression: try{
     console.log('TALERA_WORLD_REAL_ORIGINAL_GPS_DIRECT_PUBLIC_CACHE_OFFLINE_PASS',JSON.stringify({webkit:webkitPickerOnly,place:target.name,bytes:target.bytes,networkRequests:calls.length,originalBytesPreserved:true}));
    }finally{await worldCtx.close()}
   }
-  await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
-  await verifyDesktopLayout({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
-  await verifyCharacteristicSearch({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
   // Actual picker import on the real authenticated Worker, with a private
   // synthetic browser context containing previous memories. No live data.
   const photoPath=path.join(generated,'picker-photo.jpg');
@@ -560,6 +557,9 @@ backupRegression: try{
       assert.deepEqual(pickerErrors,[],'Picker JS error');
     }finally{await pickerCtx.close()}
   }
+  await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
+  await verifyDesktopLayout({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
+  await verifyCharacteristicSearch({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
 // Same authenticated product code and same local library; no test page or
 // altered player. The fresh browser context contains only synthetic fixtures.
 async function testTimelineLoupe(){

@@ -11,6 +11,10 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
  try{
   const page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(String(e.message)));
+  // Let already-started first-party GETs finish before deliberate test navigation.
+  // Keep request tracing and the strict pageerror assertion; do not suppress a genuine error.
+  const settleNavigation=()=>page.waitForLoadState('networkidle',{timeout:15000});
+  page.on('requestfailed',r=>{if(new URL(r.url()).pathname==='/api/internal-share')console.log('TALERA_DESKTOP_INTERNAL_SHARE_REQUEST_FAILED',JSON.stringify({page:new URL(page.url()).pathname,method:r.method(),reason:r.failure()?.errorText}))});
   // Open the existing menu and messages using the original visible links.
   await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.__taleraMoreMenu?.ready);
@@ -45,6 +49,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   const overview=page.locator('#talera-desktop-present-link');
   await overview.waitFor({state:'visible'});
   assert.equal(await overview.getAttribute('href'),'/present');
+  await settleNavigation();
   await Promise.all([page.waitForURL(u=>u.pathname==='/present'&&!u.search),overview.click()]);
   console.log('TALERA_DESKTOP_EXPLICIT_PRESENTATION_ENTRY_PASS');
   const emptyPhotos=await page.evaluate(()=>['memoryPhotoA','memoryPhotoB'].map(id=>{
@@ -65,6 +70,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    assert.ok(dock.buttons.filter(b=>b.cls.includes('nav-item')).every(b=>b.font>=13),'Readable desktop navigation labels');
   }
   console.log('TALERA_DESKTOP_COMPACT_NAVIGATION_PASS');
+  await settleNavigation();
   await context.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',
    path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   // No user account or photos: reuse the existing synthetic local store API.
@@ -101,6 +107,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    return row.id;
   });
   const href='/present?memory='+encodeURIComponent(id);
+  await settleNavigation();
   await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(href=>{
    const image=document.getElementById('heroImage');
@@ -133,6 +140,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   // Real click on the existing visible image, rather than constructing a new
   // navigation path, proves that the original action still opens the same ID.
   const hero=await page.locator('.hero').boundingBox();assert.ok(hero);
+  await settleNavigation();
   await Promise.all([page.waitForURL(u=>u.pathname==='/present'&&u.searchParams.get('memory')===id,{timeout:20000}),
     page.mouse.click(hero.x+hero.width*.55,hero.y+hero.height*.45)]);
   await page.waitForFunction(id=>{
@@ -201,6 +209,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    const state=window.__taleraCleanSocial?.social?.current();
    return m?.storyId===id&&state?.memoryId===String(m.id)&&['ready','error'].includes(state.status);
   },id,{timeout:20000});
+  await settleNavigation();
   await back.click();
   try{
    await page.waitForURL(u=>u.pathname==='/'||u.pathname==='/mijn-leven',{timeout:20000,waitUntil:'domcontentloaded'});
@@ -219,6 +228,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   // Opening/closing its existing date, writer and recorder does not record,
   // overwrite, reorder or publish any story.
   await page.setViewportSize({width:1366,height:768});
+  await settleNavigation();
   await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
   await page.locator('#app #main .work.talera-r16-editor #title').waitFor({state:'visible'});
   await page.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .tile').length>=3);

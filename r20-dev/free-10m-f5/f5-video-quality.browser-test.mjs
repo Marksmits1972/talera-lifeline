@@ -7,6 +7,14 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){
+ const openRestoredDraft=async()=>{
+  await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
+  if(!await page.locator('#taleraV9AddMediaInput').count()){
+   assert.equal(await page.locator('#cards [data-open]').count(),1,'Exactly one existing synthetic draft');
+   await page.locator('#cards [data-open]').click();
+  }
+  await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
+ };
  const choose=async value=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
@@ -18,7 +26,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   assert.equal(await page.locator('#talera-video-quality').inputValue(),value);
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
-  await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
+  await openRestoredDraft();
  };
  const before=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  const input=path.join(generated,'video-quality-fixture.mp4');
@@ -64,7 +72,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  // Reload so a source alias for a compressed file must come from the existing
  // account-local cache, not solely a transient JavaScript variable.
  await page.reload({waitUntil:'domcontentloaded'});
- await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
+ await openRestoredDraft();
  await page.locator('#taleraV9AddMediaInput').setInputFiles(input);
  await page.locator('#taleraDuplicateReview').waitFor({state:'visible',timeout:30000});
  await page.locator('#v7DupSkip').click();

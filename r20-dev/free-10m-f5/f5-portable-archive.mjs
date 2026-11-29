@@ -212,6 +212,43 @@ export async function inspectFreeArchive(archive){
   binaryBytes:offset-end,logicalBinaryBytes,savedBytes,sharedEntries,
   parsed};
 }
+// Verify the stored copy without materializing the whole archive in RAM.
+// The expected manifest identifies all originals, metadata and ordered hashes.
+export async function verifyWrittenFreeArchive(expected,copy){
+ ensure(expected instanceof Blob&&copy instanceof Blob&&expected.size===copy.size,'COPY_SIZE_MISMATCH');
+ const headerSize=MAGIC.length+4+32;
+ const [a,b]=await Promise.all([expected.slice(0,headerSize).arrayBuffer(),copy.slice(0,headerSize).arrayBuffer()]);
+ ensure(new Uint8Array(a).every((byte,i)=>byte===new Uint8Array(b)[i]),'COPY_MANIFEST_MISMATCH');
+ const {parsed}=await inspectFreeArchive(copy);
+ for(const bin of parsed.binaries){
+  if(bin.aliasOf!==undefined)continue;
+  if(parsed.schema==='talera-free-lossless-local-1'){
+   ensure(await hash(await copy.slice(bin._offset,bin._offset+bin.length).arrayBuffer())===bin.sha256,'MEDIA_CHECKSUM');
+  }else for(let i=0;i<bin.sha256Chunks.length;i++){
+   const start=bin._offset+i*CHUNK_BYTES;
+   ensure(await hash(await copy.slice(start,Math.min(start+CHUNK_BYTES,bin._offset+bin.length)).arrayBuffer())===bin.sha256Chunks[i],'MEDIA_CHECKSUM');
+  }
+ }
+ return {verified:true,size:copy.size};
+}
+// A browser file-picker grants an explicit destination. Use staged writes,
+// close before readback, and never mutate the source IndexedDB or delete files.
+export async function writeVerifiedFreeArchive(handle,archive,{beforeWrite=async()=>{},beforeCommit=async()=>{}}={}){
+ ensure(typeof handle?.createWritable==='function'&&typeof handle?.getFile==='function'&&archive instanceof Blob,'COPY_DESTINATION_UNAVAILABLE');
+ await inspectFreeArchive(archive);
+ await beforeWrite();
+ let writer=null;
+ try{
+  writer=await handle.createWritable({keepExistingData:false});
+  for(let off=0;off<archive.size;off+=CHUNK_BYTES)await writer.write(archive.slice(off,Math.min(off+CHUNK_BYTES,archive.size)));
+  await beforeCommit();
+  await writer.close();writer=null;
+  return await verifyWrittenFreeArchive(archive,await handle.getFile());
+ }catch(error){
+  if(writer)try{await writer.abort()}catch{}
+  throw error;
+ }
+}
 export async function decodeFreeArchive(archive){
  const summary=await inspectFreeArchive(archive),p=summary.parsed;
  const reconstructed=[],verifiedParts=[];

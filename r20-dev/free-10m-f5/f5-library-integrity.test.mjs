@@ -1,7 +1,7 @@
 // TALERA Free: same library-integrity contract used by backup and restore.
 // Pure synthetic test values; no user library, no new Worker or app.
 import assert from 'node:assert/strict';
-import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage,identicalLibraryFile} from './f5-library-persistence.mjs';
+import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage,identicalLibraryFile,readStorageCapacity,requestLibraryPersistence,summarizeLibraryMedia,completeLibraryWrite} from './f5-library-persistence.mjs';
 
 const photo=new File([new Uint8Array([1,2,3])],'old-photo.heic',{type:'image/heic'});
 const video=new File([new Uint8Array([4,5])],'old-video.mov',{type:'video/quicktime'});
@@ -225,3 +225,80 @@ const binaryRestored=nativePool.logicalRows([rowFor(binaryPlan),{key:binaryPlan.
 assert.ok(await identicalLibraryFile({key:'large-video-id',blob:largeVideo},binaryRestored[0]));
 console.log('TALERA_LARGE_VIDEO_OWNED_BLOB_LEGACY_SHAPE_BYTES_PASS');
 console.log('TALERA_LARGE_VIDEO_EXISTING_BINARY_SHAPE_CROSS_READER_PASS');
+
+// Metadata-only storage summary: repeated IDs must not inflate the count.
+// A shared physical payload may still have multiple distinct logical IDs.
+const sizeSummary=summarizeLibraryMedia([{items:[
+ {key:'p',kind:'photo',size:150},{key:'v',kind:'video',size:300},{key:'u',kind:'audio'}]},
+ {items:[{key:'p',kind:'photo',size:150},{key:'v',kind:'video',size:301}]}]);
+assert.deepEqual(sizeSummary,{stories:2,bytes:{photo:150,video:0,audio:0,other:0},unknown:2,mediaIds:2,total:150});
+assert.deepEqual(await readStorageCapacity({estimate:async()=>({quota:100,usage:95}),persisted:async()=>true}),{quota:100,usage:95,remaining:5,persistent:true});
+assert.deepEqual(await readStorageCapacity({estimate:async()=>({quota:10,usage:12})}),{quota:10,usage:12,remaining:0,persistent:null});
+assert.deepEqual(await readStorageCapacity({estimate:async()=>({quota:-1,usage:0}),persisted:async()=>{throw Error()}}),{quota:null,usage:null,remaining:null,persistent:null});
+assert.equal(await requestLibraryPersistence({persisted:async()=>true,persist:()=>{throw Error('already persistent')}}),true);
+assert.equal(await requestLibraryPersistence({persisted:async()=>false,persist:async()=>false}),false);
+assert.equal(await requestLibraryPersistence({persist:async()=>{throw Error()}}),false);
+console.log('TALERA_STORAGE_ESTIMATE_METADATA_ONLY_AND_PERSISTENCE_PASS');
+
+// Deterministic fault injection into exactly the helper serialized in /tell.
+// The real browser exercise below is a separate proof; this simulation does
+// not claim to have filled a device or tested a recording.
+function transactionFixture(){
+ const committed=new Map([['old','original']]);
+ const staged=new Map();
+ let resolve,reject,aborts=0;
+ const completion=new Promise((a,b)=>{resolve=a;reject=b});
+ const tx={error:null,abort(){
+  aborts++;staged.clear();
+  reject(tx.error||new DOMException('aborted','AbortError'));
+ }};
+ return {tx,completion,committed,stage:(key,value)=>staged.set(key,value),
+  commit(){for(const [key,value] of staged)committed.set(key,value);resolve()},
+  fail(error){staged.clear();tx.error=error;reject(error)},get aborts(){return aborts}};
+}
+const quota=()=>new DOMException('native full','QuotaExceededError');
+{
+ const f=transactionFixture();
+ const pending=completeLibraryWrite(f.tx,f.completion,()=>{
+  f.stage('old','changed');
+  throw quota();
+ },()=> 'Translated storage warning');
+ await assert.rejects(pending,{name:'QuotaExceededError',message:'Translated storage warning'});
+ assert.equal(f.aborts,1);
+ assert.deepEqual([...f.committed],[['old','original']]);
+}
+{
+ const f=transactionFixture();
+ const pending=completeLibraryWrite(f.tx,f.completion,()=>{
+  f.stage('old','changed');f.stage('new','new bytes');
+  return Promise.resolve();
+ });
+ f.fail(quota());
+ await assert.rejects(pending,{name:'QuotaExceededError'});
+ assert.equal(f.aborts,1);
+ assert.deepEqual([...f.committed],[['old','original']]);
+}
+{
+ const f=transactionFixture();
+ const pending=completeLibraryWrite(f.tx,f.completion,()=>{
+  f.stage('new','new bytes');
+  return Promise.reject(quota());
+ },()=>{throw Error('missing translations')});
+ await assert.rejects(pending,{name:'QuotaExceededError',message:/Niet genoeg opslagruimte/});
+ assert.equal(f.aborts,1);
+ assert.deepEqual([...f.committed],[['old','original']]);
+}
+{
+ const f=transactionFixture(),reason=new Error('other reason');
+ await assert.rejects(completeLibraryWrite(f.tx,f.completion,()=>{throw reason}),error=>error===reason);
+ assert.equal(f.aborts,1);
+}
+{
+ const f=transactionFixture();let finished=false;
+ const pending=completeLibraryWrite(f.tx,f.completion,()=>{f.stage('new','new bytes')}).then(()=>finished=true);
+ await Promise.resolve();
+ assert.equal(finished,false);assert.equal(f.committed.has('new'),false);
+ f.commit();await pending;
+ assert.equal(finished,true);assert.equal(f.committed.get('new'),'new bytes');assert.equal(f.aborts,0);
+}
+console.log('TALERA_LIBRARY_WRITE_SYNC_ASYNC_QUOTA_ABORT_AND_COMMIT_BOUNDARY_PASS');

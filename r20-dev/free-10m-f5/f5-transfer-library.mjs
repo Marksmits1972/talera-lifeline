@@ -1,6 +1,7 @@
 // A transfer contains saved memories and their linked originals/mobile files.
 // Editor drafts, account state and unrelated local administration stay local.
 import {createFreeArchive,decodeFreeArchive} from './f5-portable-archive.mjs';
+import {MAX_ARCHIVE} from './f5-transfer-transport.mjs';
 import {openExisting,readAll,verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,restoreRowsAtomic} from './f5-library-persistence.mjs';
 const fail=()=>{throw Error('TALERA_TRANSFER_CONFLICT')};
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
@@ -82,15 +83,44 @@ export async function readTransferLibrary(dbName){
  const db=await openExisting(dbName,true);
  try{return await readAll(db)}finally{db.close()}
 }
-export async function makeTransfer(source,target,scope,origin){
+// Keep the existing wire protocol and destination checks. One confirmed batch
+// is a complete collection of stories, never an incomplete story or file.
+// The next transfer uses the current recipient inventory, skipping committed IDs.
+export async function makeTransfer(source,target,scope,origin,{maxArchiveBytes=MAX_ARCHIVE}={}){
+ if(!Number.isSafeInteger(maxArchiveBytes)||maxArchiveBytes<=0||maxArchiveBytes>MAX_ARCHIVE)fail();
  const planned=await planTransfer(source,target);
- if(!planned.stories.length)return {archive:null,reuse:[],duplicates:planned.duplicates,count:0};
- // The unchanged codec verifies reference keys. Transfer-only reference rows
- // are not valid originals and cannot pass normal backup restore validation.
- // Resolve them ONLY against matching local physical bytes before import.
- const referenceRows=planned.reuse.map(([key,hash])=>({key,transferReuseHash:hash}));
- const archive=await createFreeArchive({stories:planned.stories,files:[...planned.files,...referenceRows],sourceScope:scope,sourceOrigin:origin,createdAt:new Date().toISOString()});
- return {archive,reuse:planned.reuse,duplicates:planned.duplicates,count:planned.stories.length};
+ if(!planned.stories.length)return {archive:null,reuse:[],duplicates:planned.duplicates,count:0,remaining:0};
+ const sourceFiles=fileMap(source.files),newFiles=fileMap(planned.files),reused=new Map(planned.reuse);
+ // Bound physical payload estimates conservatively. The exact archive size is
+ // authoritative; leave room for the manifest and avoid building a huge Blob.
+ const reserve=Math.min(32*1024*1024+1024,Math.floor(maxArchiveBytes/4));
+ const budget=maxArchiveBytes-reserve;
+ let bytes=0;const keys=new Set(),batch=[];
+ for(const story of planned.stories){
+  const refs=linked(story,sourceFiles).map(row=>row.key);
+  let additional=0;
+  for(const key of refs)if(!keys.has(key)&&newFiles.has(key)){
+   const blob=newFiles.get(key).blob;
+   if(!(blob instanceof Blob))fail();
+   additional+=blob.size;
+  }
+  if(bytes+additional>budget&&batch.length)break;
+  if(additional>budget&&additional>maxArchiveBytes)throw Error('TALERA_TRANSFER_ARCHIVE_TOO_LARGE');
+  batch.push(story);for(const key of refs)keys.add(key);
+  bytes+=additional;
+  if(bytes>budget)break; // exact sizing can still accept a single near-limit story
+ }
+ while(batch.length){
+  const included=new Set(batch.flatMap(story=>linked(story,sourceFiles).map(row=>row.key)));
+  const files=[...included].filter(key=>newFiles.has(key)).map(key=>newFiles.get(key));
+  const reuse=[...included].filter(key=>reused.has(key)).map(key=>[key,reused.get(key)]);
+  const referenceRows=reuse.map(([key,hash])=>({key,transferReuseHash:hash}));
+  const archive=await createFreeArchive({stories:batch,files:[...files,...referenceRows],sourceScope:scope,sourceOrigin:origin,createdAt:new Date().toISOString()});
+  if(archive.size<=maxArchiveBytes)return {archive,reuse,duplicates:planned.duplicates,count:batch.length,remaining:planned.stories.length-batch.length};
+  if(batch.length===1)break;
+  batch.splice(Math.ceil(batch.length/2));
+ }
+ throw Error('TALERA_TRANSFER_ARCHIVE_TOO_LARGE');
 }
 export async function reviewTransfer(archive,reuse,target,scope,origin){
  const decoded=await decodeFreeArchive(archive),refs=validatePairs(reuse);

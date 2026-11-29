@@ -218,7 +218,8 @@ function failure(s,error){
  const message=/CONFLICT|EXISTING_CONTENT|DUPLICATE/.test(raw)?
   t('transfer.status.conflict'):
   /ACCOUNT/.test(raw)?t('transfer.status.accountChanged'):
-  /STORAGE|Quota|MEMORY/.test(raw)?t('transfer.status.storage'):
+  /ARCHIVE_TOO_LARGE/.test(raw)?t('transfer.status.tooLarge'):
+  error?.name==='QuotaExceededError'||/STORAGE|Quota|MEMORY/.test(raw)?t('transfer.status.storage'):
   s.committing?t('transfer.status.commitUnconfirmed'):
   t('transfer.status.failed');
  void finish(s,message);
@@ -428,7 +429,7 @@ async function handleFrame(s,kind,blob){
   s.phase='preparing';say(t('transfer.status.determineNew'));
   await account();live(s);
   const result=await makeTransfer(await readTransferLibrary(scope),await readJSON(blob),scope,location.origin);live(s);
-  s.phase='done';s.expected=result.count;
+  s.phase='done';s.expected=result.count;s.remaining=result.remaining;
   await sendJSON(s,'plan',{count:result.count,duplicates:result.duplicates,reuse:result.reuse});
   if(result.archive){s.outgoingArchive=true;say(t('transfer.status.sending'));void queueFrame(s,'archive',result.archive,(n,total)=>{if(active===s&&s.phase==='done')say(t('transfer.status.sendProgress',{percent:Math.floor(100*n/total)}))}).then(()=>{if(active===s&&s.phase==='done'){setStage('import');say(t('transfer.flow.waitForImport'))}}).catch(e=>failure(s,e));}
   else say(t('transfer.status.noneFound'));
@@ -458,7 +459,7 @@ async function handleFrame(s,kind,blob){
   const result=await readJSON(blob);
   if(!Number.isSafeInteger(result.count)||result.count!==s.expected)throw Error('PROTOCOL');
   s.phase='complete';
-  await finish(s,t('transfer.status.doneOther',{count:result.count}),{completed:true});return;
+  await finish(s,t('transfer.status.doneOther',{count:result.count})+(s.remaining?'\n'+t('transfer.status.remaining',{count:s.remaining}):''),{completed:true});return;
  }
  throw Error('PROTOCOL');
 }

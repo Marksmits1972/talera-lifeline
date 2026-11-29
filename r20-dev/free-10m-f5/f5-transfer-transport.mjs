@@ -138,8 +138,8 @@ async function sink(kind,size){
   return {append:async data=>{parts.push(data)},finish:async()=>new Blob(parts),dispose:async()=>{parts.length=0}};
  }
  if(!navigator.storage?.getDirectory)throw Error('TALERA_TRANSFER_STORAGE_LIMIT');
- const estimate=await navigator.storage.estimate?.();
- if(estimate&&Number.isFinite(estimate.quota)&&Number.isFinite(estimate.usage)&&estimate.quota-estimate.usage<size*2)
+ let estimate=null;try{estimate=await navigator.storage.estimate?.()}catch{}
+ if(estimate&&Number.isFinite(estimate.quota)&&estimate.quota>=0&&Number.isFinite(estimate.usage)&&estimate.usage>=0&&Math.max(0,estimate.quota-estimate.usage)<size*2)
   throw Error('TALERA_TRANSFER_STORAGE_LIMIT');
  const dir=await navigator.storage.getDirectory(),name='talera-transfer-'+Date.now()+'-'+crypto.randomUUID()+'.tmp';
  // Only expired files created by this transfer module, never user files.

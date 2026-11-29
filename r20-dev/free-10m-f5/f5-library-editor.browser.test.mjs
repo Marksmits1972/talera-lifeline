@@ -42,6 +42,85 @@ assert.ok(!edited.includes("const req=db.transaction('files','readonly').objectS
 
 
 
+// Exercise the actual generated editor functions with a deterministic
+// transaction fault. The real IndexedDB browser regression below separately
+// proves native store rollback; these source probes test in-session recovery.
+export async function verifyDraftRecoverySources(html,{recorder=false}={}){
+ const {createContext,runInContext}=await import('node:vm');
+ const begin=html.indexOf('let taleraRetirement=null;'),end=html.indexOf('async function readDraft(){',begin);
+ const retryStart=html.indexOf('async function taleraSameDraftBytes(a,b)'),retryEnd=html.indexOf('function originalUrl(id)',retryStart);
+ assert.ok(begin>=0&&end>begin&&retryStart>=0&&retryEnd>retryStart);
+ const file=(name,type,data)=>new File([Uint8Array.from(data)],name,{type,lastModified:7});
+ const existing=file('old.jpg','image/jpeg',[1,2,3]),photo=file('new.png','image/png',[4,5]),video=file('new.mp4','video/mp4',[6,7]),audio=file('voice.webm','audio/webm',[8,9]);
+ const committed=new Map([['old',existing],['manifest',[{id:'draft',media:['old'],voice:''}]]]);
+ let writes=0,fail=true;const errors=[];
+ const node={style:{},hidden:false,textContent:''};
+ const ctx=createContext({Blob,File,DOMException,Uint8Array,window:{TaleraI18n:{t:key=>key}},
+  groups:[{id:'draft',media:['old','photo','video'],voice:'audio'}],
+  assets:new Map([['old',existing],['photo',photo],['video',video],['audio',audio]]),
+  queue:Promise.resolve(),savingOriginals:Promise.resolve(),importsPending:0,recorder:null,errorMsg:'',
+  PREFIX:'p:',MANIFEST:'p:manifest',$:()=>node,showError:x=>errors.push(x),busy(){},clearBusy(){},notifyImportStatus(){},
+ });
+ ctx.snapshot=()=>JSON.parse(JSON.stringify(ctx.groups));
+ ctx.mem={blob:async id=>committed.get(id.slice(2))??null,
+  draftReadPayload:async()=>{const catalog=committed.get('manifest');return {catalog,originals:catalog.flatMap(g=>[...g.media,...(g.voice?[g.voice]:[])].map(id=>[id,committed.get(id)]))}}};
+ ctx.writeFiles=async rows=>{
+  writes++;const staging=new Map(committed);
+  for(const [id,value] of rows)staging.set(id,value);
+  if(fail)throw new DOMException('full','QuotaExceededError');
+  for(const [id,value] of staging)committed.set(id,value);
+ };
+ runInContext(html.slice(begin,end)+'\n'+html.slice(retryStart,retryEnd),ctx);
+ await assert.rejects(runInContext("saveDraft([['photo',assets.get('photo')],['video',assets.get('video')],['audio',assets.get('audio')]])",ctx),{name:'QuotaExceededError'});
+ assert.deepEqual([...committed.keys()],['old','manifest']);
+ assert.deepEqual(committed.get('manifest'),[{id:'draft',media:['old'],voice:''}]);
+ assert.equal(runInContext('taleraPendingDraftOriginals.size',ctx),3);
+ await assert.rejects(runInContext('saveDraft()',ctx));
+ assert.equal(writes,1,'Metadata edits must not keep re-encoding a failed media batch');
+ fail=false;
+ await runInContext('retryTaleraSave()',ctx);
+ assert.equal(writes,2,'Retry writes one atomic batch, not every stored original');
+ assert.equal(runInContext('taleraPendingDraftOriginals.size',ctx),0);
+ assert.deepEqual(committed.get('manifest'),ctx.snapshot());
+ assert.strictEqual(committed.get('old'),existing);
+ for(const [id,value] of [['photo',photo],['video',video],['audio',audio]])assert.strictEqual(committed.get(id),value);
+ assert.equal(node.textContent,'Concept bewaard op dit toestel');
+ console.log('TALERA_GENERATED_DRAFT_ATOMIC_RETRY_SOURCE_PASS');
+ if(!recorder)return;
+ const rStart=html.indexOf('r.onstop=async()=>{',html.indexOf('function openZeroPlayer(g){')),rEnd=html.indexOf('\n      r.start(1000);',rStart);
+ assert.ok(rStart>=0&&rEnd>rStart&&html.slice(rStart,rEnd).includes('s.pendingVoiceRetry=tryVoiceSave'));
+ let failVoice=true;const tried=[],removed=[];
+ const session={parts:[new Blob([Uint8Array.of(10,11,12)],{type:'audio/webm'})],cues:[{t:0,mediaId:'old',index:0}],saving:false,recorder:{}};
+ const voiceContext=createContext({Blob,File,Uint8Array,DOMException,r:{mimeType:'audio/webm'},mime:'audio/webm',s:session,
+  g:{voice:'previous',voiceCues:[],voiceDurationMs:10,voiceWave:[]},assets:new Map([['previous',audio]]),
+  start:{disabled:false},preview:{src:''},playback:{hidden:true},pause:{},stop:{},clock:{},
+  finishedRecording:false,exitAfterSave:false,window:{TaleraI18n:{setText:(el,key)=>el.textContent=key}},
+  elapsed:()=>1234,uid:()=> 'new-voice',cleanMedia(){},syncRecorderActions(){},feedback(){},ensureVoiceOrb(){},previewTick(){},finish(){},
+  originalUrl:id=>'blob:'+id,taleraDraftCopy:(key,fallback)=>fallback,revoke(){},
+  saveDraft:async rows=>{tried.push(rows);if(failVoice)throw new DOMException('full','QuotaExceededError')},
+  deleteFiles:async keys=>removed.push(...keys)});
+ runInContext(html.slice(rStart,rEnd),voiceContext);
+ await voiceContext.r.onstop();
+ assert.equal(voiceContext.start.textContent,'menu.internal.retry');
+ assert.equal(typeof session.pendingVoiceRetry,'function');
+ assert.deepEqual(removed,[],'Previous voice must survive the failed save');
+ const captured=tried[0][0][1];
+ assert.deepEqual([...new Uint8Array(await captured.arrayBuffer())],[10,11,12]);
+ failVoice=false;await session.pendingVoiceRetry();
+ assert.equal(tried.length,2);assert.strictEqual(tried[1][0][1],captured);
+ assert.equal(session.pendingVoiceRetry,null);assert.equal(voiceContext.g.voice,'new-voice');
+ assert.equal(voiceContext.g.voiceDurationMs,1234);
+ assert.deepEqual(removed,['previous']);
+ console.log('TALERA_GENERATED_RECORDER_EXACT_FILE_RETRY_SOURCE_PASS');
+}
+
+await verifyDraftRecoverySources(edited);
+const {referencePages}=await import('./generated/public-template-map.mjs');
+const productTell=readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/tell'],'utf8');
+const productEdited=patchLibraryAtomicCleanup(preserveOriginalMediaIdsOnEdit(
+ retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scopeLocalMemories(productTell,accountHash)))));
+await verifyDraftRecoverySources(productEdited,{recorder:true});
+
 const homeRaw=readFileSync('r20-dev/free-10m-delivery/generated/reference-mijn-leven.html','utf8');
 const homeFixed=scopeLocalMemories(completePublishedRemovalOnOtherPage(homeRaw,original),accountHash);
 const homeStorage=[...homeFixed.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
@@ -143,6 +222,102 @@ try{
   if(keys.length!==2||keys[0]===keys[1])throw Error('Initial canonical IDs invalid');
   const bytes=async id=>[...new Uint8Array(await (await mem.blob(id)).arrayBuffer())];
   const oldA=await bytes(keys[0]),oldB=await bytes(keys[1]);
+  // Real IndexedDB in the SAME library: inject the native error after
+  // earlier requests are queued, then verify rollback and a clean retry.
+  // Typed audio and video blobs here represent draft payloads, not decoders.
+  const quotaError=()=>new DOMException('synthetic quota exhaustion','QuotaExceededError');
+  const quotaNamespace=namespace+'quota:';
+  const mk=(name,type,byte)=>new File([Uint8Array.of(byte,byte+1)],name,{type,lastModified:123});
+  const draftMedia=[
+   ['p',first],['v',mk('clip.mp4','video/mp4',10)],['a',mk('voice.webm','audio/webm',20)]
+  ];
+  const qManifest=quotaNamespace+'manifest',qOld=quotaNamespace+'old';
+  const oldManifest=[{id:'quota-draft',media:['old'],voice:''}];
+  await mem.draftWriteRows([[qManifest,oldManifest],[qOld,second]]);
+  const origPut=IDBObjectStore.prototype.put;
+  for(const [kind,media] of draftMedia){
+   const newKey=quotaNamespace+kind;
+   const nextManifest=[{id:'quota-draft',media:kind==='a'?['old']:['old',kind],voice:kind==='a'?kind:''}];
+   let earlierPut=false,injected=false,error;
+   IDBObjectStore.prototype.put=function(row,...args){
+    if(this.name==='files'&&row?.key===qManifest)earlierPut=true;
+    if(this.name==='files'&&row?.key===newKey){injected=earlierPut;throw quotaError()}
+    return origPut.call(this,row,...args);
+   };
+   try{await mem.draftWriteRows([[qManifest,nextManifest],[newKey,media]])}
+   catch(e){error=e}
+   finally{IDBObjectStore.prototype.put=origPut}
+   if(!injected||error?.name!=='QuotaExceededError'||await mem.blob(newKey)||
+      JSON.stringify(await mem.blob(qManifest))!==JSON.stringify(oldManifest))
+    throw Error('Storage failure partially committed a '+kind+' draft');
+   const recovered=await mem.draftReadPayload(qManifest,quotaNamespace);
+   if(recovered.originals.length!==1||recovered.originals[0][0]!=='old'||
+      JSON.stringify(await bytes(qOld))!==JSON.stringify([...new Uint8Array(await second.arrayBuffer())]))
+    throw Error('Earlier draft original changed after quota failure');
+   // Retry with the exact original still held by the caller.
+   await mem.draftWriteRows([[qManifest,nextManifest],[newKey,media]]);
+   if(JSON.stringify(await bytes(newKey))!==JSON.stringify([...new Uint8Array(await media.arrayBuffer())]))
+    throw Error('Could not retry the same '+kind+' bytes after a storage failure');
+   await mem.draftWriteRows([[qManifest,oldManifest]]);
+   await mem.draftDeleteKeys([newKey]);
+  }
+  await mem.draftDeleteKeys([qManifest,qOld]);
+
+  const storyBeforeQuota=JSON.stringify(await mem.get(story.id));
+  const unique=await originalPhoto('#fdce35','quota-new.png');
+  const originalAdd=IDBObjectStore.prototype.add;
+  let metadataQueued=false,payloadQueued=false,sawLinkFailure=false,editError;
+  IDBObjectStore.prototype.put=function(row,...args){
+   if(this.name==='stories'&&row?.id===story.id)metadataQueued=true;
+   return origPut.call(this,row,...args);
+  };
+  IDBObjectStore.prototype.add=function(row,...args){
+   if(this.name==='files'&&metadataQueued&&row?.payloadKey&&row?.key?.startsWith(story.id+':new-')){
+    sawLinkFailure=payloadQueued;throw quotaError();
+   }
+   const request=originalAdd.call(this,row,...args);
+   if(this.name==='files'&&metadataQueued&&row?.key?.startsWith('talera-original-payload-v1:'))payloadQueued=true;
+   return request;
+  };
+  try{await mem.save({title:'Quota edit',date:'1990-01-01',text:'niet opgeslagen'},
+    [first,second,unique],story.id,[keys[0],keys[1],null])}
+  catch(e){editError=e}
+  finally{IDBObjectStore.prototype.put=origPut;IDBObjectStore.prototype.add=originalAdd}
+  if(!sawLinkFailure||editError?.name!=='QuotaExceededError'||
+     JSON.stringify(await mem.get(story.id))!==storyBeforeQuota||
+     JSON.stringify(await bytes(keys[0]))!==JSON.stringify(oldA)||
+     JSON.stringify(await bytes(keys[1]))!==JSON.stringify(oldB))
+   throw Error('Quota failure during an actual story edit damaged existing memory');
+  // Verify the injected failed physical payload is not left behind.
+  const quotaDb=await new Promise((resolve,reject)=>{
+   const q=indexedDB.open('talera-free-local-'+('b'.repeat(32))+'-v1',1);
+   q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+  });
+  try{
+   const files=await new Promise((resolve,reject)=>{
+    const q=quotaDb.transaction('files','readonly').objectStore('files').getAll();
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+   if(files.some(row=>row.key?.startsWith(story.id+':new-')))
+    throw Error('Quota failure left a new logical media ID');
+   const pool=await import('/f5-library-persistence.mjs');
+   const plan=await pool.createOriginalPayloadStorage().prepare('quota-probe',unique);
+   if(files.some(row=>row.key===plan.payloadKey))
+    throw Error('Quota failure left the newly queued physical payload');
+  }finally{quotaDb.close()}
+  // The text-only branch must also fail closed, even on a synchronous put.
+  let textError;
+  IDBObjectStore.prototype.put=function(row,...args){
+   if(this.name==='stories'&&row?.id===story.id)throw quotaError();
+   return origPut.call(this,row,...args);
+  };
+  try{await mem.save({title:'Text quota edit',date:'1990-01-01',text:'not saved'},[],story.id)}
+  catch(e){textError=e}
+  finally{IDBObjectStore.prototype.put=origPut}
+  if(textError?.name!=='QuotaExceededError'||JSON.stringify(await mem.get(story.id))!==storyBeforeQuota)
+   throw Error('Text-only quota failure modified the existing memory');
+  console.log('TALERA_ACTUAL_LIBRARY_QUOTA_DRAFT_AND_STORY_ATOMIC_ROLLBACK_PASS');
+
   const reordered=await mem.save({title:'Herschikt',date:'1990-01-01',
    text:'zelfde oorspronkelijke bestanden'},[second,first],story.id,[keys[1],keys[0]]);
   const order=reordered.items.map(item=>item.key);

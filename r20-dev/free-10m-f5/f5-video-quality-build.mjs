@@ -40,10 +40,15 @@ export function installVideoQualityEditor(html){
  const start="  errorMsg='';\n  busy('Concept voorbereiden',rows.length+' beelden');";
  const replacement=`  errorMsg='';
   const taleraVideoFallbacks=[];let taleraVideoFallbackText='Video kon niet veilig worden geoptimaliseerd; het origineel blijft behouden.';
-  if(entries.some(([,f])=>kind(f)==='video')){
-    const qualityModule=await import('${modulePath}').catch(()=>null);
+  const qualityModule=await import('${modulePath}').catch(()=>null);
     const selected=qualityModule?.getVideoQuality()||'original';
-    const strings=qualityModule?.videoQualityStrings(window.TaleraI18n?.language);
+  const strings=qualityModule?.videoQualityStrings(window.TaleraI18n?.language);
+  const hasVideo=entries.some(([,f])=>kind(f)==='video');
+  const selectedBytes=entries.reduce((sum,[,f])=>sum+f.size,0);
+  const estimatedRisk=qualityModule&&!await qualityModule.checkVideoStorage(selectedBytes);
+  if(estimatedRisk&&hasVideo&&selected==='original')throw Error(strings[8]);
+  if(estimatedRisk&&!hasVideo)showError(window.TaleraI18n.t('core.tell.storageRisk'));
+  if(hasVideo){
     if(strings)taleraVideoFallbackText=strings[7];
     if(!qualityModule)taleraVideoFallbacks.push(...entries.filter(([,f])=>kind(f)==='video').map(([,f])=>f.name||'Video'));
     for(let n=0;n<entries.length;n++){

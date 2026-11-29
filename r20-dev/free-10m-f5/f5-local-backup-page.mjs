@@ -37,6 +37,14 @@ details{margin-top:14px}summary{cursor:pointer;color:#23497e;font-weight:600}det
 <a href="/mijn-leven">${languageSpan('backup.page.back')}</a>
 <h1>${languageSpan('backup.page.heading')}</h1>
 <p>${languageSpan('backup.page.local')}</p>
+<section id="storage-overview"><h2>${languageSpan('backup.storage.heading')}</h2>
+<output id="storage-summary" role="status" aria-live="polite"></output>
+<output id="storage-capacity" role="status" aria-live="polite"></output>
+<p class="note" id="storage-protection"></p>
+<div class="transfer-actions">
+<button type="button" id="storage-refresh">${languageSpan('backup.storage.refresh')}</button>
+<button type="button" id="storage-protect" hidden>${languageSpan('backup.storage.protect')}</button>
+</div></section>
 <section id="device-transfer"><h2>${languageSpan('transfer.page.heading')}</h2>
 <h3 id="transfer-step" data-talera-text="transfer.flow.choose">${languageText('transfer.flow.choose')}</h3>
 <output id="transfer-status" role="status" aria-live="polite"></output>
@@ -76,6 +84,7 @@ details{margin-top:14px}summary{cursor:pointer;color:#23497e;font-weight:600}det
 <p>${languageSpan('backup.page.createInstructions',{filename:'TALERA-back-up.talera'},'filename')}</p>
 <button type="button" id="make-backup" disabled>${languageSpan('backup.page.createButton')}</button>
 <a id="save-backup" class="save" download hidden>${languageSpan('backup.page.saveFile')}</a>
+<button id="save-backup-verified" type="button" hidden>${languageSpan('backup.storage.saveVerified')}</button>
 <output id="export-status" role="status"></output>
 <details id="export-details" hidden><summary>${languageSpan('backup.page.exportDetails')}</summary><output id="export-details-text"></output></details>
 </section>

@@ -1,5 +1,5 @@
 import {languageCatalog} from './f5-language-catalog.mjs';
-import {createOriginalPayloadStorage} from './f5-library-persistence.mjs';
+import {createOriginalPayloadStorage,completeLibraryWrite} from './f5-library-persistence.mjs';
 import {isDecodableEditorPoster} from './f5-editor-canonical-refs.mjs';
 // TALERA Free: permanent published media IDs, independent of visual order.
 // Patch only the ORIGINAL private-account TaleraMemories save and editor call.
@@ -106,7 +106,8 @@ export function buildEditorLibraryBrowserSources(){
   receipt:savedDraftReceipt.toString(),
   writeReceipt:writeSavedDraftReceipt.toString(),
   readDraft:readEditorDraftPayload.toString(),
-  payload:createOriginalPayloadStorage.toString()
+  payload:createOriginalPayloadStorage.toString(),
+  completeWrite:completeLibraryWrite.toString()
  });
 }
 
@@ -158,7 +159,7 @@ export function preserveOriginalMediaIdsOnEdit(html,serialized=buildEditorLibrar
   if(n!==1)throw Error('TALERA_LIBRARY_EDITOR_SAVE_DRIFT_'+label+':'+n);
   html=html.replace(a,b);
  };
- const reuseSource="\n// The existing account-private catalog and files store own this operation.\n// Match exact bytes AND original File metadata; never merge by name or size.\n// A new occurrence gets a distinct ID within the same story, because the\n// approved narration model uses media IDs to distinguish its frame positions.\nfunction taleraReuseNewOriginals(tx,files,uploads,existing,canonicalIds,phoneCopies,write){\n const reused=new Set(),store=tx.objectStore('files'),stories=tx.objectStore('stories');\n const reserved=new Set(files.map(item=>item.key));\n for(const item of existing?.items||[])reserved.add(item.key);\n const pending=files.map((item,index)=>({item,index})).filter(({index})=>\n  !(existing&&canonicalIds!==undefined&&canonicalIds[index]));\n return new Promise((resolve,reject)=>{\n  let ended=false;\n  const fail=error=>{\n   if(ended)return;ended=true;\n   reject(error);\n   try{tx.abort()}catch(_){} \n  };\n  const done=()=>{\n   if(ended)return;\n   try{Promise.resolve(write(reused)).then(()=>{if(!ended){ended=true;resolve()}},fail)}catch(error){fail(error)}\n  };\n  const safeKind=value=>value==='photo'||value==='video'||value==='audio';\n  const sameMetadata=(a,b)=>{\n   if(!(a instanceof Blob)||!(b instanceof Blob)||a.size!==b.size||a.type!==b.type)return false;\n   const af=typeof File==='function'&&a instanceof File,bf=typeof File==='function'&&b instanceof File;\n   return af===bf&&(!af||(a.name===b.name&&a.lastModified===b.lastModified));\n  };\n  const sameBytes=async(a,b)=>{\n   if(!sameMetadata(a,b))return false;\n   const chunk=4*1024*1024;\n   for(let start=0;start<a.size;start+=chunk){\n    const end=Math.min(a.size,start+chunk);\n    const x=new Uint8Array(await a.slice(start,end).arrayBuffer());\n    const y=new Uint8Array(await b.slice(start,end).arrayBuffer());\n    if(x.length!==end-start||y.length!==x.length)return false;\n    for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;\n   }\n   return true;\n  };\n  // Every read, reference choice and new story write occurs in the same\n  // readwrite transaction. A concurrent delete/save cannot invalidate it.\n  const req=stories.getAll();\n  req.onerror=()=>fail(req.error||Error('De bibliotheek is niet bereikbaar.'));\n  req.onsuccess=()=>{\n   try{\n    const rows=req.result||[];\n    // An earlier async preflight is not a transaction lock. Never resurrect\n    // a concurrently deleted story or publish an obsolete media selection.\n    if(existing){\n     const current=rows.find(row=>row.id===existing.id);\n     if(!current||JSON.stringify(current)!==JSON.stringify(existing))\n      throw Error('De herinnering is intussen gewijzigd. Open de herinnering opnieuw.');\n    }\n    const candidates=new Map();\n    for(const story of rows){\n     if(story.source!=='pwa-local'||story.id===existing?.id)continue;\n     for(const item of story.items||[]){\n      if(typeof item.key!=='string'||!safeKind(item.kind))continue;\n      const signature=JSON.stringify([item.kind,item.size,item.mime,item.name]);\n      if(!candidates.has(signature))candidates.set(signature,new Set());\n      candidates.get(signature).add(item.key);\n     }\n    }\n    let position=0;\n    const next=()=>{\n     if(ended)return;\n     if(position>=pending.length)return done();\n     const {item,index}=pending[position++];\n     const matching=[...(candidates.get(JSON.stringify([item.kind,item.size,item.mime,item.name]))||[])];\n     let cursor=0;\n     const tryCandidate=()=>{\n      while(cursor<matching.length&&reserved.has(matching[cursor]))cursor++;\n      if(cursor>=matching.length)return next();\n      const key=matching[cursor++];\n      taleraPayload.read(store,key,row=>{\n       try{\n        if(!row||Object.keys(row).sort().join(',')!=='blob,key'||\n           !sameMetadata(row.blob,uploads[index]))return tryCandidate();\n        let settled=false,equal=false;\n        sameBytes(row.blob,uploads[index]).then(v=>{equal=v;settled=true},\n         ()=>{settled=true;equal=false});\n        // Keep the transaction alive while checking bounded Blob slices.\n        // Only key-only requests, no repeated large media retrieval.\n        const pulse=()=>{\n         const ping=store.getKey(key);\n         ping.onerror=()=>fail(ping.error||Error('Bibliotheekcontrole onderbroken.'));\n         ping.onsuccess=()=>{\n          try{\n           if(!settled)return pulse();\n           if(!equal||ping.result!==key)return tryCandidate();\n           item.key=key;reserved.add(key);reused.add(index);phoneCopies[index]=null;\n           next();\n          }catch(error){fail(error)}\n         };\n        };\n        pulse();\n       }catch(error){fail(error)}\n      },error=>{\n       if(error?.message==='TALERA_LIBRARY_INVALID_SHARED_ORIGINAL'){\n        console.warn('TALERA_EERDER_ORIGINEEL_NIET_LEESBAAR',error.reason||'invalid-link');tryCandidate();return;\n       }\n       fail(error);\n      });\n     };\n     tryCandidate();\n    };\n    // Verify the existing links again inside the same write transaction.\n    // These requests finish before any new story/file record is written.\n    const retained=files.filter((item,index)=>existing&&canonicalIds!==undefined&&canonicalIds[index]);\n    let checked=0;\n    const checkRetained=()=>{\n     if(checked===retained.length)return next();\n     const item=retained[checked++];\n     taleraPayload.read(store,item.key,row=>{\n      try{\n       const blob=row?.blob;\n       if(!(blob instanceof Blob)||!blob.size||blob.size!==item.size||blob.type!==item.mime)\n        throw Error('Een oorspronkelijk mediabestand is intussen gewijzigd of ontbreekt.');\n       checkRetained();\n      }catch(error){fail(error)}\n     },fail);\n    };\n    checkRetained();\n   }catch(error){fail(error)}\n  };\n });\n}\n";
+ const reuseSource="\nconst taleraCompleteLibraryWrite=("+serialized.completeWrite+");\nconst taleraStorageMessage=()=>window.TaleraI18n?.t?.('core.tell.storageFull');\n// The existing account-private catalog and files store own this operation.\n// Match exact bytes AND original File metadata; never merge by name or size.\n// A new occurrence gets a distinct ID within the same story, because the\n// approved narration model uses media IDs to distinguish its frame positions.\nfunction taleraReuseNewOriginals(tx,files,uploads,existing,canonicalIds,phoneCopies,write){\n const reused=new Set(),store=tx.objectStore('files'),stories=tx.objectStore('stories');\n const reserved=new Set(files.map(item=>item.key));\n for(const item of existing?.items||[])reserved.add(item.key);\n const pending=files.map((item,index)=>({item,index})).filter(({index})=>\n  !(existing&&canonicalIds!==undefined&&canonicalIds[index]));\n return new Promise((resolve,reject)=>{\n  let ended=false;\n  const fail=error=>{\n   if(ended)return;ended=true;\n   reject(error);\n   try{tx.abort()}catch(_){} \n  };\n  const done=()=>{\n   if(ended)return;\n   try{Promise.resolve(write(reused)).then(()=>{if(!ended){ended=true;resolve()}},fail)}catch(error){fail(error)}\n  };\n  const safeKind=value=>value==='photo'||value==='video'||value==='audio';\n  const sameMetadata=(a,b)=>{\n   if(!(a instanceof Blob)||!(b instanceof Blob)||a.size!==b.size||a.type!==b.type)return false;\n   const af=typeof File==='function'&&a instanceof File,bf=typeof File==='function'&&b instanceof File;\n   return af===bf&&(!af||(a.name===b.name&&a.lastModified===b.lastModified));\n  };\n  const sameBytes=async(a,b)=>{\n   if(!sameMetadata(a,b))return false;\n   const chunk=4*1024*1024;\n   for(let start=0;start<a.size;start+=chunk){\n    const end=Math.min(a.size,start+chunk);\n    const x=new Uint8Array(await a.slice(start,end).arrayBuffer());\n    const y=new Uint8Array(await b.slice(start,end).arrayBuffer());\n    if(x.length!==end-start||y.length!==x.length)return false;\n    for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;\n   }\n   return true;\n  };\n  // Every read, reference choice and new story write occurs in the same\n  // readwrite transaction. A concurrent delete/save cannot invalidate it.\n  const req=stories.getAll();\n  req.onerror=()=>fail(req.error||Error('De bibliotheek is niet bereikbaar.'));\n  req.onsuccess=()=>{\n   try{\n    const rows=req.result||[];\n    // An earlier async preflight is not a transaction lock. Never resurrect\n    // a concurrently deleted story or publish an obsolete media selection.\n    if(existing){\n     const current=rows.find(row=>row.id===existing.id);\n     if(!current||JSON.stringify(current)!==JSON.stringify(existing))\n      throw Error('De herinnering is intussen gewijzigd. Open de herinnering opnieuw.');\n    }\n    const candidates=new Map();\n    for(const story of rows){\n     if(story.source!=='pwa-local'||story.id===existing?.id)continue;\n     for(const item of story.items||[]){\n      if(typeof item.key!=='string'||!safeKind(item.kind))continue;\n      const signature=JSON.stringify([item.kind,item.size,item.mime,item.name]);\n      if(!candidates.has(signature))candidates.set(signature,new Set());\n      candidates.get(signature).add(item.key);\n     }\n    }\n    let position=0;\n    const next=()=>{\n     if(ended)return;\n     if(position>=pending.length)return done();\n     const {item,index}=pending[position++];\n     const matching=[...(candidates.get(JSON.stringify([item.kind,item.size,item.mime,item.name]))||[])];\n     let cursor=0;\n     const tryCandidate=()=>{\n      while(cursor<matching.length&&reserved.has(matching[cursor]))cursor++;\n      if(cursor>=matching.length)return next();\n      const key=matching[cursor++];\n      taleraPayload.read(store,key,row=>{\n       try{\n        if(!row||Object.keys(row).sort().join(',')!=='blob,key'||\n           !sameMetadata(row.blob,uploads[index]))return tryCandidate();\n        let settled=false,equal=false;\n        sameBytes(row.blob,uploads[index]).then(v=>{equal=v;settled=true},\n         ()=>{settled=true;equal=false});\n        // Keep the transaction alive while checking bounded Blob slices.\n        // Only key-only requests, no repeated large media retrieval.\n        const pulse=()=>{\n         const ping=store.getKey(key);\n         ping.onerror=()=>fail(ping.error||Error('Bibliotheekcontrole onderbroken.'));\n         ping.onsuccess=()=>{\n          try{\n           if(!settled)return pulse();\n           if(!equal||ping.result!==key)return tryCandidate();\n           item.key=key;reserved.add(key);reused.add(index);phoneCopies[index]=null;\n           next();\n          }catch(error){fail(error)}\n         };\n        };\n        pulse();\n       }catch(error){fail(error)}\n      },error=>{\n       if(error?.message==='TALERA_LIBRARY_INVALID_SHARED_ORIGINAL'){\n        console.warn('TALERA_EERDER_ORIGINEEL_NIET_LEESBAAR',error.reason||'invalid-link');tryCandidate();return;\n       }\n       fail(error);\n      });\n     };\n     tryCandidate();\n    };\n    // Verify the existing links again inside the same write transaction.\n    // These requests finish before any new story/file record is written.\n    const retained=files.filter((item,index)=>existing&&canonicalIds!==undefined&&canonicalIds[index]);\n    let checked=0;\n    const checkRetained=()=>{\n     if(checked===retained.length)return next();\n     const item=retained[checked++];\n     taleraPayload.read(store,item.key,row=>{\n      try{\n       const blob=row?.blob;\n       if(!(blob instanceof Blob)||!blob.size||blob.size!==item.size||blob.type!==item.mime)\n        throw Error('Een oorspronkelijk mediabestand is intussen gewijzigd of ontbreekt.');\n       checkRetained();\n      }catch(error){fail(error)}\n     },fail);\n    };\n    checkRetained();\n   }catch(error){fail(error)}\n  };\n });\n}\n";
  const receiptSource="\nconst savedDraftReceipt=("+serialized.receipt+");\n"+`
 const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeReceipt})(tx,expected,meta,items,savedDraftReceipt);
 `;
@@ -166,7 +167,7 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
  // Text-only edits use the original early-return branch; record the same
  // exact receipt when called by the editor, without changing ordinary saves.
  exact("var db=await open(),tx=db.transaction('stories','readwrite'),finished=done(tx);\n  tx.objectStore('stories').put(updated);await finished;return updated;",
-  "var db=await open(),tx=db.transaction(editorDraft?['stories','files']:['stories'],'readwrite'),finished=done(tx);\n  tx.objectStore('stories').put(updated);await Promise.all([finished,taleraRememberSavedDraft(tx,editorDraft,updated,updated.items||[])]);return updated;",
+  "var db=await open(),tx=db.transaction(editorDraft?['stories','files']:['stories'],'readwrite'),finished=done(tx);\n  await taleraCompleteLibraryWrite(tx,finished,()=>{tx.objectStore('stories').put(updated);return taleraRememberSavedDraft(tx,editorDraft,updated,updated.items||[])},taleraStorageMessage);return updated;",
   "TEXT_ONLY_RECEIPT");
  exact("if(editId&&(!existing||existing.source!=='pwa-local'))throw Error('Deze herinnering kan niet worden bewerkt.');","if(editId&&(!existing||existing.source!=='pwa-local'))throw Error('Deze herinnering kan niet worden bewerkt.');\n if(existing&&uploads.length&&canonicalIds===undefined)\n  throw Error('De oorspronkelijke media-ID-koppeling ontbreekt. De bestaande herinnering blijft intact.');\n if(existing&&canonicalIds!==undefined){\n  if(!Array.isArray(canonicalIds)||canonicalIds.length!==uploads.length)\n   throw Error('Het oorspronkelijke media-overzicht is onvolledig.');\n  const originals=new Map((existing.items||[]).map(item=>[item.key,item]));\n  const used=new Set();\n  for(let n=0;n<uploads.length;n++){\n   const key=canonicalIds[n];\n   if(key===null||key===undefined)continue;\n   if(typeof key!=='string'||!originals.has(key)||used.has(key))\n    throw Error('Een oorspronkelijk media-ID kan niet veilig worden teruggevonden.');\n   const item=originals.get(key),original=await blob(key);\n   if(item.kind!==typeOf(uploads[n])||item.size!==uploads[n].size||\n      !(original instanceof Blob)||!original.size)\n    throw Error('Het oorspronkelijke mediabestand is niet meer hetzelfde. De herinnering blijft behouden.');\n   used.add(key);\n  }\n }\n","PREFLIGHT_ORIGINAL");
  exact("files.push({key:id+':'+i,kind:kind,name:safeName(f.name||kind),mime:f.type||'',size:f.size});","const mediaKey=existing&&canonicalIds!==undefined?\n   (canonicalIds[i]||id+':new-'+(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))):\n   id+':'+i;\n  files.push({key:mediaKey,kind:kind,name:safeName(f.name||kind),mime:f.type||'',size:f.size});\n  const retainedPlace=existing?.items?.find(x=>x.key===mediaKey);\n  if(retainedPlace?.capturePlace)files[files.length-1].capturePlace=retainedPlace.capturePlace;\n  if(retainedPlace?.manualPhotoLocation)files[files.length-1].manualPhotoLocation=retainedPlace.manualPhotoLocation;\n  if(retainedPlace?.captureLocalityChecked==='offline-locality-v1')files[files.length-1].captureLocalityChecked=retainedPlace.captureLocalityChecked;\n  if(['v1','v2','v3','v4-no-readable-gps','v4-no-place','v5-no-country'].includes(retainedPlace?.capturePlaceChecked))files[files.length-1].capturePlaceChecked=retainedPlace.capturePlaceChecked;","STABLE_KEYS");
@@ -190,14 +191,12 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
  // Apply only to the actual original editor transaction, with all existing
  // ID-preservation checks and the existing atomic write callback intact.
  const currentWriter="tx.objectStore('stories').put(meta);\n // Original files are saved atomically, independently of optional renditions.\n for(var j=0;j<files.length;j++){\n   if(existing&&canonicalIds!==undefined&&canonicalIds[j])continue;\n   const row={key:files[j].key,blob:"+blobArray+"[j]};\n   if(existing&&canonicalIds!==undefined)tx.objectStore('files').add(row);\n   else tx.objectStore('files').put(row);\n  }\n await finish;";
- const sharedWriter="await Promise.all([finish,taleraReuseNewOriginals(tx,files,"+blobArray+",existing,canonicalIds,phoneCopies,reused=>{\n tx.objectStore('stories').put(meta);\n const fresh=payloadPlans.filter((plan,j)=>plan&&!reused.has(j));\n return Promise.all([new Promise((resolve,reject)=>taleraPayload.writePlans(tx.objectStore('files'),fresh,resolve,reject)),taleraRememberSavedDraft(tx,editorDraft,meta,files)]);\n })]);";
+ const sharedWriter="await taleraCompleteLibraryWrite(tx,finish,()=>taleraReuseNewOriginals(tx,files,"+blobArray+",existing,canonicalIds,phoneCopies,reused=>{\n tx.objectStore('stories').put(meta);\n const fresh=payloadPlans.filter((plan,j)=>plan&&!reused.has(j));\n return Promise.all([new Promise((resolve,reject)=>taleraPayload.writePlans(tx.objectStore('files'),fresh,resolve,reject)),taleraRememberSavedDraft(tx,editorDraft,meta,files)]);\n }),taleraStorageMessage);";
  exact(currentWriter,sharedWriter,"ATOMIC_NEW_SHARED_ORIGINALS");
  const transactionStart="var db=await open(),tx=db.transaction(['stories','files'],'readwrite'),finish=done(tx);";
  exact(transactionStart,"const payloadPlans=[];\n for(let j=0;j<files.length;j++){\n  payloadPlans.push(existing&&canonicalIds!==undefined&&canonicalIds[j]?null:await taleraPayload.prepare(files[j].key,"+blobArray+"[j]));\n }\n await taleraPayload.verifyBatch(payloadPlans.filter(Boolean));\n"+transactionStart,"PREPARE_SHARED_BYTES_BEFORE_TRANSACTION");
  exact("const title=g.title.trim();const row=await mem.save(","if(!taleraDraftCatalogReadable)throw Error('Concepten konden niet veilig worden geladen. Bestaande concepten blijven behouden.');\n if(g.taleraSavedReceipt){g.existing=g.taleraSavedReceipt.existing;g.canonicalByDraft=g.taleraSavedReceipt.canonicalByDraft;await saveDraft()}\n const title=g.title.trim();\n await queue;\n const editorDraft=snapshot().find(d=>d.id===g.id);\n if(!editorDraft)throw Error('Concept is niet volledig opgeslagen. De herinnering blijft intact.');\n const canonicalIds=g.existing?(()=>{\n  if(!g.canonicalByDraft||typeof g.canonicalByDraft!=='object')\n   throw Error('Deze oudere conceptbewerking bevat geen veilige media-ID-koppelingen. De bestaande herinnering blijft intact.');\n  return [...g.media,...(g.voice?[g.voice]:[])].map(id=>g.canonicalByDraft[id]||null);\n })():undefined;\n const row=await mem.save(","EDITOR_IDS");
  exact("},uploads,g.existing||undefined);const persisted=await mem.get(row.id);","},uploads,g.existing||undefined,canonicalIds,editorDraft);\n if(row?.items?.length===[...g.media,...(g.voice?[g.voice]:[])].length){\n  const ids=[...g.media,...(g.voice?[g.voice]:[])];\n  Object.defineProperty(g,'taleraSavedReceipt',{configurable:true,writable:true,value:{existing:row.id,canonicalByDraft:Object.fromEntries(ids.map((id,i)=>[id,row.items[i].key]))}});\n }\n const persisted=await mem.get(row.id);","EDITOR_SAVE_FOURTH_ARG");
- exact("function saveDraft(){const data=snapshot();",
-  "let taleraRetirement=null;\nfunction saveDraft(){if(taleraRetirement)return taleraRetirement.then(()=>saveDraft());const data=snapshot();","DRAFT_RETIREMENT_BARRIER");
  exact("await taleraV61PersistMediaIds(g,persisted);","const persistedMatchesPlacement=JSON.stringify(persisted)===JSON.stringify(row);const verifiedStory=await taleraV61PersistMediaIds(g,persisted);","VERIFIED_PLACEMENT_ROW");
  const cleanup="const remove=[...g.media,...(g.voice?[g.voice]:[])];groups=groups.filter(x=>x!==g);try{await saveDraft()}catch(cleanupError){console.warn('Herinnering geplaatst, conceptopruiming wordt later herhaald.',cleanupError)}try{await deleteFiles([...remove,...remove.map(id=>'preview:'+id)])}catch(e){console.warn('Opruimen kan later',e)}remove.forEach(id=>{revoke(id);assets.delete(id)});";
  exact(cleanup,`// The story and its linked receipt have already committed. Never rewrite
@@ -222,7 +221,7 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
   }
  }catch(cleanupError){console.warn('TALERA_DRAFT_RETIREMENT_RETRY',cleanupError)}
  `,"ATOMIC_PLACED_DRAFT_RETIREMENT");
- exact("window.TaleraMemories={save:save,","async function setNarrationCuesForStory(storyId,cues){\n const story=await get(storyId);\n if(!story||story.source!=='pwa-local'||!Array.isArray(cues))\n  throw Error('Het vertelplan kan niet veilig aan deze herinnering worden gekoppeld.');\n const updated={...story,narrationCues:cues,narrationSchema:'media-id-v1'};\n const db=await open(),tx=db.transaction('stories','readwrite'),finished=done(tx);\n tx.objectStore('stories').put(updated);\n await finished;\n return updated;\n}\nwindow.TaleraMemories={save:save,updateCues:setNarrationCuesForStory,","CUE_WRITER_LIBRARY_OWNER");
+ exact("window.TaleraMemories={save:save,","async function setNarrationCuesForStory(storyId,cues){\n const story=await get(storyId);\n if(!story||story.source!=='pwa-local'||!Array.isArray(cues))\n  throw Error('Het vertelplan kan niet veilig aan deze herinnering worden gekoppeld.');\n const updated={...story,narrationCues:cues,narrationSchema:'media-id-v1'};\n const db=await open(),tx=db.transaction('stories','readwrite'),finished=done(tx);\n await taleraCompleteLibraryWrite(tx,finished,()=>{tx.objectStore('stories').put(updated)},taleraStorageMessage);\n return updated;\n}\nwindow.TaleraMemories={save:save,updateCues:setNarrationCuesForStory,","CUE_WRITER_LIBRARY_OWNER");
  exact("const updated={...persisted,narrationCues:mapped,narrationSchema:'media-id-v1'};\n  const db=await dbOpen();\n  try{\n    const tx=db.transaction('stories','readwrite'),complete=done(tx);\n    tx.objectStore('stories').put(updated);\n    await complete;\n  }finally{db.close()}","await mem.updateCues(persisted.id,mapped);","CUE_EDITOR_WRITES_THROUGH_LIBRARY");
  // An unreadable earlier alias must not make an independent picker unusable.
  // Temporary acceptance diagnosis only: allowlisted reason codes in the existing warning,
@@ -255,8 +254,7 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
    " const encoded=[];\n"+
    " for(const [key,value] of rows)encoded.push(await taleraPayload.encodeInline({key,blob:value},typeof onProgress==='function'?(done,total)=>onProgress(key,done,total):undefined));\n"+
    " const db=await open(),tx=db.transaction('files','readwrite'),finished=done(tx);\n"+
-   " for(const row of encoded)tx.objectStore('files').put(row);\n"+
-   " await finished;\n"+
+   " await taleraCompleteLibraryWrite(tx,finished,()=>{for(const row of encoded)tx.objectStore('files').put(row)},taleraStorageMessage);\n"+
    "}\n"+
    "async function deleteDraftKeys(keys){\n"+
    " if(!Array.isArray(keys)||keys.some(key=>typeof key!=='string'||!key))\n"+
@@ -286,8 +284,174 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
  // Expose the existing complete-delete action in the original signed-in editor.
  // The published ID comes from the current editor group, never from an arbitrary
  // URL alone. The unchanged library owns the atomic deletion and media cleanup.
- return installOriginalPayloadReader(appendPayloadCleanup(exposeCompleteMemoryDelete(relocateApprovedDeletionIntoLibrary(html))),serialized.payload);
+ return installOriginalPayloadReader(appendPayloadCleanup(exposeCompleteMemoryDelete(relocateApprovedDeletionIntoLibrary(installStorageSafeDraftWrites(html)))),serialized.payload);
 }
+// The same editor queue owns the draft catalogue and new original media.
+// A single atomic transaction saves both; a failed attempt leaves the
+// prior stored catalogue intact and retains the new media in this session.
+export function installStorageSafeDraftWrites(html){
+ const exact=(from,to,label)=>{
+  if(html.split(from).length!==2)throw Error('TALERA_DRAFT_STORAGE_DRIFT_'+label);
+  html=html.replace(from,()=>to);
+ };
+ const previous="function saveDraft(){const data=snapshot();queue=queue.catch(()=>{}).then(()=>savingOriginals).then(()=>writeFiles([[ 'manifest',data ]]));queue.then(()=>{if($('draft'))$('draft').textContent='Concept bewaard op dit toestel'}).catch(e=>{if($('draft'))$('draft').textContent='Concept niet bewaard';showError('Concept kon niet worden bewaard: '+e.message)});return queue}";
+ exact(previous,String.raw`let taleraRetirement=null;
+const taleraPendingDraftOriginals=new Map();
+let taleraStorageRetryNeeded=false;
+const taleraDraftCopy=(key,fallback,args)=>window.TaleraI18n?.t?.(key,args)||fallback;
+function taleraDraftPendingText(){
+ return taleraDraftCopy('core.tell.storagePending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');
+}
+function taleraDraftErrorText(error){
+ return error?.name==='QuotaExceededError'?taleraDraftCopy('core.tell.storageFull','Niet genoeg opslagruimte. Laat TALERA open en probeer opnieuw.'):taleraDraftPendingText();
+}
+function saveDraft(entries=[],onProgress){
+ if(!Array.isArray(entries))entries=[];
+ if(taleraRetirement)return taleraRetirement.then(()=>saveDraft(entries,onProgress));
+ for(const [id,file] of entries)taleraPendingDraftOriginals.set(id,file);
+ const data=snapshot();
+ const ids=new Set(data.flatMap(g=>[...g.media,...(g.voice?[g.voice]:[])]));
+ queue=queue.catch(()=>{}).then(async()=>{
+  const pending=[...taleraPendingDraftOriginals].filter(([id])=>ids.has(id));
+  // A normal text edit must not keep retrying many large media after failure.
+  // Explicit media import/recording or the existing retry action can retry.
+  if(pending.length&&!entries.length)throw Error(taleraDraftPendingText());
+  await writeFiles([...pending,['manifest',data]],onProgress);
+  for(const [id,file] of pending)if(taleraPendingDraftOriginals.get(id)===file)taleraPendingDraftOriginals.delete(id);
+ });
+ savingOriginals=queue;
+ queue.then(()=>{taleraStorageRetryNeeded=false;if($('draft'))$('draft').textContent='Concept bewaard op dit toestel'}).catch(e=>{
+  taleraStorageRetryNeeded=true;if($('draft'))$('draft').textContent='Concept niet bewaard';
+  showError(taleraDraftErrorText(e));
+ });
+ return queue;
+}`,'ATOMIC_MANIFEST');
+ // The live, approved progress overlay and the raw reference tests use the
+ // same draft queue; retain its copy callback and never claim progress 100
+ // until the catalogue and newly copied bytes have committed together.
+ const importOld='savingOriginals=savingOriginals.then(()=>writeFiles(entries));';
+ const importLive='savingOriginals=savingOriginals.then(()=>writeFiles(entries,taleraBatchCopied));';
+ const importAnchor=html.includes(importLive)?importLive:importOld;
+ if(html.split(importAnchor).length!==3)throw Error('TALERA_DRAFT_STORAGE_IMPORT_COUNT');
+ html=html.replaceAll(new RegExp(importAnchor.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*const saved=saveDraft\\(\\);','g'),
+  ()=> 'const saved=saveDraft(entries'+(importAnchor===importLive?',taleraBatchCopied':'')+');');
+ exact("if(groups.length&&/niet veilig opgeslagen|kon niet worden bewaard|Opslaan mislukt|Opslaan nog niet gelukt|Opslagfout|Nog niet geplaatst|Concept niet bewaard/i.test(s))",
+ "if(groups.length&&(taleraStorageRetryNeeded||/niet veilig opgeslagen|kon niet worden bewaard|Opslaan mislukt|Opslaan nog niet gelukt|Opslagfout|Nog niet geplaatst|Concept niet bewaard/i.test(s)))",'RETRY_VISIBILITY');
+ exact("button.textContent='Opnieuw opslaan';button.style.cssText=","button.textContent=taleraDraftCopy('menu.internal.retry','Opnieuw proberen');button.style.cssText=",'RETRY_TEXT');
+ // Preserve the in-memory unsaved selection, so the existing retry can use
+ // the exact same originals rather than asking the user to select them again.
+ exact("        target.media=prior;\n        showError('De toegevoegde beelden zijn nog niet veilig bewaard: '+e.message);",
+ "        showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message);",'APPEND_RETRY');
+ const importFailure="showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message)";
+ if(html.split(importFailure).length!==3)throw Error('TALERA_DRAFT_STORAGE_IMPORT_FAILURE_COUNT');
+ html=html.replaceAll(importFailure,()=> 'showError(taleraDraftErrorText(e))');
+ // The original retry assumed every IndexedDB record had .blob, which is
+ // no longer true of the existing binary compatibility adapter. Use the
+ // already account-scoped library contract and check exact bytes.
+ const begin=html.indexOf('async function retryTaleraSave(){');
+ const end=html.indexOf('function originalUrl(id)',begin);
+ if(begin<0||end<=begin||html.indexOf('async function retryTaleraSave(){',begin+1)!==-1)
+  throw Error('TALERA_DRAFT_STORAGE_RETRY_SOURCE_DRIFT');
+ const retry=String.raw`async function taleraSameDraftBytes(a,b){
+ if(!(a instanceof Blob)||!(b instanceof Blob)||a.size!==b.size||a.type!==b.type)return false;
+ const af=typeof File==='function'&&a instanceof File,bf=typeof File==='function'&&b instanceof File;
+ if(af!==bf||af&&(a.name!==b.name||a.lastModified!==b.lastModified))return false;
+ for(let i=0;i<a.size;i+=4194304){
+  const end=Math.min(i+4194304,a.size),x=new Uint8Array(await a.slice(i,end).arrayBuffer()),y=new Uint8Array(await b.slice(i,end).arrayBuffer());
+  if(x.length!==y.length)return false;
+  for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;
+ }
+ return true;
+}
+let taleraDraftRetryActive=false;
+async function retryTaleraSave(){
+ if(taleraDraftRetryActive||importsPending||recorder&&recorder.state!=='inactive')return;
+ taleraDraftRetryActive=true;
+ busy('TALERA veilig bewaren','Originele bestanden en concept controleren');
+ try{
+  await queue.catch(()=>{});
+  const expected=snapshot(),ids=[...new Set(expected.flatMap(g=>[...g.media,...(g.voice?[g.voice]:[])]))],missing=[];
+  for(const id of ids){
+   const source=assets.get(id);
+   if(!(source instanceof Blob)||!source.size)throw Error(taleraDraftPendingText());
+   const stored=await mem.blob(PREFIX+id);
+   if(stored===null)missing.push([id,source]);
+   else{
+    if(!await taleraSameDraftBytes(stored,source))throw Error(taleraDraftPendingText());
+    if(taleraPendingDraftOriginals.get(id)===source)taleraPendingDraftOriginals.delete(id);
+   }
+  }
+  // Do not publish a stale snapshot if editing changed during readback.
+  if(JSON.stringify(snapshot())!==JSON.stringify(expected))throw Error(taleraDraftPendingText());
+  await saveDraft(missing);
+  const checked=await mem.draftReadPayload(MANIFEST,PREFIX);
+  if(JSON.stringify(checked.catalog)!==JSON.stringify(expected))throw Error(taleraDraftPendingText());
+  const byId=new Map(checked.originals);
+  for(const [id,source] of missing)if(!await taleraSameDraftBytes(byId.get(id),source))throw Error(taleraDraftPendingText());
+  errorMsg='';const node=$('error');
+  if(node){node.hidden=false;node.textContent=taleraDraftCopy('core.tell.storageRetrySaved','Het concept en de originele bestanden zijn gecontroleerd en bewaard.');node.style.color='#205c4d'}
+  if($('draft'))$('draft').textContent='Concept bewaard op dit toestel';notifyImportStatus();
+ }catch(e){taleraStorageRetryNeeded=true;showError(taleraDraftErrorText(e))}
+ finally{taleraDraftRetryActive=false;clearBusy()}
+}
+`;
+ html=html.slice(0,begin)+retry+html.slice(end);
+ // Only the existing fully localized native recorder (the raw source test
+ // harness evaluates the library script, not the untransformed recorder).
+ const recStart=html.indexOf('function openZeroPlayer(g){'),recEnd=html.indexOf('function review(g){',recStart);
+ if(recStart<0||recEnd<=recStart)throw Error('TALERA_DRAFT_STORAGE_RECORDER_SOURCE_DRIFT');
+ let rec=html.slice(recStart,recEnd);
+ if(rec.includes('let saved=false;s.saving=true;syncRecorderActions()')){
+  const recExact=(from,to,label)=>{
+   if(rec.split(from).length!==2)throw Error('TALERA_DRAFT_STORAGE_RECORDER_'+label);
+   rec=rec.replace(from,()=>to);
+  };
+  recExact('if(openingMic||s.saving)return;','if(openingMic||s.saving)return;\n    if(s.pendingVoiceRetry){exitAfterSave=true;void s.pendingVoiceRetry();return}','FINISH_RETRY');
+  recExact('start.onclick=async()=>{','start.onclick=async()=>{\n    if(s.pendingVoiceRetry){await s.pendingVoiceRetry();return}','START_RETRY');
+  const from=rec.indexOf('        const old={voice:g.voice,cues:g.voiceCues,duration:g.voiceDurationMs,wave:g.voiceWave};');
+  const to=rec.indexOf('\n      };\n      r.start(1000);',from);
+  if(from<0||to<=from)throw Error('TALERA_DRAFT_STORAGE_RECORDER_SAVE_BODY');
+  const prior=rec.slice(from,to);
+  if(!prior.includes('await writeFiles([[id,file]])')||!prior.includes('await saveDraft()')||!prior.includes('recordRestoreFailure')||!prior.includes('exitAfterSave&&saved'))
+   throw Error('TALERA_DRAFT_STORAGE_RECORDER_SAVE_ANCHOR');
+  const save=String.raw`        const oldVoice=g.voice,cues=s.cues.map(c=>({...c}));
+        // Keep the exact newly recorded File and its cue list in RAM.
+        // Write the new voice and updated draft manifest in one transaction.
+        s.parts=[];
+        assets.set(id,file);
+        g.voice=id;g.voiceCues=cues;g.voiceDurationMs=duration;g.voiceWave=[];
+        const tryVoiceSave=async()=>{
+          if(s.saving&&s.pendingVoiceRetry)return;
+          s.saving=true;syncRecorderActions();start.disabled=true;window.TaleraI18n.setText(start,'core.tell.recordSave');feedback('');
+          let committed=false;
+          try{
+            await saveDraft([[id,file]]);
+            committed=true;saved=true;finishedRecording=true;s.pendingVoiceRetry=null;
+            preview.src=originalUrl(id);playback.hidden=false;feedback('');
+            if(oldVoice&&oldVoice!==id){try{await deleteFiles([oldVoice]);revoke(oldVoice);assets.delete(oldVoice)}catch(e){}}
+          }catch(e){
+            if(!committed){
+              // The prior stored voice and catalogue still exist, the new
+              // voice is retryable until this browser session is closed.
+              s.pendingVoiceRetry=tryVoiceSave;
+              preview.src=originalUrl(id);playback.hidden=false;
+              feedback(taleraDraftCopy('core.tell.storageVoicePending','De opname is nog niet bewaard. Houd TALERA open en probeer opnieuw.'));
+            }else{feedback(String(e?.message||e))}
+          }finally{
+            s.saving=false;
+            window.TaleraI18n.setText(start,s.pendingVoiceRetry?'menu.internal.retry':'core.tell.recordStart3');
+            start.disabled=false;ensureVoiceOrb(!g.voice);if(g.voice)previewTick();syncRecorderActions();
+            const returnToEditor=exitAfterSave&&saved;exitAfterSave=false;if(returnToEditor)finish();
+          }
+        };
+        s.saving=false;
+        await tryVoiceSave();`;
+  rec=rec.slice(0,from)+save+rec.slice(to);
+  html=html.slice(0,recStart)+rec+html.slice(recEnd);
+ }
+ return html;
+}
+
 export function exposeCompleteMemoryDelete(html){
  const start=html.indexOf('function setupV20Tags(g,details){');
  const end=html.indexOf('}function setupV10(',start);

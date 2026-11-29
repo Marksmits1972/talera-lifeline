@@ -112,6 +112,23 @@ test('repeat transfer sends only new stories and absent media; reconstructs iden
  const again=await makeTransfer(full,await inventory(full),scope,origin);
  assert.equal(again.count,0);assert.equal(again.archive,null);
 });
+test('large transfer batches contain whole memories and repeat skips verified IDs',async()=>{
+ const one={key:'first',blob:new Blob([new Uint8Array(6000)],{type:'video/mp4'})};
+ const two={key:'second',blob:new Blob([new Uint8Array(6000).fill(3)],{type:'video/mp4'})};
+ const s1={id:'local-one',items:[{key:'first',kind:'video'}]};
+ const s2={id:'local-two',items:[{key:'second',kind:'video'}]};
+ const all={stories:[s1,s2],files:[one,two]};
+ const options={maxArchiveBytes:10000};
+ const first=await makeTransfer(all,await inventory(empty),scope,origin,options);
+ assert.equal(first.count,1);assert.equal(first.remaining,1);assert.ok(first.archive.size<=10000);
+ const saved=await reviewTransfer(first.archive,first.reuse,empty,scope,origin);
+ const second=await makeTransfer(all,await inventory(saved),scope,origin,options);
+ assert.equal(second.count,1);assert.equal(second.remaining,0);
+ const rest=await reviewTransfer(second.archive,second.reuse,saved,scope,origin);
+ assert.deepEqual([...saved.stories,...rest.stories],all.stories);
+ assert.deepEqual(new Uint8Array(await rest.files[0].blob.arrayBuffer()),new Uint8Array(await two.blob.arrayBuffer()));
+ await assert.rejects(makeTransfer(all,await inventory(empty),scope,origin,{maxArchiveBytes:1000}),/ARCHIVE_TOO_LARGE/);
+});
 test('changed story and changed original bytes block instead of overwrite',async()=>{
  await assert.rejects(planTransfer(full,await inventory({stories:[{...a,title:'modified'}],files:[photo]})),/CONFLICT/);
  await assert.rejects(planTransfer(full,await inventory({stories:[a],files:[{...photo,blob:new File(['diff'],'a.jpg',{type:'image/jpeg',lastModified:10})}]})),/CONFLICT/);

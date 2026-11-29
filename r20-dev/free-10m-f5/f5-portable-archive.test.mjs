@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createFreeArchive,inspectFreeArchive,decodeFreeArchive} from './f5-portable-archive.mjs';
+import {createFreeArchive,inspectFreeArchive,decodeFreeArchive,verifyWrittenFreeArchive,writeVerifiedFreeArchive} from './f5-portable-archive.mjs';
 const scope='f5-browser-account-verified-7f8acd68b2';
 const audio=new File([Uint8Array.from([0,1,2,3,4,5,6,7,8,9])],'originele-stem.wav',
  {type:'audio/wav',lastModified:1690900000000});
@@ -204,3 +204,30 @@ console.log('TALERA_F5_PORTABLE_ARCHIVE_CODEC_PASS',JSON.stringify({
  metadataNeverUploaded:true,physicalIPhoneRestoreCertified:false,
  multiChunkLargeVideoBytes:188743680,legacyV1ArchiveSupported:true
 }));
+
+// Exact external copy verification, including the body after the manifest.
+assert.equal((await verifyWrittenFreeArchive(archive,archive)).verified,true);
+const altered=Uint8Array.from(new Uint8Array(await archive.arrayBuffer()));
+altered[altered.length-1]^=1;
+await assert.rejects(verifyWrittenFreeArchive(archive,new Blob([altered])),/MEDIA_CHECKSUM/);
+await assert.rejects(verifyWrittenFreeArchive(archive,archive.slice(0,-1)),/COPY_SIZE_MISMATCH/);
+const another=await createFreeArchive({stories:[{...story,title:'Another snapshot'}],files,sourceScope:scope});
+await assert.rejects(verifyWrittenFreeArchive(archive,another),/COPY_(SIZE|MANIFEST)_MISMATCH/);
+let stored=new Blob(['previous safe copy']),abortCount=0;
+const fakeHandle=(fail=false)=>({
+ async getFile(){return stored},
+ async createWritable(){
+  const parts=[];
+  return {async write(part){if(fail)throw new DOMException('full','QuotaExceededError');parts.push(part)},
+   async close(){stored=new Blob(parts)},async abort(){abortCount++}};
+ }
+});
+const before=stored;
+await assert.rejects(writeVerifiedFreeArchive(fakeHandle(true),archive),{name:'QuotaExceededError'});
+assert.strictEqual(stored,before);assert.equal(abortCount,1);
+await assert.rejects(writeVerifiedFreeArchive(fakeHandle(),archive,{beforeCommit:async()=>{throw Error('ACCOUNT_CHANGED')}}),/ACCOUNT_CHANGED/);
+assert.strictEqual(stored,before);assert.equal(abortCount,2);
+const receipt=await writeVerifiedFreeArchive(fakeHandle(),archive);
+assert.deepEqual(receipt,{verified:true,size:archive.size});
+assert.deepEqual(new Uint8Array(await stored.arrayBuffer()),new Uint8Array(await archive.arrayBuffer()));
+console.log('TALERA_EXTERNAL_BACKUP_READBACK_AND_QUOTA_ABORT_PASS');

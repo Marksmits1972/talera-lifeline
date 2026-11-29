@@ -5,12 +5,15 @@ const t=(key,params)=>window.TaleraLanguage.t(key,params);
 import {
  exportExistingFreeLibrary,previewFreeLibraryRestore,restoreFreeLibrary
 } from '/__f5/f5-portable-idb.mjs';
-import {inspectFreeArchive} from '/__f5/f5-portable-archive.mjs';
+import {inspectFreeArchive,writeVerifiedFreeArchive} from '/__f5/f5-portable-archive.mjs';
+import {readStorageCapacity,requestLibraryPersistence,readLibraryStorageSummary} from '/__f5/f5-library-persistence.mjs';
 const el=id=>document.getElementById(id);
 const root=el('talera-free-backup'),db=root?.dataset.database;
 if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(db||''))
  throw Error('TALERA_BACKUP_MISSING_VERIFIED_SCOPE');
-const make=el('make-backup'),save=el('save-backup'),exportStatus=el('export-status');
+const make=el('make-backup'),save=el('save-backup'),exportStatus=el('export-status'),saveVerified=el('save-backup-verified');
+const storageSummaryEl=el('storage-summary'),storageCapacityEl=el('storage-capacity'),storageProtectionEl=el('storage-protection');
+const storageRefresh=el('storage-refresh'),storageProtect=el('storage-protect');
 const chooser=el('restore-file'),cross=el('other-origin'),preview=el('preview-restore');
 const confirm=el('confirm-restore'),restore=el('run-restore'),status=el('restore-status');
 const selected=el('selected-file'),checkStep=el('backup-step-check'),finalStep=el('backup-step-confirm');
@@ -116,7 +119,8 @@ const failText=e=>{
   return t('backup.status.archiveFailure',{code:raw.slice('TALERA_ARCHIVE_'.length)});
  if(e?.name==='NotReadableError'||e?.name==='NotFoundError'||e?.name==='AbortError')
   return t('backup.status.safariRead');
- if(e?.name==='QuotaExceededError'||e?.name==='RangeError')
+ if(e?.name==='QuotaExceededError')return t('backup.storage.full');
+ if(e?.name==='RangeError')
   return t('backup.status.memoryLimit');
  if(/CHECKSUM|INVALID_MANIFEST|INVALID_ORIGIN/.test(raw))
   return t('backup.status.otherCheck');
@@ -144,6 +148,61 @@ async function assertCurrentAccount(){
   throw Error('TALERA_BACKUP_ACCOUNT_CHANGED_REOPEN');
 }
 
+// Read the existing story catalogue only. No original-media scan or hash pass.
+// No polling/background task and no account data is sent to storage services.
+const displaySize=n=>n>=1000*1000*1000?
+ new Intl.NumberFormat(window.TaleraLanguage.language,{maximumFractionDigits:1}).format(n/1e9)+' GB':
+ new Intl.NumberFormat(window.TaleraLanguage.language,{maximumFractionDigits:1}).format(n/1e6)+' MB';
+async function refreshStorage(){
+ storageRefresh.disabled=true;storageProtect.disabled=true;
+ try{
+  await assertCurrentAccount();
+  const [summary,cap]=await Promise.all([readLibraryStorageSummary(db).catch(()=>null),readStorageCapacity()]);
+  await assertCurrentAccount();
+  message(storageSummaryEl,summary?[
+   t('backup.storage.library',{count:summary.stories,size:displaySize(summary.total)}),
+   t('backup.storage.media',{photo:displaySize(summary.bytes.photo),video:displaySize(summary.bytes.video),audio:displaySize(summary.bytes.audio)}),
+   ...(summary.unknown?[t('backup.storage.unknown',{count:summary.unknown})]:[])
+  ].join('\n'):t('backup.storage.unavailable'));
+  const low=cap.remaining!==null&&cap.remaining<Math.max(128*1024*1024,Math.min(1024*1024*1024,cap.quota*.05));
+  message(storageCapacityEl,(cap.remaining===null?t('backup.storage.quotaUnknown'):t('backup.storage.quota',{size:displaySize(cap.remaining)}))+(low?'\n'+t('backup.storage.low'):''));
+  message(storageProtectionEl,t(cap.persistent===true?'backup.storage.protected':'backup.storage.notProtected'));
+  storageProtect.hidden=cap.persistent===true||typeof navigator.storage?.persist!=='function';
+ }catch(error){
+  message(storageSummaryEl,t('backup.storage.unavailable'));
+  message(storageCapacityEl,'');message(storageProtectionEl,'');storageProtect.hidden=true;
+ }finally{storageRefresh.disabled=false;storageProtect.disabled=false}
+}
+storageRefresh.addEventListener('click',()=>{if(!storageRefresh.disabled)void refreshStorage()});
+storageProtect.addEventListener('click',async()=>{
+ if(storageProtect.disabled)return;
+ storageProtect.disabled=true;
+ try{await assertCurrentAccount();await requestLibraryPersistence()}catch{}
+ await refreshStorage();
+});
+let verifiedSaveActive=false;
+saveVerified.addEventListener('click',async()=>{
+ const source=preparedFile;
+ if(verifiedSaveActive||!source||typeof window.showSaveFilePicker!=='function')return;
+ verifiedSaveActive=true;saveVerified.disabled=true;make.disabled=true;
+ let destinationChosen=false;
+ try{
+  // A new dated filename is suggested; the user explicitly chooses the path.
+  // The older download/share flow remains available, with no silent overwrite.
+  const handle=await window.showSaveFilePicker({
+   suggestedName:'TALERA-back-up-'+new Date().toISOString().replace(/[:.]/g,'-')+'.talera',
+   types:[{description:'TALERA',accept:{'application/octet-stream':['.talera']}}]
+  });
+  destinationChosen=true;
+  message(exportStatus,t('backup.storage.writing'));
+  await writeVerifiedFreeArchive(handle,source,{beforeWrite:assertCurrentAccount,beforeCommit:assertCurrentAccount});
+  await assertCurrentAccount();
+  message(exportStatus,t('backup.storage.verified'));
+ }catch(error){
+  message(exportStatus,!destinationChosen&&error?.name==='AbortError'?t('backup.status.cancelled'):t('backup.storage.verifyFailed')+' '+failText(error));
+ }finally{verifiedSaveActive=false;saveVerified.disabled=false;make.disabled=false}
+});
+
 function invalidate(){
  review=null;reviewFile=null;reviewCross=null;restore.disabled=true;
  confirm.checked=false;confirm.disabled=true;finalStep.hidden=true;
@@ -167,7 +226,8 @@ confirm.addEventListener('change',()=>{
  restore.disabled=!(review?.safeToRestore&&confirm.checked&&reviewFile===chooser.files?.[0]&&reviewCross===cross.checked);
 });
 make.addEventListener('click',async()=>{
- make.disabled=true;
+ if(verifiedSaveActive)return;
+ make.disabled=true;saveVerified.hidden=true;
  if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null}
  save.hidden=true;save.removeAttribute('href');preparedFile=null;shareUnavailable=false;setDetails(exportDetails,'');
  message(exportStatus,t('backup.status.creating'));
@@ -185,6 +245,7 @@ make.addEventListener('click',async()=>{
   save.href=downloadUrl;
   save.download=backupName;
   save.hidden=false;
+  saveVerified.hidden=typeof window.showSaveFilePicker!=='function';
   message(exportStatus,t('backup.status.ready',{size:(archive.size/1048576).toFixed(1)}));
  }catch(e){message(exportStatus,t('backup.status.createFailed',{reason:failText(e)}))}
  finally{make.disabled=false}
@@ -193,7 +254,7 @@ make.addEventListener('click',async()=>{
 // native share/save sheet when it accepts this exact prepared file. Preserve
 // the download fallback, but never claim a download replaced an old file.
 save.addEventListener('click',async event=>{
- if(!preparedFile){event.preventDefault();return}
+ if(!preparedFile||verifiedSaveActive){event.preventDefault();return}
  const payload={files:[preparedFile]};
  let supported=false;
  try{
@@ -244,7 +305,10 @@ preview.addEventListener('click',async()=>{
   finalStep.hidden=false;confirm.disabled=!result.safeToRestore;restore.disabled=true;
   status.style.whiteSpace='pre-line';
   message(status,t(result.storyCount===1?'backup.status.reviewOne':'backup.status.reviewMany',{count:result.storyCount,size:mb(file.size),conflicts:result.conflictingMediaEntries}));
-  message(restoreHint,result.safeToRestore?t('backup.status.safe'):
+  const restoreCapacity=await readStorageCapacity();
+  if(file!==chooser.files?.[0]||chosenCross!==cross.checked)return invalidate();
+  const storageRisk=result.safeToRestore&&restoreCapacity.remaining!==null&&restoreCapacity.remaining<file.size;
+  message(restoreHint,result.safeToRestore?t('backup.status.safe')+(storageRisk?'\n'+t('backup.storage.restoreLow'):''):
    allPresent?t('backup.status.allPresent'):
    t('backup.status.conflict'));
  }catch(e){message(status,t('backup.status.checkStopped',{reason:failText(e)}))}
@@ -271,3 +335,4 @@ window.addEventListener('pagehide',()=>{if(downloadUrl)URL.revokeObjectURL(downl
 make.disabled=false;
 showFileSelection();
 root.dataset.ready='yes';
+void refreshStorage();

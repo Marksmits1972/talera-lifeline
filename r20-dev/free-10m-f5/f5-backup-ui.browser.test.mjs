@@ -155,6 +155,35 @@ try{
  assert.equal(await a.locator('#save-backup').textContent(),'Bewaar bestand');
  assert.match(await a.locator('#export-status').textContent(),/Bestanden/);
  assert.equal(await a.locator('#save-backup').getAttribute('download'),'TALERA-back-up.talera');
+ // Drive the SAME backup page and write/read actual browser-managed file
+ // bytes. The picker UI is replaced by a controlled browser FileSystem handle
+ // for automation only; external desktop user acceptance remains separate.
+ await a.waitForFunction(()=>document.getElementById('storage-summary').textContent.includes('Herinneringen:'));
+ assert.match(await a.locator('#storage-capacity').textContent(),/browseropslag|opslagschatting/);
+ await a.evaluate(()=>{
+  Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{
+   const dir=await navigator.storage.getDirectory();
+   return dir.getFileHandle('fixture-verified-backup.talera',{create:true});
+  }});
+ });
+ await a.getByRole('button',{name:'Back-up maken'}).click();
+ await a.locator('#save-backup-verified').waitFor({state:'visible'});
+ await a.locator('#save-backup-verified').click();
+ await a.waitForFunction(()=>document.getElementById('export-status').textContent.includes('volledig teruggelezen en gecontroleerd'));
+ const verifiedSize=await a.evaluate(async()=>{
+  const dir=await navigator.storage.getDirectory();
+  const handle=await dir.getFileHandle('fixture-verified-backup.talera');
+  return (await handle.getFile()).size;
+ });
+ assert.ok(verifiedSize>200);
+ await a.evaluate(async()=>{
+  const dir=await navigator.storage.getDirectory();await dir.removeEntry('fixture-verified-backup.talera');
+ });
+ // Cancellation cannot be displayed as a verified backup.
+ await a.evaluate(()=>Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{throw new DOMException('cancelled','AbortError')}}));
+ await a.locator('#save-backup-verified').click();
+ await a.waitForFunction(()=>document.getElementById('export-status').textContent.includes('Bewaren geannuleerd'));
+ console.log('TALERA_BACKUP_UI_REAL_FILE_HANDLE_READBACK_PASS');
  // Exercise the exact native share action with a synthetic share target.
  // This proves the payload, not iOS Files replacement or actual persistence.
  await a.evaluate(()=>{

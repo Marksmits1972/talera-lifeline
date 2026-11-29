@@ -41,6 +41,78 @@ export async function openExisting(name,restoring){
  });
 }
 
+// Browser quota is only an estimate for this origin, never free device space.
+// This read is intentionally cheap: no media bytes, hashes or database writes.
+export async function readStorageCapacity(storage=globalThis.navigator?.storage){
+ let usage=null,quota=null,persistent=null;
+ try{
+  const value=await storage?.estimate?.();
+  if(Number.isFinite(value?.usage)&&value.usage>=0&&Number.isFinite(value?.quota)&&value.quota>=0){
+   usage=value.usage;quota=value.quota;
+  }
+ }catch{}
+ try{const value=await storage?.persisted?.();if(typeof value==='boolean')persistent=value}catch{}
+ return {usage,quota,remaining:quota===null?null:Math.max(0,quota-usage),persistent};
+}
+export async function requestLibraryPersistence(storage=globalThis.navigator?.storage){
+ // User initiated only. Persist protects the origin against automatic eviction,
+ // not against device failure or deleting browser data.
+ try{
+  if(await storage?.persisted?.()===true)return true;
+  return await storage?.persist?.()===true;
+ }catch{return false}
+}
+export function summarizeLibraryMedia(stories){
+ if(!Array.isArray(stories))throw Error('TALERA_LIBRARY_INVALID_SNAPSHOT');
+ const seen=new Map(),unknown=new Set();
+ const bytes={photo:0,video:0,audio:0,other:0};
+ for(const story of stories){
+  if(!Array.isArray(story?.items))continue;
+  for(const item of story.items){
+   const key=item?.key,kind=['photo','video','audio'].includes(item?.kind)?item.kind:'other',size=item?.size;
+   if(typeof key!=='string'||!key||!Number.isSafeInteger(size)||size<=0){
+    if(typeof key==='string'&&key)unknown.add(key);
+    continue;
+   }
+   if(seen.has(key)){
+    const old=seen.get(key);
+    if(old.kind!==kind||old.size!==size)unknown.add(key);
+   }else seen.set(key,{kind,size});
+  }
+ }
+ for(const [key,item] of seen)if(!unknown.has(key))bytes[item.kind]+=item.size;
+ return {stories:stories.length,bytes,unknown:unknown.size,mediaIds:seen.size,
+  total:Object.values(bytes).reduce((sum,n)=>sum+n,0)};
+}
+export async function readLibraryStorageSummary(dbName){
+ const db=await openExisting(dbName,true);
+ try{
+  const tx=db.transaction('stories','readonly');
+  return summarizeLibraryMedia(await requestResult(tx.objectStore('stories').getAll()));
+ }finally{db.close()}
+}
+
+// Observe the commit before the first request and roll back on both synchronous
+// and asynchronous write errors. Never signal completion before IndexedDB commits.
+export async function completeLibraryWrite(tx,finished,write,translate){
+ const completion=Promise.resolve(finished);
+ completion.catch(()=>{});
+ try{
+  await Promise.all([completion,write()]);
+ }catch(error){
+  try{tx.abort()}catch{}
+  const commitError=await completion.catch(reason=>reason);
+  let txError=null;
+  try{txError=tx.error}catch{}
+  if([error,commitError,txError].some(reason=>reason?.name==='QuotaExceededError')){
+   let message='Niet genoeg opslagruimte. Maak ruimte vrij en probeer opnieuw.';
+   try{message=translate?.()||message}catch{}
+   throw new DOMException(message,'QuotaExceededError');
+  }
+  throw error;
+ }
+}
+
 // A media ID identifies a story position; identical original bytes can live
 // once in the SAME existing files store. No schema/database migration.
 // Raw pre-existing File/Blob records remain valid and are never rewritten.

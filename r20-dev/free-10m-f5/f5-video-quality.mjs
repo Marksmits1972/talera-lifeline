@@ -31,7 +31,7 @@ export async function checkVideoStorage(bytes,storage=globalThis.navigator?.stor
  if(!Number.isSafeInteger(bytes)||bytes<0)throw Error('VIDEO_SIZE_INVALID');
  try{
   const e=await storage?.estimate?.();
-  if(Number.isFinite(e?.quota)&&Number.isFinite(e?.usage)&&e.quota-e.usage<bytes*2)return false;
+  if(Number.isFinite(e?.quota)&&e.quota>=0&&Number.isFinite(e?.usage)&&e.usage>=0&&Math.max(0,e.quota-e.usage)<bytes*2)return false;
  }catch{}
  return true;
 }

@@ -4177,12 +4177,23 @@ async function testTimelineLoupe(){
   assert.ok(ordinaryMotorStart>=0&&ordinaryMotorEnd>ordinaryMotorStart,
     'Only the existing ordinary video player may be inspected');
   const ordinaryMotor=ordinarySource.slice(ordinaryMotorStart,ordinaryMotorEnd);
+  const retryStart=ordinaryMotor.indexOf('          retry:()=>{');
+  const retryEnd=ordinaryMotor.indexOf('        f5OrdinaryStartupCancel=startup.cancel;',retryStart);
+  const retryOnly=ordinaryMotor.slice(retryStart,retryEnd);
   const ordinarySafety={
     noBlueMask:!ordinarySource.includes('taleraOrdinaryVideoMask')&&
       !ordinarySource.includes('talera-f5-ordinary-video-mask'),
     originalFirstPlay:ordinaryMotor.includes('video.onloadedmetadata=start')&&
       ordinaryMotor.includes('video.src=url;start()'),
-    noDoubleLoad:!ordinaryMotor.includes('video.src=url;video.load()')
+    // The original successful path still issues no explicit extra load.
+    // Only an observed startup failure may replace the failed resource,
+    // before any decoded frame; the source test verifies the bounded retry.
+    noDoubleLoad:retryStart>=0&&retryEnd>retryStart&&
+      !ordinaryMotor.slice(0,retryStart).includes('video.load()')&&
+      !ordinaryMotor.slice(retryEnd).includes('video.load()')&&
+      retryOnly.includes("video.pause();video.removeAttribute('src');video.load()")&&
+      retryOnly.includes('video.src=url;video.load();start()')&&
+      ordinarySource.includes('if(decoded||ready()||attempt>=1){cancel();fallback();return}')
   };
   assert.ok(Object.values(ordinarySafety).every(Boolean),
     'Ordinary video is unchanged and no blue interstitial is installed: '+

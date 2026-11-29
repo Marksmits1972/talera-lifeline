@@ -376,6 +376,76 @@ export function optimizeExistingPresentation(html){
  one("void cache(key,video,valid).then(ok=>{posterDone=ok===true}", "void cache(key,video,valid).then(ok=>{posterDone=ok===true;if(posterDone&&valid())window.__taleraAdoptPlayedCover?.(memory,key,index)}",'ADOPT_REPAIRED_COVER');
  one("          else closeOrdinaryVideo();\n        };","          else {closeOrdinaryVideo();window.__taleraTryMissingPosterAfterFailure?.(memory,index)}\n        };",'OPTIONAL_POSTER_AFTER_ERROR');
 
+ // The exact native WebKit player can fail before its first frame even
+ // when every original byte and its backup are correct. Retry only that
+ // startup, once, on the SAME attached element and SAME original Blob.
+ // No seek/restart after a decoded frame, no second decoder or storage read.
+ one('  function closeOrdinaryVideo(keepElement=false){',String.raw`  let f5OrdinaryStartupCancel=null;
+  function f5OrdinaryStartupRetry({current,hasFrame,retry,fallback,releaseOriginal}){
+    let timer=null,attempt=0,decoded=false,closed=false;
+    function clear(){if(timer!==null){clearTimeout(timer);timer=null}}
+    function cancel(){closed=true;clear();releaseOriginal()}
+    function ready(){
+      if(closed||!current()||!hasFrame())return false;
+      decoded=true;clear();releaseOriginal();return true;
+    }
+    function arm(){
+      clear();if(closed||decoded||ready()||!current())return;
+      timer=setTimeout(()=>{timer=null;if(!ready())failed()},7000);
+    }
+    function failed(){
+      if(closed||!current())return;
+      if(decoded||ready()||attempt>=1){cancel();fallback();return}
+      clear();attempt++;
+      try{retry();arm()}catch(e){cancel();fallback()}
+    }
+    return {arm,ready,failed,cancel,active:()=>!closed&&current(),attempt:()=>attempt};
+  }
+  function closeOrdinaryVideo(keepElement=false){
+    if(f5OrdinaryStartupCancel){f5OrdinaryStartupCancel();f5OrdinaryStartupCancel=null}
+`,'RECOVER_ONLY_BEFORE_FIRST_FRAME');
+ one('ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=null;',
+     'ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=ordinaryVideo.onloadeddata=null;','CLEAR_STARTUP_HANDLER');
+ one('const original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);',
+     'let original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);','REUSE_ORIGINAL_BLOB_ONLY');
+ one('if(!valid()||!video.paused||video.ended||playPending)return;',
+     'if(!startup.active()||!video.paused||video.ended||playPending)return;','NO_RESTART_AFTER_CANCEL');
+ one('          playPending=true;\n          Promise.resolve(video.play()).then(()=>{\n            if(valid())startSound();\n          }).catch(error=>{\n            if(!valid())return;\n            if(error?.name===\'NotSupportedError\'){fail();return}',String.raw`          playPending=true;
+          const attempt=startup.attempt();
+          const same=()=>startup.active()&&attempt===startup.attempt();
+          Promise.resolve(video.play()).then(()=>{
+            if(same()){startup.ready();startSound()}
+          }).catch(error=>{
+            if(!same())return;
+            if(error?.name==='NotSupportedError'){startup.failed();return}`,'GUARD_OLD_PLAY_PROMISE');
+ one('          }).finally(()=>{playPending=false});','          }).finally(()=>{if(same())playPending=false});','GUARD_OLD_PLAY_FINALLY');
+ one('        video.onplaying=()=>{syncSound();settleVideoBridge();requestPoster()};',
+     '        video.onplaying=()=>{startup.ready();syncSound();settleVideoBridge();requestPoster()};','CONFIRMED_NATIVE_FRAME');
+ one('        video.onerror=fail;\n        video.src=url;start();',String.raw`        const startup=f5OrdinaryStartupRetry({
+          current:()=>valid()&&!window.__taleraSharePauseActive,
+          hasFrame:()=>video.readyState>=2&&video.videoWidth>0||video.currentTime>0||startedSound,
+          releaseOriginal:()=>{original=null},fallback:fail,
+          retry:()=>{
+            // No decoded picture/audio clock has started. Keep the existing
+            // poster and native element, abort only the old failed resource.
+            if(!original)throw Error('Original startup source unavailable');
+            video.onerror=video.onloadedmetadata=video.onloadeddata=null;
+            video.pause();video.removeAttribute('src');video.load();
+            const previous=url;url=null;ordinaryVideoUrl=null;
+            if(previous)URL.revokeObjectURL(previous);
+            url=URL.createObjectURL(original);ordinaryVideoUrl=url;
+            playPending=false;
+            video.onerror=onNativeError;video.onloadedmetadata=start;video.onloadeddata=startup.ready;
+            video.src=url;video.load();start();
+          }
+        });
+        // A queued error from the aborted resource may arrive after load()
+        // reset MediaError. Do not consume the new attempt for that event.
+        const onNativeError=()=>{if(video.error)startup.failed()};
+        f5OrdinaryStartupCancel=startup.cancel;
+        video.onloadeddata=startup.ready;video.onerror=onNativeError;
+        video.src=url;start();startup.arm();`,'BOUNDED_RETRY_SAME_ELEMENT');
+
  one('         if(url)urls.push(url);\n         frames.push',String.raw`         if(!f5CurrentHydration(memory)){f5DiscardHydration(memory,urls,url);return}
          if(url)urls.push(url);
          frames.push`,'HYDRATE_ABORT');

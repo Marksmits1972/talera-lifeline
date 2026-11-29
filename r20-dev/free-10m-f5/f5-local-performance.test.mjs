@@ -149,6 +149,67 @@ const freshCanonical=accountOne(key);assert.equal(originalCalls,5,'No cache afte
 originalResolvers.shift()(bytes1);await freshCanonical;
 console.log('TALERA_CANONICAL_ORIGINAL_SINGLE_FLIGHT_PASS');
 
+// Extract the actual emitted ordinary player, not a model implementation.
+// A simulated native startup error / non-settling play promise must not
+// trigger another IDB read, change the node or allow an obsolete restart.
+const ordinaryStartup=slice(present,'  let f5OrdinaryStartupCancel=null;','  function showPhoto(memory,index,manual=false){');
+function startupFixture(){
+ const original=new Blob(['original bytes'],{type:'video/mp4'}),timers=new Map(),events=[],plays=[];
+ let next=0,reads=0,created=0,current;
+ const memory={id:'one',_photoIndex:0,_zeroFrames:[{kind:'video',key:'original-id'}],photos:['placeholder']};
+ current=memory;
+ const stage={appendChild(v){v.parentElement=this;events.push('attach')}};
+ const video={style:{},paused:true,readyState:0,videoWidth:0,ended:false,parentElement:null,
+  setAttribute(){},pause(){this.paused=true;events.push('pause')},
+  removeAttribute(n){if(n==='src'){events.push('remove:'+this.src);this.src=''}},
+  load(){this.readyState=0;this.videoWidth=0;this.error=null;events.push('load:'+this.src)},
+  remove(){this.parentElement=null;events.push('detach')},
+  play(){events.push('play:'+this.src);return new Promise((resolve,reject)=>plays.push({resolve,reject}))}};
+ const document={getElementById:id=>id==='photoStage'?stage:null,createElement:tag=>{assert.equal(tag,'video');created++;return video}};
+ const window={TaleraLibrary:{blob:async key=>{assert.equal(key,'original-id');reads++;return original}},
+  __taleraTryMissingPosterAfterFailure:()=>events.push('fallback')};
+ const api=new Function('window','document','URL','setTimeout','clearTimeout','runtime','navigator','Blob',`
+ let ordinaryVideo=null,ordinaryVideoUrl=null,ordinaryVideoToken=0,ordinaryVideoOwner='',ordinaryVideoKey='',
+     ordinaryNativeAudioSession=null,ordinaryRecoverSound=null,ordinarySoundOwner=null,ordinaryVideoBridge=null;
+ const ordinaryMemory=()=>true,ordinarySoundHint=()=>{},clearOrdinaryVideoBridge=()=>{},showPhoto=()=>{};
+ ${ordinaryStartup}
+ return {play:playOrdinaryVideo,close:closeOrdinaryVideo};`)(window,document,{
+  createObjectURL(b){assert.strictEqual(b,original);const url='blob:fixture-'+(++next);events.push('create:'+url);return url},
+  revokeObjectURL:u=>events.push('revoke:'+u)
+ },fn=>{const id=++next;timers.set(id,fn);return id},id=>timers.delete(id),{currentMemory:()=>current},{},Blob);
+ const tick=()=>{const first=timers.entries().next().value;assert.ok(first,'Expected one bounded startup timer');timers.delete(first[0]);first[1]()};
+ const micro=()=>new Promise(r=>setImmediate(r));
+ return {api,memory,video,plays,events,timers,tick,micro,metrics:()=>({reads,created}),
+  switchAway:()=>{current={id:'other'}},ready:()=>{video.readyState=4;video.videoWidth=96;video.onloadeddata?.()}};
+}
+{
+ const f=startupFixture();f.api.play(f.memory,0);await f.micro();
+ assert.deepEqual(f.metrics(),{reads:1,created:1});assert.equal(f.timers.size,1);
+ const first=f.video.src;f.video.error={code:4};f.video.onerror();assert.notEqual(f.video.src,first);
+ assert.ok(f.events.indexOf('remove:'+first)<f.events.indexOf('revoke:'+first));
+ assert.deepEqual(f.metrics(),{reads:1,created:1});assert.equal(f.timers.size,1);
+ f.plays[0].reject(Object.assign(Error('stale native play'),{name:'NotSupportedError'}));await f.micro();
+ f.video.onerror(); // queued old error event, no current MediaError
+ assert.equal(f.timers.size,1);assert.ok(!f.events.includes('fallback'));
+ f.ready();f.plays[1].resolve();await f.micro();assert.equal(f.timers.size,0);
+ assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
+ // A real error after the first frame must use the existing fallback, NOT restart playback.
+ f.video.error={code:3};f.video.onerror();assert.ok(f.events.includes('fallback'));assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
+}
+{
+ const f=startupFixture();f.api.play(f.memory,0);await f.micro();
+ f.tick();assert.equal(f.timers.size,1);f.tick();assert.equal(f.timers.size,0);
+ assert.ok(f.events.includes('fallback'));assert.deepEqual(f.metrics(),{reads:1,created:1});
+ assert.equal(f.events.filter(x=>x.startsWith('create:')).length,2);
+}
+{
+ const f=startupFixture();f.api.play(f.memory,0);await f.micro();
+ f.switchAway();f.api.close(true);assert.equal(f.timers.size,0);
+ f.plays[0].reject(Object.assign(Error('late error'),{name:'NotSupportedError'}));await f.micro();
+ assert.equal(f.events.filter(x=>x.startsWith('create:')).length,1);assert.ok(!f.events.includes('fallback'));
+}
+console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
+
 const retention=slice(present,' const f5RecentFrames=new Map();',' let f5VoiceRead=null,f5VoiceBusy=false;');
 const retentionControl={active:'story-0',moving:false,revoked:[],elements:[{src:'blob:story-1',getAttribute:()=>null}]};
 const retentionApi=new Function('control','URL',`

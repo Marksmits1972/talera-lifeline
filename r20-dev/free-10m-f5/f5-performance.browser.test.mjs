@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID,createHash} from 'node:crypto';
-import {mkdirSync,rmSync,readFileSync,existsSync} from 'node:fs';
+import {mkdirSync,rmSync,readFileSync,existsSync,openSync,readSync,closeSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {once} from 'node:events';
 import {chromium,webkit,devices} from 'playwright';
@@ -37,6 +37,18 @@ try{
     URL.revokeObjectURL=url=>{if(live.delete(url))counts.urlsRevoked++;counts.urlsLive=live.size;return revoke(url)};
     for(const name of ['get','getAll']){const original=IDBObjectStore.prototype[name];IDBObjectStore.prototype[name]=function(...args){if(this.name==='stories'&&name==='getAll')counts.catalog++;if(this.name==='files'&&name==='get')counts.media++;return original.apply(this,args)}}
     window.__perfCounts=counts;
+    // Observe actual native resource selection, including transient errors
+    // that may remove the player before the polling assertion can see it.
+    const trace=[],nodes=new WeakMap();let nextNode=0;
+    window.__perfNativeVideoTrace=trace;
+    for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','abort','error'])document.addEventListener(name,e=>{
+     const v=e.target;if(!v?.matches?.('video.talera-v61-inline-video'))return;
+     if(!nodes.has(v))nodes.set(v,++nextNode);
+     trace.push({event:name,node:nodes.get(v),storyId:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId||null,
+      ready:v.readyState,network:v.networkState,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,
+      connected:v.isConnected,originalBlob:v.currentSrc.startsWith('blob:'),currentTime:v.currentTime});
+     if(trace.length>80)trace.shift();
+    },true);
     let seed=4217;Math.random=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646};
    });
    const page=await ctx.newPage();
@@ -175,6 +187,7 @@ try{
        videos:Array.from(document.querySelectorAll('video')).map(v=>({src:v.src.startsWith('blob:'),ready:v.readyState,network:v.networkState,paused:v.paused,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,message:v.error?.message?.slice(0,150)||null}))};
      }).catch(()=>null);
     }
+    const nativeEvents=await page.evaluate(()=>window.__perfNativeVideoTrace||[]);
     const voiceStart=performance.now();
     await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.voiceId),{waitUntil:'domcontentloaded'});
     let voiceReadyMs=null,voiceError=null;
@@ -182,8 +195,58 @@ try{
      await page.waitForFunction(id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a&&a.readyState>=2&&a.src.startsWith('blob:')},mixed.voiceId,{timeout:25000});
      voiceReadyMs=performance.now()-voiceStart;
     }catch(e){voiceError=e.message.slice(0,160)}
-    console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,videoTrace,voiceError}));
+    console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,videoTrace,nativeEvents,voiceError}));
     if(videoError||voiceError)failures.push(Error('Could not measure actual decoded active video/voice; see TALERA_PERFORMANCE_MIXED'));
+
+    // A separate genuinely large encoded 4K video, not a tiny movie with
+    // padding. Exercise the same existing picker, durable draft, original
+    // library and attached native player on the same signed-in app/account.
+    const largePath=path.join(dir,'technical-large-original-4k.mp4');
+    execFileSync(ffmpeg,['-y','-f','lavfi','-i','testsrc2=size=3840x2160:rate=24',
+      '-t','24','-c:v','libx264','-threads','2','-preset','ultrafast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',largePath],
+      {timeout:120000,stdio:'ignore'});
+    const largeSize=statSync(largePath).size;assert.ok(largeSize>=187500000,'Genuine encoded 4K source must be at least 187.5 MB');
+    const expectedChunks=[],fd=openSync(largePath,'r'),buf=Buffer.alloc(4194304);
+    try{for(let offset=0;offset<largeSize;offset+=buf.length){const n=readSync(fd,buf,0,Math.min(buf.length,largeSize-offset),offset);assert.equal(n,Math.min(buf.length,largeSize-offset));expectedChunks.push(createHash('sha256').update(buf.subarray(0,n)).digest('hex'))}}finally{closeSync(fd)}
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    const picker=page.locator('#photoInput, #taleraV9AddMediaInput');
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.draftReadPayload==='function'&&!!document.querySelector('#photoInput, #taleraV9AddMediaInput, #cards [data-open]'));
+    if(!await picker.count()){
+     const drafts=page.locator('#cards [data-open]');assert.equal(await drafts.count(),1,'Only the existing synthetic editor draft may be opened');await drafts.click();
+    }
+    await picker.first().waitFor({state:'attached'});
+    const pickerStart=performance.now();
+    await picker.first().setInputFiles(largePath);
+    let imported=false;
+    for(let n=0;n<180;n++){
+     imported=await page.evaluate(async({name,size})=>{
+      const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+      return d.originals.some(([,f])=>f instanceof Blob&&f.name===name&&f.size===size)&&!document.body.innerText.includes('Import nog niet klaar');
+     },{name:path.basename(largePath),size:largeSize});
+     if(imported)break;await wait(1000);
+    }
+    assert.ok(imported,'Actual large 4K picker did not persist original');
+    const importMs=performance.now()-pickerStart;
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.draftReadPayload==='function');
+    const largeSaved=await page.evaluate(async({name,size})=>{
+     const mem=window.TaleraMemories,d=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+     const original=d.originals.find(([,f])=>f instanceof Blob&&f.name===name)?.[1];
+     if(!original||original.size!==size)throw Error('Large actual 4K draft did not survive reload');
+     const digest=async blob=>{const hashes=[];for(let i=0;i<blob.size;i+=4194304){const h=await crypto.subtle.digest('SHA-256',await blob.slice(i,i+4194304).arrayBuffer());hashes.push([...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join(''))}return hashes};
+     const draft=await digest(original),row=await mem.save({title:'Technical large genuine 4K',date:'2025-01-03',text:'Synthetic only'},[original]);
+     const result=await mem.blob(row.items[0].key);
+     return {id:row.id,key:row.items[0].key,draft,saved:await digest(result),size:result.size};
+    },{name:path.basename(largePath),size:largeSize});
+    assert.equal(largeSaved.size,largeSize);assert.deepEqual(largeSaved.draft,expectedChunks);assert.deepEqual(largeSaved.saved,expectedChunks);
+    const largeStart=performance.now();
+    await page.goto(origin+'/present?memory='+encodeURIComponent(largeSaved.id),{waitUntil:'domcontentloaded'});
+    let largePlayingMs=null,largeError=null;
+    try{await page.waitForFunction(id=>window.__perfNativeVideoTrace?.some(x=>x.storyId===id&&x.event==='playing'&&x.originalBlob&&x.connected&&x.ready>=2&&x.width===3840&&x.height===2160),largeSaved.id,{timeout:45000});largePlayingMs=performance.now()-largeStart}
+    catch(e){largeError=e.message.slice(0,160)}
+    const largeTrace=await page.evaluate(()=>window.__perfNativeVideoTrace||[]);
+    console.log('TALERA_PERFORMANCE_REAL_LARGE_4K',JSON.stringify({sample,engine,bytes:largeSize,seconds:24,frames:576,importMs,largePlayingMs,largeError,chunkSha256Exact:true,largeTrace}));
+    if(largeError)failures.push(Error('Actual large original 4K did not play'));
    }
 
   }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}

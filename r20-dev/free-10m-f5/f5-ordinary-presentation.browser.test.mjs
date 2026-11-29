@@ -604,6 +604,38 @@ async function testTimelineLoupe(){
   }));
   // A short tap NEVER opens the loupe. Releasing/cancelling the pending
   // hold disarms its timer. A real drag still cannot open it after 2s.
+  // A stationary touch changes only ruler ink. It must not change the
+  // chosen memory/date, photo styling, original hit plane or playback.
+  const appearance=()=>lp.evaluate(()=>{
+   const surface=document.getElementById('surface'),shade=document.getElementById('talera-timeline-ruler-shade');
+   const canvas=document.getElementById('timelineCanvas'),raw=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+   let ivory=0;
+   for(let i=0;i<raw.length;i+=4)if(raw[i]>240&&raw[i+1]>230&&raw[i+2]>210&&raw[i+3]>180)ivory++;
+   const css=getComputedStyle(shade),stage=document.getElementById('photoStage');
+   const photo=stage.querySelector('.photo-layer.is-front .example-photo');
+   return {strength:Number(surface.style.getPropertyValue('--talera-ruler-focus')||0),opacity:Number(css.opacity),
+    height:shade.getBoundingClientRect().height,width:shade.getBoundingClientRect().width,
+    hit:getComputedStyle(surface,'::after').pointerEvents,shadeEvents:css.pointerEvents,
+    topTreatment:getComputedStyle(surface,'::before').backdropFilter,
+    photoFilter:photo&&getComputedStyle(photo).filter,ivory};
+  });
+  const resting=await appearance(),beforeTouch=await state();
+  assert.equal(resting.opacity,0);assert.equal(resting.shadeEvents,'none');
+  await lp.mouse.move(x,y);await lp.mouse.down();
+  const touching=await appearance(),duringTouch=await state();
+  assert.equal(touching.strength,1);assert.equal(touching.opacity,1);
+  assert.ok(touching.height===62&&touching.width>0,'Local ruler strip only');
+  assert.ok(touching.ivory>0,'Focused ruler uses the common ivory ink');
+  assert.equal(touching.hit,resting.hit);assert.equal(touching.topTreatment,resting.topTreatment);
+  assert.equal(touching.photoFilter,resting.photoFilter);
+  assert.equal(duringTouch.center,beforeTouch.center);assert.equal(duringTouch.id,beforeTouch.id);
+  assert.equal(duringTouch.date,beforeTouch.date);assert.equal(duringTouch.open,false);
+  await lp.mouse.up();
+  await lp.waitForFunction(()=>Number(document.getElementById('surface').style.getPropertyValue('--talera-ruler-focus'))===0);
+  const released=await appearance(),afterTouch=await state();
+  assert.equal(released.opacity,0);assert.equal(afterTouch.id,beforeTouch.id);
+  assert.equal(afterTouch.center,beforeTouch.center);assert.equal(afterTouch.date,beforeTouch.date);
+  console.log('TALERA_TIMELINE_LOCAL_CONTRAST_FOCUS_AND_FADE_PASS');
   await lp.mouse.click(x,y);await lp.waitForTimeout(LOUPE_HOLD_MS+100);
   assert.equal((await state()).open,false,'A tap must not open the loupe');
   // An intentional drag, followed by a pause, can never open the loupe.
@@ -638,7 +670,10 @@ async function testTimelineLoupe(){
   assert.ok(Math.abs(geometry.height/geometry.oldHeight-LOUPE_PANEL_SCALE)<.015,'Same proportional reduction in height: '+JSON.stringify(geometry));
   assert.ok(Math.abs(parseFloat(geometry.corner)-parseFloat(geometry.socialCorner)*LOUPE_PANEL_SCALE)<1,'Same rounded shape, proportionally smaller');
   assert.ok(geometry.needleBottom<=geometry.panelBottom+1,'Needle stays within the reduced card');
-  assert.match(geometry.panelColor,/255, 254, 252/,'Warm white from the date field');
+  assert.match(geometry.panelColor,/rgba\(20, 35, 46, 0\.7\)/,'Tinted translucent glass instead of opaque white');
+  const loupeAppearance=await appearance();
+  assert.equal(loupeAppearance.opacity,0,'The loupe replaces, never stacks, the local shade');
+  assert.ok(loupeAppearance.ivory>0,'Loupe retains the focused shared ink after release');
   assert.ok(geometry.panelTop>=0,'No clipped upper corners: '+JSON.stringify(geometry));
   assert.equal(geometry.canvasCount,1);assert.equal(geometry.canvasOpacity,'1');assert.equal(geometry.userSelect,'none');
   assert.equal(geometry.dateSeparate,true,'Date indicator must remain clear of the loupe: '+JSON.stringify(geometry));

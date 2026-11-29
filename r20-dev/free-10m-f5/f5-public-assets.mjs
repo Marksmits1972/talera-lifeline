@@ -1610,7 +1610,7 @@ function installTimelineLoupe(html){
  };
  const source=readFileSync(path.join(here,'f5-timeline-loupe.mjs'),'utf8').replaceAll('export ','');
  assert.ok(!source.includes('</script>'));
- one('let zoomPos=0;','let zoomPos=0;\nlet taleraLoupeHoldId=null,taleraLoupeHoldMs=null;','HOLD_ID');
+ one('let zoomPos=0;','let zoomPos=0;\nlet taleraLoupeHoldId=null,taleraLoupeHoldMs=null;\nlet taleraRulerStrength=0,taleraRulerInk=timelineRulerInk();','HOLD_ID');
  // Observe decisive horizontal flicks even while the loupe is waiting for
  // its stationary-hold threshold. The old ruler saw every pointer sample;
  // the loupe's 16px slop now delays the filtered 90ms overview intent.
@@ -1703,6 +1703,37 @@ function observeQuickOverview(e){
       const sourceH=Math.max(1,Math.round((local?img.naturalHeight:bitmap.height)*.24));
       ctx.drawImage(bitmap,0,0,sourceW,sourceH,0,0,sw,sh);
       if(!local)bitmap.close();`,'CONTRAST_LOCAL_SAMPLE');
+ // Visual-only redraw: the original draw still owns time, date and selection.
+ // A stationary touch or fading ink never enters the existing selection code.
+ one('function draw() {','function draw(taleraVisualOnly=false) {','VISUAL_ONLY_ENTRY');
+ one('  ctx.clearRect(0,0,w,h);\n\n  const [startMs,endMs]=bounds();',
+     '  ctx.clearRect(0,0,w,h);\n  taleraRulerInk=timelineRulerInk(surface.dataset.taleraLoupe==="open"?1:taleraRulerStrength,surface.dataset.restContrast==="light");\n\n  const [startMs,endMs]=bounds();','SHARED_INK');
+ one('  ctx.strokeStyle=major?"rgba(15,39,71,.66)":"rgba(62,74,89,.24)";',
+     '  ctx.strokeStyle=major?taleraRulerInk.major:taleraRulerInk.minor;','TICK_INK');
+ one('    ctx.fillStyle="rgba(15,39,71,.90)";','    ctx.fillStyle=taleraRulerInk.label;','LABEL_INK');
+ one('      ctx.fillStyle=strongSub?"rgba(15,39,71,.82)":"rgba(62,74,89,.58)";',
+     '      ctx.fillStyle=strongSub?taleraRulerInk.strongSub:taleraRulerInk.sub;','SUB_LABEL_INK');
+ one('function drawScale(level,startMs,endMs,w,axisY) {\n  ctx.strokeStyle="rgba(91,143,185,.44)";',
+     'function drawScale(level,startMs,endMs,w,axisY) {\n  ctx.strokeStyle=taleraRulerInk.axis;','AXIS_INK');
+ one('    ctx.strokeStyle="rgba(15,39,71,.66)";ctx.lineWidth=1.5;',
+     '    ctx.strokeStyle=taleraRulerInk.major;ctx.lineWidth=1.5;','FINAL_TICK_INK');
+ one('    ctx.textAlign="center";ctx.fillStyle="rgba(15,39,71,.90)";',
+     '    ctx.textAlign="center";ctx.fillStyle=taleraRulerInk.label;','FINAL_LABEL_INK');
+ one('    ctx.fillStyle="rgba(62,74,89,.58)";\n    ctx.font="11px Inter,-apple-system,sans-serif";',
+     '    ctx.fillStyle=taleraRulerInk.sub;\n    ctx.font="11px Inter,-apple-system,sans-serif";','FINAL_SUB_INK');
+ // All new backing is decorative. Leave the existing transparent hit plane,
+ // top photo treatment, needle, date badge and media layers exactly in place.
+ one('  const axisY=h-64;\n  const level=activeLevel();',`  const axisY=h-64;
+  const level=activeLevel();
+  if(surface.dataset.taleraLoupe!=="open"){
+    const left=Math.max(0,Math.min(w,(LIFE_START-startMs)/(endMs-startMs)*w)-12);
+    const right=Math.min(w,Math.max(0,(LIFE_END-startMs)/(endMs-startMs)*w)+12);
+    const shadeTop=(canvas.offsetTop+axisY-17)+'px';
+    const shadeLeft=(canvas.offsetLeft+left)+'px';
+    const shadeWidth=Math.max(0,right-left)+'px';
+    for(const [key,value] of [['--talera-ruler-top',shadeTop],['--talera-ruler-left',shadeLeft],['--talera-ruler-width',shadeWidth]])
+      if(surface.style.getPropertyValue(key)!==value)surface.style.setProperty(key,value);
+  }`,'LOCAL_SHADE_BOUNDS');
  // Share the original canvas, density-beacons, tick appearance and date badge.
  one('function drawDensity(level,startMs,endMs,w,axisY) {',
   'function drawDensity(level,startMs,endMs,w,axisY,project=null) {','DENSITY_PROJECTION');
@@ -1721,7 +1752,7 @@ function observeQuickOverview(e){
  one('  const endX=Math.max(0,Math.min(w,((LIFE_END-startMs)/(endMs-startMs))*w));',
   '  if(surface.dataset.taleraLoupe==="open"){taleraLoupe.paint({ctx,w,h,axisY,drawDensity,drawMemoryBeacons,tick})}else{\n  const endX=Math.max(0,Math.min(w,((LIFE_END-startMs)/(endMs-startMs))*w));','PAINT');
  one('  const localOnTimeline=MEMORIES.find(m=>m.id===activeMemoryId);',
-  '  }\n  const localOnTimeline=MEMORIES.find(m=>m.id===activeMemoryId);','PAINT_END');
+  '  }\n  if(taleraVisualOnly===true)return;\n  const localOnTimeline=MEMORIES.find(m=>m.id===activeMemoryId);','PAINT_END');
  const marker='surface.addEventListener("pointerdown",e=>{';
  const bind=`
 const taleraLoupe=mountTimelineLoupe({
@@ -1762,6 +1793,9 @@ const taleraLoupe=mountTimelineLoupe({
   return index>=0&&Math.abs(targetIndex-index)===1?window.__taleraPhotoBook.step(targetIndex-index):window.__taleraPhotoBook.choose(targetIndex);
  }
 });
+mountTimelineRulerAppearance({
+ surface,repaint:()=>draw(true),setStrength:value=>{taleraRulerStrength=value}
+});
 function taleraNativeTimelineStart(){
  taleraLoupeHoldId=null;taleraLoupeHoldMs=null;
  userIsMoving=true;window.__taleraIntegratedBand?.beginTimeline?.();
@@ -1782,8 +1816,12 @@ function taleraNativeTimelineStart(){
   'surface.addEventListener("wheel",e=>{\n  e.preventDefault();\n  if(taleraLoupe.wheel(e))return;\n  taleraLoupeHoldId=null;taleraLoupeHoldMs=null;\n  userIsMoving = true;','WHEEL');
  const css='<style id="talera-timeline-loupe-style">'+
  '#surface,#surface *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;touch-action:none!important}'+
- '#talera-timeline-loupe{position:absolute;top:var(--talera-loupe-top,6px);left:50%;width:66.666667%;height:calc((100% - 50px) * .66666667);transform:translateX(-50%);box-sizing:border-box;border-radius:15px;border:1px solid #ffffffb8;background:rgba(255,254,252,.97);z-index:1;pointer-events:none;overflow:hidden;box-shadow:0 5px 22px #0003}'+
+ '#talera-timeline-loupe{position:absolute;top:var(--talera-loupe-top,6px);left:50%;width:66.666667%;height:calc((100% - 50px) * .66666667);transform:translateX(-50%);box-sizing:border-box;border-radius:15px;border:1px solid rgba(255,248,232,.32);background:rgba(20,35,46,.70);z-index:1;pointer-events:none;overflow:hidden;box-shadow:0 5px 22px #0003}'+
  '#talera-timeline-loupe[hidden]{display:none!important}'+
+ '#talera-timeline-ruler-shade{position:absolute;top:var(--talera-ruler-top,0px);left:var(--talera-ruler-left,0px);width:var(--talera-ruler-width,0px);height:62px;z-index:1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(20,35,46,.64) 23%,rgba(20,35,46,.64) 78%,transparent);opacity:var(--talera-ruler-focus,0);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}'+
+ '#surface[data-talera-loupe="open"]>#talera-timeline-ruler-shade{opacity:0!important}'+
+ '#surface>#timelineCanvas{opacity:calc(.84 + .16 * var(--talera-ruler-focus,0))!important;filter:drop-shadow(0 0 1px rgba(255,255,255,.72)) drop-shadow(0 1px 1px rgba(15,39,71,.45))!important;transition:none!important}'+
+ '#surface[data-rest-contrast="light"]>#timelineCanvas{filter:drop-shadow(0 1px 1px rgba(15,39,71,.7))!important}'+
  '#surface[data-talera-loupe="open"]>#timelineCanvas{opacity:1!important;filter:none!important;transition:none!important}'+
  '#surface[data-talera-loupe="open"]>.center-needle{z-index:4!important;opacity:1!important;top:calc(var(--talera-loupe-top,6px) + 8px)!important;margin-top:0!important;bottom:auto!important;height:calc((100% - 50px) * .66666667 - 11px)!important;min-height:0!important;max-height:none!important}'+
  '</style>';

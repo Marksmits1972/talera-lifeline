@@ -7,6 +7,68 @@ export const LOUPE_PANEL_SCALE=2/3;
 export const LOUPE_TOUCH_ZONE=1/3;
 export const LOUPE_VISIBLE_DAYS=6/LOUPE_VISUAL_SCALE;
 export const LOUPE_DATE_GAP=12;
+// Shared visual ink only; the existing coordinates and selection are unchanged.
+export function timelineRulerInk(strength=0,lightRest=false){
+ const t=Math.max(0,Math.min(1,strength));
+ const blend=(dark,light,focused)=>{
+  const a=lightRest?light:dark;
+  const rgb=a.slice(0,3).map((v,i)=>Math.round(v+(focused[i]-v)*t));
+  const alpha=Math.round((a[3]+(focused[3]-a[3])*t)*1000)/1000;
+  return 'rgba('+rgb.join(',')+','+alpha+')';
+ };
+ return {
+  major:blend([15,39,71,.76],[247,244,239,.76],[255,248,232,.98]),
+  minor:blend([62,74,89,.38],[247,244,239,.40],[255,248,232,.65]),
+  label:blend([15,39,71,.96],[247,244,239,.91],[255,248,232,1]),
+  strongSub:blend([15,39,71,.87],[247,244,239,.84],[255,248,232,.96]),
+  sub:blend([62,74,89,.76],[247,244,239,.73],[255,248,232,.9]),
+  axis:blend([91,143,185,.58],[247,244,239,.52],[255,248,232,.86])
+ };
+}
+
+// Observe the existing gesture, never own it. Repaint only canvas ink;
+// no selection, navigation, playback, pointer capture or gesture changes.
+export function mountTimelineRulerAppearance({surface,repaint,setStrength}){
+ const shade=document.createElement('div');
+ shade.id='talera-timeline-ruler-shade';shade.setAttribute('aria-hidden','true');
+ surface.insertBefore(shade,surface.firstChild);
+ let strength=0,frame=0;
+ const pressed=new Set();
+ function render(value){
+  strength=value;
+  setStrength(value);
+  surface.style.setProperty('--talera-ruler-focus',String(value));
+  if(surface.dataset.taleraLoupe!=='open')repaint();
+ }
+ function cancel(){if(frame)cancelAnimationFrame(frame);frame=0}
+ function focus(){cancel();render(1)}
+ function release(){
+  cancel();
+  if(!strength)return;
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){render(0);return}
+  const start=performance.now(),initial=strength;
+  function step(now){
+   const t=Math.max(0,Math.min(1,(now-start)/360));
+   render(initial*(1-t)*(1-t));
+   frame=t<1?requestAnimationFrame(step):0;
+  }
+  frame=requestAnimationFrame(step);
+ }
+ function reset(){pressed.clear();cancel();render(0)}
+ surface.addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.target.closest?.('button,a,input,select,textarea'))return;
+  pressed.add(e.pointerId);focus();
+ },{capture:true,passive:true});
+ function end(e){if(pressed.delete(e.pointerId)&&!pressed.size)release()}
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])
+  window.addEventListener(type,end,{capture:true,passive:true});
+ window.addEventListener('blur',reset,{passive:true});
+ window.addEventListener('pagehide',reset,{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()},{passive:true});
+ new MutationObserver(()=>{
+  if(surface.dataset.taleraLoupe!=='open')repaint();
+ }).observe(surface,{attributes:true,attributeFilter:['data-rest-contrast']});
+}
 const LOUPE_INITIAL_TOP=6;
 const LOUPE_MS_DAY=86400000;
 const clampLoupe=(x,min,max)=>Math.max(min,Math.min(max,x));
@@ -75,7 +137,7 @@ export function nextLoupeMove(scale,position,target,selectedId){
 // The loupe retains the native day tick marks and calendar projection, but
 // uses the former second label row for one substantially larger weekday.
 // All coordinates are in the original ruler's (pre-zoom) drawing space.
-export function paintLoupeWeekdayLabels({ctx,from,to,lifeStart,lifeEnd,locale,project,axisY,availableHeight,dayWidth,tick}){
+export function paintLoupeWeekdayLabels({ctx,from,to,lifeStart,lifeEnd,locale,project,axisY,availableHeight,dayWidth,tick,ink=timelineRulerInk(1)}){
  const dt=new Date(from);dt.setHours(0,0,0,0);
  const weekday=new Intl.DateTimeFormat(locale,{weekday:'short'});
  const labelTop=axisY+12;
@@ -91,7 +153,7 @@ export function paintLoupeWeekdayLabels({ctx,from,to,lifeStart,lifeEnd,locale,pr
    if(fontSize>0){
     ctx.save();
     ctx.font='700 '+fontSize+'px Inter,-apple-system,sans-serif';
-    ctx.fillStyle='rgba(15,39,71,.90)';
+    ctx.fillStyle=ink.label;
     ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillText(weekday.format(dt).replace(/\.$/,''),x,labelTop+rowHeight/2,maxWidth);
     ctx.restore();
@@ -297,7 +359,7 @@ export function mountTimelineLoupe({surface,openNative,closeNative,selection,sel
    const from=scale.msAt(position-LOUPE_VISIBLE_DAYS/2),to=scale.msAt(position+LOUPE_VISIBLE_DAYS/2);
    const project=ms=>x(scale.positionAt(ms));
    const left=Math.max(0,x(0)),right=Math.min(w,x(scale.end));
-   // Clip the paint to the actual rounded white panel, not the full-width
+   // Clip the paint to the actual rounded translucent panel, not the full-width
    // canvas behind it. This also respects any native mobile canvas offset.
    const canvasRect=ctx.canvas.getBoundingClientRect(),surfaceRect=surface.getBoundingClientRect();
    const sx=w/Math.max(1,canvasRect.width),sy=h/Math.max(1,canvasRect.height);
@@ -314,7 +376,7 @@ export function mountTimelineLoupe({surface,openNative,closeNative,selection,sel
    ctx.moveTo(cx+radius,cy);ctx.arcTo(cx+cw,cy,cx+cw,cy+ch,radius);
    ctx.arcTo(cx+cw,cy+ch,cx,cy+ch,radius);ctx.arcTo(cx,cy+ch,cx,cy,radius);
    ctx.arcTo(cx,cy,cx+cw,cy,radius);ctx.closePath();ctx.clip();
-   // The white panel, ticks and needle move together, preserving the
+   // The translucent panel, ticks and needle move together, preserving the
    // previously approved dimensions and calendar scale.
    const compactAxis=(surfaceRect.top+layout.axis-canvasRect.top)*sy;
    const zoom=LOUPE_VISUAL_SCALE*LOUPE_PANEL_SCALE;
@@ -323,11 +385,12 @@ export function mountTimelineLoupe({surface,openNative,closeNative,selection,sel
    // No aggregate density bars in the loupe: exactly one narrow original
    // story beacon per memory, in the existing timeline color.
    drawMemoryBeacons(3,from,to,w,axisY,m=>x(scale.byId.get(m.id)?.position??scale.positionAt(m.ms)));
-   ctx.strokeStyle='rgba(91,143,185,.44)';ctx.lineWidth=1.2;
+   const ink=timelineRulerInk(1);
+   ctx.strokeStyle=ink.axis;ctx.lineWidth=1.2;
    ctx.beginPath();ctx.moveTo(left,axisY+.5);ctx.lineTo(right,axisY+.5);ctx.stroke();
    paintLoupeWeekdayLabels({
     ctx,from,to,lifeStart,lifeEnd,locale:locale(),project,axisY,
-    availableHeight:Math.max(0,(cy+ch-compactAxis)/zoom),dayWidth:unit,tick
+    availableHeight:Math.max(0,(cy+ch-compactAxis)/zoom),dayWidth:unit,tick,ink
    });
    ctx.restore();
   }

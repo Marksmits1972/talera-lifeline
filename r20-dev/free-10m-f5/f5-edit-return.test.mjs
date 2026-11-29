@@ -297,18 +297,24 @@ voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))`;
  assert.throws(()=>retainEditorCanonicalMediaIds(source.replace('entries.length','other.length')));
 });
 test('video native-cover correction is scoped to the existing editor anchors and fails on source drift',()=>{
- const source=` tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
+ const source=`function taleraV61AttachNativeCovers(){
+ tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
 main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=
 void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});
       pending=true;v.style.opacity='1';v.pause();
       try{
         const image=await drawnPreview(v,v.videoWidth,v.videoHeight);
-    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());`;
+    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());
+    tile.appendChild(v);v.src=originalUrl(id);v.load();`;
  const changed=restoreEditorVideoCover(source);
- assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,2);
+ assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,4);
  assert.match(changed,/if\(v.isConnected&&v.readyState>=2\)void capture/);
  assert.match(changed,/requestAnimationFrame/);
+ assert.ok(changed.includes("document.addEventListener('visibilitychange'")&&changed.includes("window.addEventListener('pageshow'"));
+ assert.ok(changed.includes("tile.appendChild(v);v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"));
  assert.throws(()=>restoreEditorVideoCover(source.replace('v.play()','v.other()')));
+ assert.throws(()=>restoreEditorVideoCover(source.replace('v.src=originalUrl(id)','v.src=otherUrl(id)')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);
+ assert.throws(()=>restoreEditorVideoCover(source.replace('function taleraV61AttachNativeCovers(){','function renamedCover(){')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);
 });
 
 // Callback transaction simulator: all staged writes roll back on abort.

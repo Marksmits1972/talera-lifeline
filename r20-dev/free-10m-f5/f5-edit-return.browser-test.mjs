@@ -470,7 +470,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     const key=row.items[1].key;
     if(state==='valid')await mem.draftWriteRows([[key+':phone-v1',good]]);
     if(state==='invalid')await mem.draftWriteRows([[key+':phone-v1',new Blob(['corrupt'],{type:'image/jpeg'})]]);
-     if(state==='blank'){ctx.fillStyle='#f3f6f7';ctx.fillRect(0,0,80,80);await mem.draftWriteRows([[key+':phone-v1',await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'))]])}
+    if(state==='blank'){c.fillStyle='#f3f6f7';c.fillRect(0,0,80,80);await mem.draftWriteRows([[key+':phone-v1',await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'))]])}
     rows.push({id:row.id,key,photoKey:row.items[0].key,state,row:JSON.stringify(row),good:[...new Uint8Array(await good.arrayBuffer())]});
    }
    return rows;

@@ -1,7 +1,7 @@
 // TALERA Free: same library-integrity contract used by backup and restore.
 // Pure synthetic test values; no user library, no new Worker or app.
 import assert from 'node:assert/strict';
-import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage} from './f5-library-persistence.mjs';
+import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage,identicalLibraryFile} from './f5-library-persistence.mjs';
 
 const photo=new File([new Uint8Array([1,2,3])],'old-photo.heic',{type:'image/heic'});
 const video=new File([new Uint8Array([4,5])],'old-video.mov',{type:'video/quicktime'});
@@ -183,3 +183,31 @@ assert.equal(callbackRecovery.blob.type,photo.type);
 assert.deepEqual(await callbackRecovery.blob.arrayBuffer(),await photo.arrayBuffer());
 await assert.rejects(readByCallback(staleLink,{...binaryPhysical,binaryParts:[Uint8Array.of(3,2,1).buffer]},recoveryCatalog),/TALERA_LIBRARY_INVALID_SHARED_ORIGINAL/);
 console.log('TALERA_VERIFIED_REDUNDANT_METADATA_AND_CALLBACK_READ_PASS');
+
+// A new video over the native serialized-record limit must use the
+// legacy-readable native Blob physical shape. Every bit, File metadata,
+// logical ID and content identity must survive the same library adapter.
+const sourceChunk=new Uint8Array(4*1024*1024);
+for(let i=0;i<sourceChunk.length;i++)sourceChunk[i]=i%251;
+const block=new Blob([sourceChunk]);
+const testSize=187500000,largeParts=[];
+for(let n=0;n<testSize;n+=block.size)largeParts.push(block.slice(0,Math.min(block.size,testSize-n)));
+const largeVideo=new File(largeParts,'large.mov',{type:'video/quicktime',lastModified:123456});
+const largeDraft=await pool.encodeInline({key:'large-draft',blob:largeVideo});
+assert.deepEqual(Object.keys(largeDraft).sort(),['blob','key']);
+assert.notEqual(largeDraft.blob,largeVideo,'Store an owned file, not the picker File object');
+assert.ok(await identicalLibraryFile({key:'large-draft',blob:largeVideo},pool.decodeInline(largeDraft)));
+const largePlan=await pool.prepare('large-video-id',largeVideo);
+assert.equal(largePlan.binaryParts,null);
+await pool.verifyBatch([largePlan]);
+const restoredLarge=pool.logicalRows([rowFor(largePlan),{key:largePlan.payloadKey,blob:largePlan.blob}]);
+assert.equal(restoredLarge[0].key,'large-video-id');
+assert.ok(await identicalLibraryFile({key:'large-video-id',blob:largeVideo},restoredLarge[0]));
+const digests=[];
+for(let i=0;i<largeVideo.size;i+=block.size){
+ const b=await largeVideo.slice(i,i+block.size).arrayBuffer();
+ digests.push(Buffer.from(await crypto.subtle.digest('SHA-256',b)).toString('hex'));
+}
+const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(largeVideo.size+':'+digests.join(':')))).toString('hex');
+assert.equal(largePlan.payloadKey,'talera-original-payload-v1:'+digest);
+console.log('TALERA_LARGE_VIDEO_OWNED_BLOB_LEGACY_SHAPE_BYTES_PASS');

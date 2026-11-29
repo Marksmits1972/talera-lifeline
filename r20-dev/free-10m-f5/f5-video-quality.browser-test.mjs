@@ -2,7 +2,7 @@
 // in the existing disposable picker context, no live account or second app.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {copyFileSync,openSync,writeSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
+import {copyFileSync,openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 
@@ -87,7 +87,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  console.log('TALERA_VIDEO_QUALITY_DUPLICATE_SOURCE_AFTER_RELOAD_PASS');
  // Real 187.5 MB local picker transfer, using a playable synthetic MOV with a
  // legal padding atom. Not a claim to have tested actual 4K iPhone HDR media.
- if(!webkit){
+ {
   await choose('original');
   const large=path.join(generated,'video-187500000.mov'),size=187500000;
   copyFileSync(sourcePath,large);
@@ -95,6 +95,11 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   header.writeUInt32BE(size-start,0);header.write('free',4);
   try{writeSync(fd,header,0,8,start);ftruncateSync(fd,size)}finally{closeSync(fd)}
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);
+  await awaitDraft(3);
+  // The picker/provider's original object is no longer alive after reload.
+  // Prove that the actual persisted draft is independently readable.
+  await page.reload({waitUntil:'domcontentloaded'});
+  await openRestoredDraft();
   await awaitDraft(3);
   const hashes=await page.evaluate(async({name,size})=>{
    const mem=window.TaleraMemories,d=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
@@ -109,10 +114,73 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    const saved=await mem.blob(row.items[0].key);
    return {draft,saved:await digest(saved),size:saved.size,key:row.items[0].key};
   },{name:path.basename(large),size});
-  const file=readFileSync(large),expected=[];
-  for(let i=0;i<file.length;i+=4194304)expected.push(createHash('sha256').update(file.subarray(i,i+4194304)).digest('hex'));
+  const expected=[],readFd=openSync(large,'r'),buffer=Buffer.alloc(4194304);
+  try{
+   for(let i=0;i<size;i+=buffer.length){
+    const n=readSync(readFd,buffer,0,Math.min(buffer.length,size-i),i);
+    assert.equal(n,Math.min(buffer.length,size-i));
+    expected.push(createHash('sha256').update(buffer.subarray(0,n)).digest('hex'));
+   }
+  }finally{closeSync(readFd)}
   assert.equal(hashes.size,size);assert.deepEqual(hashes.draft,expected);assert.deepEqual(hashes.saved,expected);
-  console.log('TALERA_VIDEO_QUALITY_187500000_REAL_PICKER_AND_STORAGE_PASS');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await openRestoredDraft();
+  const persisted=await page.evaluate(async key=>{
+   const f=await window.TaleraMemories.blob(key);
+   const hashes=[];
+   for(let i=0;i<f.size;i+=4194304){
+    const h=await crypto.subtle.digest('SHA-256',await f.slice(i,i+4194304).arrayBuffer());
+    hashes.push(Array.from(new Uint8Array(h),v=>v.toString(16).padStart(2,'0')).join(''));
+   }
+   const v=document.createElement('video'),url=URL.createObjectURL(f);
+   let playable=false;
+   try{
+    v.muted=true;v.playsInline=true;
+    playable=await new Promise(resolve=>{
+     const timer=setTimeout(()=>resolve(false),30000);
+     v.onloadeddata=()=>{clearTimeout(timer);resolve(v.videoWidth>0&&v.videoHeight>0)};
+     v.onerror=()=>{clearTimeout(timer);resolve(false)};
+     v.src=url;v.load();
+    });
+   }finally{v.removeAttribute('src');URL.revokeObjectURL(url)}
+   return {size:f.size,hashes,playable};
+  },hashes.key);
+  assert.equal(persisted.size,size);assert.deepEqual(persisted.hashes,expected);
+  assert.ok(persisted.playable,'Stored large original does not decode after reload');
+  console.log('TALERA_VIDEO_QUALITY_187500000_REAL_PICKER_AND_STORAGE_PASS',JSON.stringify({webkit,reloaded:true,playable:true}));
+  // Exercise the shipped backup/archive and restore adapter on the same
+  // authenticated fixture. A disposable restore DB is only test data in
+  // this browser context, not another app, account or public origin.
+  const backup=await page.evaluate(async key=>{
+   const base='/__talera_free/f5backup/';
+   const {readAll,openExisting,restoreRowsAtomic,verifyRestoredLibraryReadback,verifyLibraryMediaIntegrity}=await import(base+'f5-library-persistence.mjs');
+   const {createFreeArchive,decodeFreeArchive}=await import(base+'f5-portable-archive.mjs');
+   const name=document.getElementById('talera-memory-store-v1').textContent.match(/var DB_NAME='([^']+)'/)[1];
+   const db=await openExisting(name,false);
+   let snapshot;
+   try{snapshot=await readAll(db)}finally{db.close()}
+   const story=snapshot.stories.find(s=>s.items?.some(i=>i.key===key));
+   if(!story)throw Error('LARGE_VIDEO_BACKUP_CATALOG_MISSING');
+   const ids=new Set(story.items.map(i=>i.key));
+   const source={stories:[story],files:snapshot.files.filter(f=>ids.has(f.key))};
+   verifyLibraryMediaIntegrity(source);
+   const archive=await createFreeArchive({...source,sourceScope:'large-video-synthetic-fixture'});
+   const decoded=await decodeFreeArchive(archive);
+   const dest=await new Promise((resolve,reject)=>{
+    const q=indexedDB.open('talera-test-large-video-restore-'+crypto.randomUUID(),1);
+    q.onupgradeneeded=()=>{q.result.createObjectStore('stories',{keyPath:'id'});q.result.createObjectStore('files',{keyPath:'key'})};
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+   try{
+    await restoreRowsAtomic(dest,decoded);
+    const restored=await readAll(dest);
+    verifyLibraryMediaIntegrity(restored);
+    await verifyRestoredLibraryReadback(decoded,restored);
+    return {size:restored.files.find(f=>f.key===key)?.blob?.size,stories:restored.stories.length};
+   }finally{dest.close()}
+  },hashes.key);
+  assert.deepEqual(backup,{size,stories:1});
+  console.log('TALERA_LARGE_VIDEO_EXISTING_BACKUP_RESTORE_PASS',JSON.stringify({webkit,size}));
  }
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');

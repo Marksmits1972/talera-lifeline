@@ -51,6 +51,12 @@ export function createOriginalPayloadStorage(){
  const link=row=>row&&Object.hasOwn(row,'payloadKey');
  const failFormat=(reason='invalid-format')=>{const error=Error('TALERA_LIBRARY_INVALID_SHARED_ORIGINAL');error.reason=reason;throw error};
  const chunk=4*1024*1024;
+ // Chromium limits a single serialized IDB value to about 127 MiB.
+ // For new videos above the previous import limit, keep bytes in the
+ // already supported native Blob record format instead of one giant
+ // serialized array. This is a representation threshold, NOT a file cap.
+ // The formerly stored binary rows, logical IDs, and old readers stay valid.
+ const largeVideo=blob=>blob.size>96*1024*1024&&blob.type.startsWith('video/');
  const hex=bytes=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
  const originalMetadata=original=>{
   const isFile=typeof File==='function'&&original instanceof File;
@@ -81,13 +87,15 @@ export function createOriginalPayloadStorage(){
  async function encodeInline(row){
   if(!(row?.blob instanceof Blob))return row;
   if(Object.keys(row).sort().join(',')!=='blob,key')failFormat('inline-row-shape');
-  const parts=[];
+  const parts=[],native=largeVideo(row.blob);
   for(let offset=0;offset<row.blob.size;offset+=chunk){
    const end=Math.min(offset+chunk,row.blob.size);
    const bytes=await row.blob.slice(offset,end).arrayBuffer();
    if(bytes.byteLength!==end-offset)failFormat('inline-incomplete-bytes');
-   parts.push(bytes);
+   // Own the bytes; never keep slices tied to a transient picker or archive.
+   parts.push(native?new Blob([bytes]):bytes);
   }
+  if(native)return {key:row.key,blob:fileFromParts(parts,originalMetadata(row.blob),row.blob.size)};
   return {key:row.key,binaryParts:parts,metadata:originalMetadata(row.blob)};
  }
  function decodeInline(row){
@@ -105,18 +113,20 @@ export function createOriginalPayloadStorage(){
  }
  async function prepare(key,original){
   if(typeof key!=='string'||!key||key.startsWith(prefix)||!(original instanceof Blob)||!original.size)failFormat('prepare-original');
-  const hashes=[],binaryParts=[];
+  const hashes=[],parts=[],native=largeVideo(original);
   for(let offset=0;offset<original.size;offset+=chunk){
    const end=Math.min(offset+chunk,original.size);
    const bytes=await original.slice(offset,end).arrayBuffer();
    if(bytes.byteLength!==end-offset)failFormat('prepare-incomplete-bytes');
    hashes.push(hex(await crypto.subtle.digest('SHA-256',bytes)));
-   binaryParts.push(bytes);
+   parts.push(native?new Blob([bytes]):bytes);
   }
   const hash=hex(await crypto.subtle.digest('SHA-256',
    new TextEncoder().encode(original.size+':'+hashes.join(':'))));
-  return {key,payloadKey:prefix+hash,blob:original,binaryParts,
-   metadata:originalMetadata(original)};
+  const metadata=originalMetadata(original);
+  return {key,payloadKey:prefix+hash,
+   blob:native?fileFromParts(parts,metadata,original.size):original,
+   binaryParts:native?null:parts,metadata};
  }
  function materialize(row,payload){
   if(!link(row))return row;
@@ -254,7 +264,8 @@ export function createOriginalPayloadStorage(){
   const groups=new Map();
   for(const p of plans){
    if(!p||!payloadKey(p.payloadKey)||!(p.blob instanceof Blob)||
-      binaryLength(p.binaryParts)!==p.blob.size)failFormat('batch-plan');
+      (largeVideo(p.blob)?p.binaryParts!==null:
+       binaryLength(p.binaryParts)!==p.blob.size))failFormat('batch-plan');
    let g=groups.get(p.payloadKey);
    if(!g){g={blob:p.blob};groups.set(p.payloadKey,g)}
    else if(!await sameBytes(g.blob,p.blob))failFormat('batch-digest-collision');
@@ -287,13 +298,14 @@ export function createOriginalPayloadStorage(){
     q.onsuccess=()=>{
      try{
       if(q.result===undefined){
-       const payloadRequest=store.add({key:p.payloadKey,binaryParts:p.binaryParts});
+       const payloadRequest=store.add(p.binaryParts===null?
+        {key:p.payloadKey,blob:p.blob}:{key:p.payloadKey,binaryParts:p.binaryParts});
        payloadRequest.onerror=()=>fail(payloadRequest.error||Error('TALERA_LIBRARY_PAYLOAD_WRITE'));
        addLink();return;
       }
       const physical=payloadParts(q.result);
       if(physical.length!==p.blob.size)failFormat('existing-payload-shape');
-      if(q.result.binaryParts){
+      if(q.result.binaryParts&&p.binaryParts){
        if(physical.parts.length!==p.binaryParts.length)failFormat('existing-payload-bytes');
        for(let j=0;j<p.binaryParts.length;j++){
         const a=new Uint8Array(physical.parts[j]),b=new Uint8Array(p.binaryParts[j]);
@@ -303,7 +315,7 @@ export function createOriginalPayloadStorage(){
        addLink();return;
       }
       let settled=false,equal=false,error=null;
-      sameBytes(q.result.blob,p.blob).then(v=>{equal=v;settled=true},
+      sameBytes(q.result.blob||new Blob(physical.parts),p.blob).then(v=>{equal=v;settled=true},
        e=>{error=e;settled=true});
       const pulse=()=>{
        const check=store.getKey(p.payloadKey);

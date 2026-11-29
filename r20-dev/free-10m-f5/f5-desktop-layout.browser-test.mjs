@@ -193,6 +193,14 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   });
   const returnEvents=[];
   page.on('framenavigated',frame=>{if(frame===page.mainFrame())returnEvents.push(frame.url())});
+  // The existing social GET may still be in flight; WebKit can report
+  // cancellation as a runtime access-control error during page teardown.
+  // Wait for the real request state without relaxing the strict error check.
+  await page.waitForFunction(id=>{
+   const m=window.__taleraTimelineRuntime?.currentMemory?.();
+   const state=window.__taleraCleanSocial?.social?.current();
+   return m?.storyId===id&&state?.memoryId===String(m.id)&&['ready','error'].includes(state.status);
+  },id,{timeout:20000});
   await back.click();
   try{
    await page.waitForURL(u=>u.pathname==='/'||u.pathname==='/mijn-leven',{timeout:20000,waitUntil:'domcontentloaded'});
@@ -200,8 +208,13 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    console.log('TALERA_DESKTOP_BACK_DIAGNOSTIC',JSON.stringify({before:backBefore,after:page.url(),navigations:returnEvents,errors}));
    throw error;
   }
-  await page.waitForFunction(async id=>!!window.TaleraMemories?.list&&
-   (await window.TaleraMemories.list()).some(row=>row.id===id),id);
+  let returned=false;
+  for(let attempt=0;attempt<100&&!returned;attempt++){
+   returned=await page.evaluate(async id=>!!window.TaleraMemories?.list&&
+    (await window.TaleraMemories.list()).some(row=>row.id===id),id);
+   if(!returned)await page.waitForTimeout(100);
+  }
+  assert.ok(returned,'Returned Home retains the exact original memory ID');
   // Verify the real original edit route with the same synthetic memory.
   // Opening/closing its existing date, writer and recorder does not record,
   // overwrite, reorder or publish any story.

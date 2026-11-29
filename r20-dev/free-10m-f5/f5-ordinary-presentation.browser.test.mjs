@@ -4213,7 +4213,9 @@ async function testTimelineLoupe(){
       !ordinaryMotor.slice(0,retryStart).includes('video.load()')&&
       !ordinaryMotor.slice(retryEnd).includes('video.load()')&&
       retryOnly.includes("video.pause();video.removeAttribute('src');video.load()")&&
-      retryOnly.includes('video.src=url;video.load();start()')&&
+      retryOnly.includes('video.src=url;video.load();')&&
+      !retryOnly.includes('video.src=url;video.load();start()')&&
+      retryOnly.includes('video.onloadedmetadata=start')&&
       ordinarySource.includes('if(decoded||ready()||attempt>=1){cancel();fallback();return}')
   };
   assert.ok(Object.values(ordinarySafety).every(Boolean),

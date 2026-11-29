@@ -6,6 +6,54 @@ import {copyFileSync,openSync,writeSync,readSync,ftruncateSync,closeSync,readFil
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 
+// Only after the real product player has failed. This is a native control
+// inside the exact same authenticated /present document and account, not an
+// alternate playback path or a substitute for a passing product assertion.
+// Reconstruct once via the same presentation gateway, then compare its File
+// and a byte-preserving full-range Blob view without another IDB read.
+export async function diagnoseLocalNativeOriginal(page,key){
+ return page.evaluate(async key=>{
+  const existing=[...document.querySelectorAll('video')].filter(v=>v.currentSrc&&!v.ended);
+  if(existing.length)return {skipped:'active-native-resource',existing:existing.map(v=>({ready:v.readyState,paused:v.paused,network:v.networkState}))};
+  const original=await window.TaleraLibrary?.blob(key);
+  if(!(original instanceof Blob))return {error:'missing-exact-library-original'};
+  const prefix=await original.slice(0,32).arrayBuffer();
+  const suffix=await original.slice(Math.max(0,original.size-32)).arrayBuffer();
+  const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+  async function probe(source,variant){
+   const video=document.createElement('video'),url=URL.createObjectURL(source),events=[],start=performance.now();
+   const state=event=>({event,ms:Math.round(performance.now()-start),ready:video.readyState,
+    network:video.networkState,width:video.videoWidth,height:video.videoHeight,
+    error:video.error?.code||null,connected:video.isConnected});
+   let played=false;
+   try{
+    video.muted=true;video.defaultMuted=true;video.playsInline=true;video.preload='auto';
+    video.setAttribute('muted','');video.setAttribute('playsinline','');
+    video.style.cssText='position:fixed;left:0;top:0;width:96px;height:96px;opacity:.001;pointer-events:none;z-index:-1';
+    document.body.appendChild(video);
+    played=await new Promise(resolve=>{
+     let finished=false;
+     const finish=ok=>{if(finished)return;finished=true;clearTimeout(timer);resolve(ok)};
+     const timer=setTimeout(()=>{events.push(state('timeout'));finish(false)},8000);
+     for(const name of ['loadstart','loadedmetadata','loadeddata','playing','stalled','error'])video.addEventListener(name,()=>{
+      events.push(state(name));
+      if(name==='loadedmetadata'&&!finished)void video.play().catch(()=>{events.push(state('play-rejected'));finish(false)});
+      if(name==='playing')finish(video.readyState>=2&&video.videoWidth>0);
+      if(name==='error')finish(false);
+     });
+     video.src=url;video.load();
+    });
+   }finally{video.pause();video.removeAttribute('src');video.load();video.remove();URL.revokeObjectURL(url)}
+   return {variant,played,events:events.slice(0,20)};
+  }
+  const file=await probe(original,'exact-gateway-blob');
+  const view=original.slice(0,original.size,original.type);
+  const slice=await probe(view,'full-range-blob-view');
+  return {size:original.size,type:original.type,isFile:typeof File==='function'&&original instanceof File,
+   viewSize:view.size,viewType:view.type,prefix:hex(prefix),suffix:hex(suffix),file,slice};
+ },key).catch(error=>({error:error.message.slice(0,150)}));
+}
+
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
@@ -222,7 +270,10 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   }catch(error){productError=error.message.slice(0,160)}
   const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
-  if(!productDecoded)largeDecodeFailure='Existing presentation player did not play the saved large original';
+  if(!productDecoded){
+   largeDecodeFailure='Existing presentation player did not play the saved large original';
+   if(webkit)console.log('TALERA_SAME_PRESENTATION_ORIGINAL_CONTROL',JSON.stringify(await diagnoseLocalNativeOriginal(page,hashes.key)));
+  }
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await openRestoredDraft();
   await awaitDraft(3);

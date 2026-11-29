@@ -296,7 +296,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Separate native metadata recovery from play and measure first rendered frame' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Cancel optional native poster work on screen exit and verify exact decoder controls' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:
@@ -342,7 +342,9 @@ jobs:
             test "$(git rev-parse "$baseline:$file")" = "$(git rev-parse "$GITHUB_SHA:$file")"
           done
           harness=r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+          media_harness=r20-dev/free-10m-f5/f5-video-quality.browser-test.mjs
           cp "$harness" "$RUNNER_TEMP/performance-harness.mjs"
+          cp "$media_harness" "$RUNNER_TEMP/media-harness.mjs"
           candidate_result=0
           for sample in baseline candidate; do
             source="$GITHUB_SHA"
@@ -354,6 +356,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "$source"
             test "$(cat "$RUNNER_TEMP/perf-$sample/source.sha")" = "$source"
             cp "$RUNNER_TEMP/performance-harness.mjs" "$harness"
+            cp "$RUNNER_TEMP/media-harness.mjs" "$media_harness"
             echo "TALERA_PERF_RUNTIME_SOURCE sample=$sample sha=$source"
             rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
             tar -xzf "$RUNNER_TEMP/perf-$sample/candidate.tar.gz"
@@ -489,6 +492,10 @@ jobs:
         run: node r20-dev/free-10m-f5/f5-edit-cue-regression.mjs
       - name: Verify cold first swipe uses no blank local media and keeps original RH19 animation
         run: node r20-dev/free-10m-f5/f5-neighbor-preview-regression.mjs
+      - name: Verify bounded existing media reads and optional native resource cleanup
+        run: |
+          node r20-dev/free-10m-f5/f5-local-performance.test.mjs
+          node r20-dev/free-10m-f5/f5-offline-performance.test.mjs
       - name: Diagnose the CURRENT approved inline presentation engine, not old iframe assumptions
         run: node r20-dev/free-10m-f5/f5-actual-present-diagnostic.mjs
       - name: Assert original TALERA editor remains intact and video picker reports every selected video

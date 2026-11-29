@@ -15,12 +15,15 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  const refs=(catalog,key)=>catalog.filter(owned).flatMap(row=>row.items.filter(item=>isVideo(item)&&item.key===key));
  const shape=row=>row?.payloadKey?JSON.stringify([row.key,row.payloadKey,row.metadata]):JSON.stringify([row?.key,row?.blob?.size,row?.blob?.type,row?.blob?.name,row?.blob?.lastModified]);
  const rawBlob=row=>{try{return decodeInline(row)?.blob??null}catch(_){return null}};
- // WebKit can cancel Blob.arrayBuffer's internal request when the document
- // goes away. Optional JPEG proof reads must be explicitly abortable and
- // fail closed, rather than leaving a native blob request after pagehide.
+ // Optional native work belongs to this visible document lifetime. Abort
+ // both tiny JPEG reads and the hidden decoder on navigation/background;
+ // a restored document must never restart a queued job from its old epoch.
  let lifetime=new AbortController();
- window.addEventListener('pagehide',()=>lifetime.abort());
- window.addEventListener('pageshow',()=>{if(lifetime.signal.aborted)lifetime=new AbortController()});
+ let pageAway=false;
+ const renewLifetime=()=>{if(!pageAway&&document.visibilityState!=='hidden'&&lifetime.signal.aborted)lifetime=new AbortController()};
+ window.addEventListener('pagehide',()=>{pageAway=true;lifetime.abort()});
+ window.addEventListener('pageshow',()=>{pageAway=false;renewLifetime()});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lifetime.abort();else renewLifetime()});
  const active=signal=>!lifetime.signal.aborted&&!signal?.aborted&&document.visibilityState!=='hidden';
  function readPosterSlice(blob,start,end,signal){
   const pageSignal=lifetime.signal;
@@ -68,12 +71,13 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  function inspectPoster(blob,signal){
   if(!(blob instanceof Blob)||!blob.size||!blob.type.startsWith('image/'))return Promise.resolve({state:'bad'});
   if(!active(signal))return Promise.resolve({state:'unknown'});
+  const pageSignal=lifetime.signal;
   return new Promise(resolve=>{
    let image,url,timer,finished=false,canvas;
    const cancel=()=>finish({state:'unknown'});
    const finish=value=>{
     if(finished)return;finished=true;clearTimeout(timer);
-    signal?.removeEventListener('abort',cancel);
+    signal?.removeEventListener('abort',cancel);pageSignal.removeEventListener('abort',cancel);
     if(image){image.onload=image.onerror=null;image.removeAttribute('src')}
     if(canvas){canvas.width=0;canvas.height=0}
     if(url)URL.revokeObjectURL(url);resolve(value);
@@ -84,7 +88,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
      try{
       if(!image.naturalWidth||!image.naturalHeight)return finish({state:'bad'});
       const confirmed=await hasProof(blob,signal);
-      if(finished||!active(signal))return cancel();
+      if(finished||pageSignal.aborted||!active(signal))return cancel();
       canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,16,16);
       const px=ctx.getImageData(0,0,16,16).data,min=[255,255,255],max=[0,0,0];let alpha=true;
@@ -99,7 +103,8 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
      }catch(_){cancel()}
     };
     image.onerror=()=>finish({state:'bad'});
-    timer=setTimeout(cancel,3500);signal?.addEventListener('abort',cancel,{once:true});image.src=url;
+    timer=setTimeout(cancel,3500);signal?.addEventListener('abort',cancel,{once:true});
+    pageSignal.addEventListener('abort',cancel,{once:true});image.src=url;
    }catch(_){cancel()}
   });
  }
@@ -109,15 +114,16 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  // playback. Do not paint on loadeddata/seeked or a wall-clock guess.
  // A transparent canvas catches a drawImage no-op; true black stays opaque.
  function captureVideoPosterFrame(video,isCurrent,signal){
+  const pageSignal=lifetime.signal;
   return new Promise(resolve=>{
    let timer,handle,raf,finished=false,busy=false,canvas;
    const startTime=Number(video?.currentTime)||0;
    const frames=()=>video?.getVideoPlaybackQuality?.().totalVideoFrames||0;
    const startFrames=frames();
-   const current=()=>active(signal)&&typeof isCurrent==='function'&&isCurrent()&&video?.isConnected;
+   const current=()=>!pageSignal.aborted&&active(signal)&&typeof isCurrent==='function'&&isCurrent()&&video?.isConnected;
    const finish=value=>{
     if(finished)return;finished=true;clearTimeout(timer);
-    signal?.removeEventListener('abort',abort);
+    signal?.removeEventListener('abort',abort);pageSignal.removeEventListener('abort',abort);
     if(handle!==undefined)try{video.cancelVideoFrameCallback?.(handle)}catch(_){}
     if(raf!==undefined)cancelAnimationFrame(raf);
     if(canvas){canvas.width=0;canvas.height=0}
@@ -159,6 +165,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
    }
    timer=setTimeout(abort,9000);
    signal?.addEventListener('abort',abort,{once:true});
+   pageSignal.addEventListener('abort',abort,{once:true});
    schedule();
   });
  }
@@ -167,13 +174,14 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  // Native visible editor/video-player captures observe their existing element.
  let hiddenTail=Promise.resolve();
  function makePoster(original,signal){
+  const pageSignal=lifetime.signal;
   const run=()=>new Promise(resolve=>{
-   if(!(original instanceof Blob)||!original.size||!active(signal))return resolve(null);
+   if(!(original instanceof Blob)||!original.size||pageSignal.aborted||!active(signal))return resolve(null);
    let video,url,finished=false;
    const local=new AbortController();
-   const cancel=()=>local.abort();
+   const cancel=()=>finish(null);
    const finish=value=>{
-    if(finished)return;finished=true;local.abort();signal?.removeEventListener('abort',cancel);
+    if(finished)return;finished=true;local.abort();signal?.removeEventListener('abort',cancel);pageSignal.removeEventListener('abort',cancel);
     if(video){video.onloadedmetadata=video.onerror=null;try{video.pause();video.removeAttribute('src');video.load()}catch(_){}video.remove()}
     if(url)URL.revokeObjectURL(url);resolve(value||null);
    };
@@ -185,6 +193,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
     video.onloadedmetadata=()=>{if(Number.isFinite(video.duration)&&video.duration>.2){try{video.currentTime=Math.min(.15,video.duration/3)}catch(_){}}
      void video.play().catch(()=>{})};
     video.onerror=cancel;signal?.addEventListener('abort',cancel,{once:true});
+    pageSignal.addEventListener('abort',cancel,{once:true});
     url=URL.createObjectURL(original);document.body.appendChild(video);
     // Arm the callback BEFORE assigning/loading the source.
     void captureVideoPosterFrame(video,()=>!finished,local.signal).then(finish,()=>finish(null));
@@ -271,23 +280,25 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
   return commit(key,still,previous,signal);
  }
  store.cacheVideoPoster=async(key,still)=>{
+  const signal=lifetime.signal;
   try{
-   if(typeof key!=='string'||!active())return false;
+   if(typeof key!=='string'||!active(signal))return false;
    const previous=await snapshot(key);if(!previous)return false;
-   return await writeProven(key,still,previous);
+   return await writeProven(key,still,previous,signal);
   }catch(_){return false}
  };
  // Observe the existing presentation video only. No seek/pause/start or
  // motor timing change. Caller can retry on a later actual frame if needed.
  if(route==='/present')store.cachePlayingVideoPoster=async(key,video,isCurrent)=>{
+  const signal=lifetime.signal;
   try{
-   if(typeof key!=='string'||!active()||!isCurrent())return false;
-   const previous=await snapshot(key);if(!previous||!isCurrent())return false;
-   const state=await inspectPoster(rawBlob(previous.poster));
+   if(typeof key!=='string'||!active(signal)||!isCurrent())return false;
+   const previous=await snapshot(key);if(!previous||!active(signal)||!isCurrent())return false;
+   const state=await inspectPoster(rawBlob(previous.poster),signal);
    if(state.state==='good')return true;
-   if(state.state==='unknown'||!isCurrent())return false;
-   const still=await captureVideoPosterFrame(video,isCurrent);
-   return !!still&&await writeProven(key,still,previous);
+   if(state.state==='unknown'||!active(signal)||!isCurrent())return false;
+   const still=await captureVideoPosterFrame(video,isCurrent,signal);
+   return !!still&&await writeProven(key,still,previous,signal);
   }catch(_){return false}
  };
  if(route!=='/mijn-leven')return; // no unrelated Home decoding in player/editor.

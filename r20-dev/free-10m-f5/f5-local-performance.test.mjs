@@ -223,7 +223,7 @@ class CancellableReader{
  abort(){this.aborted=true;this.readyState=2;this.onabort?.()}
 }
 const posterApi=new Function('window','document','FileReader','limit',posterRead+';return {readPosterSlice,hasProof,mark}')(
- {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible'},CancellableReader,1500000);
+ {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000);
 const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
 const marking=posterApi.mark(jpeg);await posterReaders.at(-1).complete();const marked=await marking;
 assert.ok(marked instanceof Blob);assert.equal(marked.type,'image/jpeg');
@@ -235,6 +235,62 @@ assert.equal(await posterApi.mark(jpeg),null,'No optional JPEG read after page e
 posterListeners.pageshow();const nextProof=posterApi.hasProof(marked);await posterReaders.at(-1).complete();assert.equal(await nextProof,true);
 const signal=new AbortController(),pendingPoster=posterApi.mark(jpeg,signal.signal);signal.abort();assert.equal(await pendingPoster,null);
 console.log('TALERA_OPTIONAL_POSTER_READ_LIFETIME_PASS: original JPEG pixels/marker retained; cancel on pagehide or job abort, no late provider read, bfcache resume verified');
+
+// The actual shipped optional decoder and image inspector must not retain
+// native resources across camera/background/navigation, even when no
+// native video-frame callback ever arrives. The real player is NOT owned.
+const posterCycle=slice(posterSource,' // A neutral, near-uniform legacy image',' async function snapshot(');
+const lifeEvents={},lifeTimers=new Map(),lifeUrls=new Set(),lifeVideos=[],lifeImages=[],lifeStore={};
+let lifeSeq=0;
+const lifeWindow={addEventListener:(name,fn)=>{lifeEvents[name]=fn}};
+const lifeDocument={visibilityState:'visible',addEventListener:(name,fn)=>{lifeEvents[name]=fn},
+ body:{appendChild(v){v.isConnected=true}},
+ createElement(tag){
+  assert.equal(tag,'video');
+  const v={style:{},isConnected:false,paused:false,currentTime:0,
+   setAttribute(){},pause(){this.paused=true},removeAttribute(n){if(n==='src')this.src=''},
+   load(){this.loads=(this.loads||0)+1},remove(){this.isConnected=false},
+   requestVideoFrameCallback(fn){this.pendingFrame=fn;return 7},
+   cancelVideoFrameCallback(id){assert.equal(id,7);this.pendingFrame=null;this.frameCanceled=true}};
+  lifeVideos.push(v);return v;
+ }};
+class LifeImage{
+ constructor(){lifeImages.push(this)}
+ removeAttribute(n){if(n==='src')this.src=''}
+}
+const lifeApi=new Function('window','document','FileReader','limit','store','URL','Image','setTimeout','clearTimeout','requestAnimationFrame','cancelAnimationFrame',
+ posterRead+posterCycle+';return {makePoster,captureVideoPosterFrame,inspectPoster}')(
+ lifeWindow,lifeDocument,CancellableReader,1500000,lifeStore,
+ {createObjectURL(){const url='blob:optional-'+(++lifeSeq);lifeUrls.add(url);return url},revokeObjectURL(url){assert.ok(lifeUrls.delete(url),'Optional URL must have exactly one owner')}},
+ LifeImage,fn=>{const id=++lifeSeq;lifeTimers.set(id,fn);return id},id=>lifeTimers.delete(id),
+ ()=>{throw Error('Expected native frame callback')},()=>{});
+const videoBlob=new Blob(['exact original'],{type:'video/mp4'});
+const oldRunning=lifeApi.makePoster(videoBlob),oldQueued=lifeApi.makePoster(videoBlob);
+const oldInspect=lifeApi.inspectPoster(jpeg);
+const activeVideo={isConnected:true,currentTime:0,paused:false,src:'blob:active',
+ requestVideoFrameCallback(fn){this.pendingFrame=fn;return 5},
+ cancelVideoFrameCallback(id){assert.equal(id,5);this.pendingFrame=null},
+ pause(){throw Error('Optional observer must never pause the real player')}};
+const observed=lifeApi.captureVideoPosterFrame(activeVideo,()=>true);
+await new Promise(r=>setImmediate(r));
+assert.equal(lifeVideos.length,1);assert.equal(lifeUrls.size,2);
+lifeEvents.pagehide();lifeEvents.pageshow();
+assert.equal(await oldRunning,null);assert.equal(await oldQueued,null);
+assert.equal((await oldInspect).state,'unknown');assert.equal(await observed,null);
+assert.equal(lifeVideos.length,1,'Queued work from old epoch must not start on restored page');
+assert.ok(lifeVideos[0].paused&&lifeVideos[0].frameCanceled&&!lifeVideos[0].isConnected);
+assert.equal(lifeVideos[0].src,'');assert.equal(lifeImages[0].src,'');
+assert.equal(lifeUrls.size,0);assert.equal(lifeTimers.size,0);
+assert.equal(activeVideo.src,'blob:active');assert.equal(activeVideo.paused,false);assert.equal(activeVideo.pendingFrame,null);
+const resumed=lifeApi.makePoster(videoBlob);await new Promise(r=>setImmediate(r));
+assert.equal(lifeVideos.length,2);assert.equal(lifeUrls.size,1);
+lifeDocument.visibilityState='hidden';lifeEvents.visibilitychange();
+assert.equal(await resumed,null);assert.equal(lifeUrls.size,0);assert.equal(lifeTimers.size,0);
+lifeDocument.visibilityState='visible';lifeEvents.visibilitychange();
+const fresh=lifeApi.makePoster(videoBlob);await new Promise(r=>setImmediate(r));
+assert.equal(lifeVideos.length,3);lifeEvents.pagehide();assert.equal(await fresh,null);
+assert.equal(lifeUrls.size,0);assert.equal(lifeTimers.size,0);
+console.log('TALERA_OPTIONAL_NATIVE_DECODER_LIFETIME_PASS: hidden decoder and queued jobs stopped on hide, visible observer canceled without touching actual video, safe resume');
 
 const retention=slice(present,' const f5RecentFrames=new Map();',' let f5VoiceRead=null,f5VoiceBusy=false;');
 const retentionControl={active:'story-0',moving:false,revoked:[],elements:[{src:'blob:story-1',getAttribute:()=>null}]};

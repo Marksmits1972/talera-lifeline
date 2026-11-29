@@ -7,6 +7,7 @@ import {mkdirSync,rmSync,readFileSync,existsSync,openSync,readSync,closeSync,sta
 import path from 'node:path';
 import {once} from 'node:events';
 import {chromium,webkit,devices} from 'playwright';
+import {diagnoseLocalNativeOriginal} from './f5-video-quality.browser-test.mjs';
 const here=path.resolve('r20-dev/free-10m-f5');
 const dir=path.join(here,'generated','performance-'+randomUUID());
 mkdirSync(dir,{recursive:true});
@@ -246,7 +247,10 @@ try{
     catch(e){largeError=e.message.slice(0,160)}
     const largeTrace=await page.evaluate(()=>window.__perfNativeVideoTrace||[]);
     console.log('TALERA_PERFORMANCE_REAL_LARGE_4K',JSON.stringify({sample,engine,bytes:largeSize,seconds:24,frames:576,importMs,largePlayingMs,largeError,chunkSha256Exact:true,largeTrace}));
-    if(largeError)failures.push(Error('Actual large original 4K did not play'));
+    if(largeError){
+     if(engine==='webkit')console.log('TALERA_PERFORMANCE_NATIVE_ORIGINAL_CONTROL',JSON.stringify({sample,engine,result:await diagnoseLocalNativeOriginal(page,largeSaved.key)}));
+     failures.push(Error('Actual large original 4K did not play'));
+    }
    }
 
   }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}

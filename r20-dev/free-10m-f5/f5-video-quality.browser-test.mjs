@@ -85,50 +85,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  await page.locator('#v7DupSkip').click();
  await awaitDraft(2);
  console.log('TALERA_VIDEO_QUALITY_DUPLICATE_SOURCE_AFTER_RELOAD_PASS');
- // Diagnostic only: see whether WebKit can preserve the original binary
- // record shape at sizes that Chromium rejects. This never touches a real
- // library and does not relax the actual picker acceptance below.
- if(webkit){
-  for(const probeSize of [187500000,500000000]){
-  const probes=await page.evaluate(async probeSize=>{
-   const name=document.getElementById('talera-memory-store-v1').textContent.match(/var DB_NAME='([^']+)'/)[1];
-   const db=await new Promise((resolve,reject)=>{
-    const q=indexedDB.open(name,1);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
-   });
-   const txn=(mode,action)=>new Promise((resolve,reject)=>{
-    const t=db.transaction('files',mode),s=t.objectStore('files');
-    let q;try{q=action(s)}catch(error){try{t.abort()}catch{}reject(error);return}
-    t.oncomplete=()=>resolve(q?.result);
-    t.onerror=e=>reject(e.target?.error||t.error);
-    t.onabort=()=>reject(t.error);
-   });
-   const result=[];
-   try{
-    for(const size of [probeSize]){
-     const key='talera-test-only-large-binary-'+crypto.randomUUID();
-     try{
-      const parts=[];
-      for(let i=0;i<size;i+=4194304){
-       const b=new Uint8Array(Math.min(4194304,size-i));
-       b[0]=i/4194304%251;b[b.length-1]=197;
-       parts.push(b.buffer);
-      }
-      await txn('readwrite',s=>s.put({key,binaryParts:parts,metadata:{length:size,type:'video/quicktime',name:'synthetic.mov',lastModified:123}}));
-      const row=await txn('readonly',s=>s.get(key));
-      const exact=row.binaryParts.length===parts.length&&row.binaryParts.every((b,i)=>{
-       const x=new Uint8Array(b),y=new Uint8Array(parts[i]);
-       return x.length===y.length&&x.every((v,j)=>v===y[j]);
-      });
-      result.push({size,exact});
-     }catch(error){result.push({size,exact:false,error:error?.message||String(error)})}
-     finally{await txn('readwrite',s=>s.delete(key))}
-    }
-   }finally{db.close()}
-   return result;
-  },probeSize);
-  console.log('TALERA_WEBKIT_EXISTING_BINARY_RECORD_LIMIT_PROBE',JSON.stringify(probes));
-  }
- }
+ console.log('TALERA_VIDEO_QUALITY_ENGINE',JSON.stringify({webkit,vendor:await page.evaluate(()=>navigator.vendor)}));
  // Real 187.5 MB local picker transfer, using a playable synthetic MOV with a
  // legal padding atom. Not a claim to have tested actual 4K iPhone HDR media.
  {

@@ -44,7 +44,7 @@ export async function openExisting(name,restoring){
 // A media ID identifies a story position; identical original bytes can live
 // once in the SAME existing files store. No schema/database migration.
 // Raw pre-existing File/Blob records remain valid and are never rewritten.
-export function createOriginalPayloadStorage(){
+export function createOriginalPayloadStorage({nativeVideoBlobs=globalThis.navigator?.vendor==='Google Inc.'}={}){
  const prefix='talera-original-payload-v1:';
  const payloadKey=value=>typeof value==='string'&&
   /^talera-original-payload-v1:[a-f0-9]{64}$/.test(value);
@@ -52,11 +52,12 @@ export function createOriginalPayloadStorage(){
  const failFormat=(reason='invalid-format')=>{const error=Error('TALERA_LIBRARY_INVALID_SHARED_ORIGINAL');error.reason=reason;throw error};
  const chunk=4*1024*1024;
  // Chromium limits a single serialized IDB value to about 127 MiB.
- // For new videos above the previous import limit, keep bytes in the
- // already supported native Blob record format instead of one giant
- // serialized array. This is a representation threshold, NOT a file cap.
- // The formerly stored binary rows, logical IDs, and old readers stay valid.
- const largeVideo=blob=>blob.size>96*1024*1024&&blob.type.startsWith('video/');
+ // For large new videos in verified Chromium, use the existing native Blob
+ // row to avoid the serialized value limit. WebKit rejects Blob writes but
+ // has passed byte-exact 187.5/500 MB probes with the existing binary shape.
+ // Unknown engines conservatively keep that existing representation.
+ // This is a representation threshold, NOT a file cap or a new schema.
+ const largeVideo=blob=>nativeVideoBlobs&&blob.size>96*1024*1024&&blob.type.startsWith('video/');
  const hex=bytes=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
  const originalMetadata=original=>{
   const isFile=typeof File==='function'&&original instanceof File;

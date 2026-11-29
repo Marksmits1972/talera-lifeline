@@ -35,6 +35,8 @@ for(const route of ['/__clean/talera-video-quality.mjs','/__clean/talera-mediabu
 const videoEditor=readFileSync(publicRoot+referencePages['/tell'],'utf8');
 assert.ok(videoEditor.includes('video:Infinity')&&videoEditor.includes("k==='photo'&&f.size>20*1024*1024"),
  'Remove the old video-only ceiling without changing the photo limit');
+assert.ok(videoEditor.includes('TALERA-FRAME-1')&&videoEditor.includes('mem.makeVideoPoster?mem.makeVideoPoster(file):null')&&videoEditor.includes('await mem.cacheVideoPoster?.(item.key,poster)'), 'The same editor uses the confirmed-frame producer and guarded canonical writer');
+assert.ok(!videoEditor.includes('for(const image of images)store.put(image)'), 'Editor Save may no longer bypass canonical miniatures');
 assert.ok(videoEditor.includes('taleraReportVideoFallback')&&videoEditor.includes('video-sources-v1'),
  'Video fallback and duplicate-source recognition must be packaged in the real editor');
 
@@ -184,7 +186,7 @@ console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
   createElement(tag){
    assert.equal(tag,'video');created++;
    return {style:{},listeners:new Map(),readyState:0,videoWidth:0,videoHeight:0,
-    isConnected:false,src:'',setAttribute(){},removeAttribute(){this.src=''},pause(){},
+    isConnected:false,src:'',setAttribute(){},removeAttribute(){this.src=''},pause(){},play(){return Promise.resolve()},
     addEventListener(name,fn){this.listeners.set(name,fn)},
     remove(){if(this.owner?.child===this)this.owner.child=null;this.isConnected=false},
     load(){if(!this.src)return;if(blocked){this.listeners.get('error')?.();return}
@@ -196,7 +198,7 @@ console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
   kind:f=>f?.type.startsWith('video/')?'video':'photo',originalUrl:id=>'blob:'+id,
   setTimeout(fn){const id=++serial;timers.set(id,fn);return id},
   clearTimeout:id=>timers.delete(id),requestAnimationFrame:fn=>fn(),
-  drawnPreview:async()=>jpeg,refreshPreview:id=>{assert.equal(id,'video');refresh++;tiles[0].child?.remove()},
+  mem:{captureVideoPosterFrame:async(v,current)=>{await Promise.resolve();return current()&&v.readyState>=2?jpeg:null},cacheVideoPoster:async()=>true},groups:[],refreshPreview:id=>{assert.equal(id,'video');refresh++;tiles[0].child?.remove()},
   writeFiles:async rows=>writes.push(...rows),console:{warn(){}}
  });
  vm.runInContext(code+'\nglobalThis.attach=taleraV61AttachNativeCovers;',context);
@@ -206,14 +208,15 @@ console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
  visibility('hidden');assert.equal(timers.size,0);await tick();assert.equal(created,1);
  visibility('visible');winEvents.get('focus')();winEvents.get('pageshow')({persisted:false});
  assert.equal(timers.size,1,'Resume signals must not queue duplicate retries');
- await tick();assert.equal(created,2);assert.equal(timers.size,0,'One bounded retry, not an infinite decoder loop');
+ await tick();assert.equal(created,2);assert.equal(timers.size,1,'One bounded next retry, not a duplicate decoder loop');
  assert.equal(previewBlobs.size,0);
+ await tick();await tick();assert.equal(created,4);assert.equal(timers.size,0,'Three bounded retries per visible cycle, no endless loop');
  visibility('hidden');blocked=false;visibility('visible');await tick();
- assert.equal(created,3);assert.equal(previewBlobs.get('video'),jpeg);
+ assert.equal(created,5);assert.equal(previewBlobs.get('video'),jpeg);
  assert.equal(refresh,1);assert.equal(writes.length,1);assert.equal(writes[0][0],'preview:video');assert.equal(writes[0][1],jpeg);
  assert.equal(assets.get('video'),video);assert.equal(assets.get('photo'),photo);
  visibility('hidden');visibility('visible');winEvents.get('focus')();await tick();
- assert.equal(created,3,'Existing healthy cover is never decoded again');
+ assert.equal(created,5,'Existing healthy cover is never decoded again');
  console.log('TALERA_EDITOR_VIDEO_COVER_CAMERA_RESUME_BOUNDED_RETRY_ORIGINAL_UNCHANGED_PASS');
 }
 

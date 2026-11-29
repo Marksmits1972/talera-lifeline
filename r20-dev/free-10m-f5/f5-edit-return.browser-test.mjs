@@ -464,12 +464,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    const c=canvas.getContext('2d');c.fillStyle='green';c.fillRect(0,0,80,80);
    const good=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'));
    const photo=new File([good],'old-photo.jpg',{type:'image/jpeg'});
-   for(const state of ['valid','invalid','missing']){
+   for(const state of ['valid','invalid','missing','blank']){
     const video=new File([Uint8Array.from(atob(videoBytes),x=>x.charCodeAt(0))],'old-video-'+state+'.mp4',{type:'video/mp4'});
     const row=await mem.save({title:'Library repair '+state,date:'2026-11-29',text:'Old original remains untouched'},[photo,video]);
     const key=row.items[1].key;
     if(state==='valid')await mem.draftWriteRows([[key+':phone-v1',good]]);
     if(state==='invalid')await mem.draftWriteRows([[key+':phone-v1',new Blob(['corrupt'],{type:'image/jpeg'})]]);
+     if(state==='blank'){ctx.fillStyle='#f3f6f7';ctx.fillRect(0,0,80,80);await mem.draftWriteRows([[key+':phone-v1',await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'))]])}
     rows.push({id:row.id,key,photoKey:row.items[0].key,state,row:JSON.stringify(row),good:[...new Uint8Array(await good.arrayBuffer())]});
    }
    return rows;
@@ -574,6 +575,33 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   },repairedLegacy);
   assert.deepEqual(linkedPoster,repaired.find(x=>x.state==='missing').poster,'Existing editor reuses the repaired library JPEG without saving');
   console.log('TALERA_LIBRARY_REPAIRED_POSTER_REUSED_ON_EDIT_WITHOUT_SAVE_PASS',browser.browserType().name());
+  // A stale, valid but blank draft JPEG must not hide a good persisted
+  // original thumbnail or overwrite it via the actual normal Save button.
+  await page.evaluate(async f=>{
+   const mem=window.TaleraMemories,drafts=await mem.blob('talera-v4-work:manifest');
+   const draft=drafts.find(g=>g.existing===f.id),id=draft?.media?.[1];
+   if(!id||draft.canonicalByDraft?.[id]!==f.key)throw Error('Missing exact draft link for stale poster regression');
+   const c=document.createElement('canvas');c.width=c.height=80;const x=c.getContext('2d');
+   x.fillStyle='#f3f6f7';x.fillRect(0,0,80,80);
+   await mem.draftWriteRows([['talera-v4-work:preview:'+id,await new Promise(ok=>c.toBlob(ok,'image/jpeg'))]]);
+  },repairedLegacy);
+  await go('/tell?edit='+encodeURIComponent(repairedLegacy.id));
+  await page.waitForFunction(()=>{
+   const tile=document.querySelectorAll('.talera-work-tiles .tile')[1],img=tile?.querySelector('img');
+   if(!img?.complete||!img.naturalWidth)return false;
+   const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(img,0,0,1,1);
+   const [r,g,b]=x.getImageData(0,0,1,1).data;return b>100&&b>r+50&&b>g+50;
+  },null,{timeout:15000});
+  await page.locator('#publish').click();
+  await pollDb(async f=>!(await window.TaleraMemories.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===f.id),repairedLegacy,20000,'Real Save did not finish stale concept regression');
+  const afterStale=await page.evaluate(async f=>{
+   const mem=window.TaleraMemories,b=await mem.blob(f.key+':phone-v1'),v=await mem.blob(f.key);
+   return {poster:[...new Uint8Array(await b.arrayBuffer())],original:[...new Uint8Array(await v.arrayBuffer())]};
+  },repairedLegacy);
+  assert.deepEqual(afterStale.poster,linkedPoster,'Actual Save must preserve the good canonical miniature despite the old gray draft');
+  assert.deepEqual(Buffer.from(afterStale.original),Buffer.from(videoBytes,'base64'),'Original video unchanged');
+  console.log('TALERA_LIBRARY_GRAY_POSTER_REPAIRED_AND_STALE_DRAFT_SAVE_PROTECTED_PASS',browser.browserType().name());
+
   assert.deepEqual(errors,[],'No actual script errors');
   console.log('TALERA_EDIT_RETURN_ACTUAL_PENCIL_EYE_SAME_ID_POSITION_ORIGINAL_BYTES_AND_DRAFT_PASS',JSON.stringify({browser:browser.browserType().name(),twoSameDayStories:true,headerEye:true,transparentBackground:true}));
  }finally{await ctx.close()}

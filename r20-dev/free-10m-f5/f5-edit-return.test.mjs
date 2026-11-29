@@ -301,17 +301,21 @@ test('video native-cover correction is scoped to the existing editor anchors and
  tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
 main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=
 void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});
+if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
       pending=true;v.style.opacity='1';v.pause();
       try{
         const image=await drawnPreview(v,v.videoWidth,v.videoHeight);
+try{await writeFiles([['preview:'+id,image]])}catch(e){console.warn('TALERA videominiatuurcache',e)}
     for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());
+v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen')},{once:true});
     tile.appendChild(v);v.src=originalUrl(id);v.load();`;
  const changed=restoreEditorVideoCover(source);
  assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,4);
- assert.match(changed,/if\(v.isConnected&&v.readyState>=2\)void capture/);
- assert.match(changed,/requestAnimationFrame/);
+ assert.match(changed,/mem\.captureVideoPosterFrame/);
+ assert.match(changed,/await mem\.cacheVideoPoster/);
+ assert.match(changed,/retry.attempts>=3/);
  assert.ok(changed.includes("document.addEventListener('visibilitychange'")&&changed.includes("window.addEventListener('pageshow'"));
- assert.ok(changed.includes("tile.appendChild(v);v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"));
+ assert.ok(changed.includes("tile.appendChild(v);void capture();v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"));
  assert.throws(()=>restoreEditorVideoCover(source.replace('v.play()','v.other()')));
  assert.throws(()=>restoreEditorVideoCover(source.replace('v.src=originalUrl(id)','v.src=otherUrl(id)')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);
  assert.throws(()=>restoreEditorVideoCover(source.replace('function taleraV61AttachNativeCovers(){','function renamedCover(){')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);

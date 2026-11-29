@@ -15,29 +15,153 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  const refs=(catalog,key)=>catalog.filter(owned).flatMap(row=>row.items.filter(item=>isVideo(item)&&item.key===key));
  const shape=row=>row?.payloadKey?JSON.stringify([row.key,row.payloadKey,row.metadata]):JSON.stringify([row?.key,row?.blob?.size,row?.blob?.type,row?.blob?.name,row?.blob?.lastModified]);
  const rawBlob=row=>{try{return decodeInline(row)?.blob??null}catch(_){return null}};
- const active=signal=>!signal||(!signal.aborted&&document.visibilityState!=='hidden');
- // Timeout means unknown, not a corrupt file: never replace a good still
- // just because a backgrounded or busy iPhone did not decode it in time.
+ const active=signal=>!signal?.aborted&&document.visibilityState!=='hidden';
+ // Provenance is inside an ordinary JPEG APP15 segment, not a new row,
+ // key, database or change of original-media representation. Legacy readers
+ // still decode JPEG normally. A marked image is not exempt from decoding.
+ const proof=new TextEncoder().encode('TALERA-FRAME-1'),head=new Uint8Array([255,239,0,proof.length+2,...proof]);
+ async function hasProof(blob){
+  if(!(blob instanceof Blob)||blob.type!=='image/jpeg'||blob.size<2+head.length)return false;
+  const bytes=new Uint8Array(await blob.slice(0,2+head.length).arrayBuffer());
+  return bytes[0]===255&&bytes[1]===216&&head.every((v,i)=>bytes[i+2]===v);
+ }
+ async function mark(blob){
+  if(!(blob instanceof Blob)||blob.type!=='image/jpeg'||blob.size+head.length>limit)return null;
+  const start=new Uint8Array(await blob.slice(0,2).arrayBuffer());
+  return start[0]===255&&start[1]===216?new Blob([blob.slice(0,2),head,blob.slice(2)],{type:'image/jpeg'}):null;
+ }
+ // A neutral, near-uniform legacy image may be an unpainted canvas OR
+ // a legitimate scene. It is only suspicious, not corrupt or disposable.
+ // Decode it and independently compare to a proven frame before replacing.
  function inspectPoster(blob,signal){
-  if(!(blob instanceof Blob)||!blob.size||!blob.type.startsWith('image/'))return Promise.resolve(false);
-  if(!active(signal))return Promise.resolve(null);
+  if(!(blob instanceof Blob)||!blob.size||!blob.type.startsWith('image/'))return Promise.resolve({state:'bad'});
+  if(!active(signal))return Promise.resolve({state:'unknown'});
   return new Promise(resolve=>{
-   let image,url,timer,finished=false;
-   const cancel=()=>finish(null);
+   let image,url,timer,finished=false,canvas;
+   const cancel=()=>finish({state:'unknown'});
    const finish=value=>{
     if(finished)return;finished=true;clearTimeout(timer);
     signal?.removeEventListener('abort',cancel);
     if(image){image.onload=image.onerror=null;image.removeAttribute('src')}
+    if(canvas){canvas.width=0;canvas.height=0}
     if(url)URL.revokeObjectURL(url);resolve(value);
    };
    try{
     image=new Image();url=URL.createObjectURL(blob);
-    image.onload=()=>finish(!!(image.naturalWidth&&image.naturalHeight));
-    image.onerror=()=>finish(false);
-    timer=setTimeout(cancel,2500);signal?.addEventListener('abort',cancel,{once:true});image.src=url;
-   }catch(_){finish(null)}
+    image.onload=async()=>{
+     try{
+      if(!image.naturalWidth||!image.naturalHeight)return finish({state:'bad'});
+      const confirmed=await hasProof(blob);
+      if(finished||!active(signal))return cancel();
+      canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,16,16);
+      const px=ctx.getImageData(0,0,16,16).data,min=[255,255,255],max=[0,0,0];let alpha=true;
+      for(let i=0;i<px.length;i+=4){
+       if(px[i+3]<250)alpha=false;
+       for(let j=0;j<3;j++){min[j]=Math.min(min[j],px[i+j]);max[j]=Math.max(max[j],px[i+j])}
+      }
+      const neutral=Math.max(...max)-Math.min(...min)<=18;
+      const nearBlank=neutral&&(Math.max(...max)<=20||Math.min(...min)>=215);
+      const color=min.map((v,i)=>(v+max[i])/2);
+      finish({state:!alpha?'suspect':!confirmed&&nearBlank?'suspect':'good',color,confirmed,nearBlank});
+     }catch(_){cancel()}
+    };
+    image.onerror=()=>finish({state:'bad'});
+    timer=setTimeout(cancel,3500);signal?.addEventListener('abort',cancel,{once:true});image.src=url;
+   }catch(_){cancel()}
   });
  }
+ store.isUsableVideoPoster=async blob=>(await inspectPoster(blob)).state==='good';
+ store.isProvenVideoPoster=async blob=>await hasProof(blob)&&(await inspectPoster(blob)).state==='good';
+ // One frame acquisition primitive for editor, background repair and real
+ // playback. Do not paint on loadeddata/seeked or a wall-clock guess.
+ // A transparent canvas catches a drawImage no-op; true black stays opaque.
+ function captureVideoPosterFrame(video,isCurrent,signal){
+  return new Promise(resolve=>{
+   let timer,handle,raf,finished=false,busy=false,canvas;
+   const startTime=Number(video?.currentTime)||0;
+   const frames=()=>video?.getVideoPlaybackQuality?.().totalVideoFrames||0;
+   const startFrames=frames();
+   const current=()=>active(signal)&&typeof isCurrent==='function'&&isCurrent()&&video?.isConnected;
+   const finish=value=>{
+    if(finished)return;finished=true;clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
+    if(handle!==undefined)try{video.cancelVideoFrameCallback?.(handle)}catch(_){}
+    if(raf!==undefined)cancelAnimationFrame(raf);
+    if(canvas){canvas.width=0;canvas.height=0}
+    resolve(value||null);
+   };
+   const abort=()=>finish(null);
+   const schedule=()=>{
+    if(finished||busy)return;
+    if(!current())return finish(null);
+    if(typeof video.requestVideoFrameCallback==='function'){
+     try{handle=video.requestVideoFrameCallback(()=>{handle=undefined;void paint()});return}catch(_){}
+    }
+    // Older engines: require actual decoded-frame progress, rather than
+    // a metadata-ready event. No frame evidence means leave the still pending.
+    raf=requestAnimationFrame(()=>{raf=undefined;if(frames()>startFrames||video.currentTime>startTime+.025)void paint();else schedule()});
+   };
+   async function paint(){
+    if(finished||busy)return;
+    if(!current())return finish(null);
+    if(video.readyState<2||video.seeking||!video.videoWidth||!video.videoHeight)return schedule();
+    busy=true;
+    try{
+     const factor=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
+     canvas=document.createElement('canvas');
+     canvas.width=Math.max(1,Math.round(video.videoWidth*factor));canvas.height=Math.max(1,Math.round(video.videoHeight*factor));
+     const ctx=canvas.getContext('2d',{willReadFrequently:true});
+     ctx.drawImage(video,0,0,canvas.width,canvas.height);
+     // No background fill: an unpainted canvas is transparent, not a JPEG.
+     const px=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+     let opaque=true;for(let i=3;i<px.length;i+=4)if(px[i]<250){opaque=false;break}
+     if(!opaque){canvas.width=0;canvas.height=0;canvas=null;busy=false;return schedule()}
+     const blob=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.78));
+     if(finished||!current())return finish(null);
+     const confirmed=await mark(blob);
+     if(confirmed)return finish(confirmed);
+    }catch(_){}
+    if(canvas){canvas.width=0;canvas.height=0;canvas=null}
+    busy=false;schedule();
+   }
+   timer=setTimeout(abort,9000);
+   signal?.addEventListener('abort',abort,{once:true});
+   schedule();
+  });
+ }
+ store.captureVideoPosterFrame=captureVideoPosterFrame;
+ // Serial hidden decoder shared across background Home and draft import.
+ // Native visible editor/video-player captures observe their existing element.
+ let hiddenTail=Promise.resolve();
+ function makePoster(original,signal){
+  const run=()=>new Promise(resolve=>{
+   if(!(original instanceof Blob)||!original.size||!active(signal))return resolve(null);
+   let video,url,finished=false;
+   const local=new AbortController();
+   const cancel=()=>local.abort();
+   const finish=value=>{
+    if(finished)return;finished=true;local.abort();signal?.removeEventListener('abort',cancel);
+    if(video){video.onloadedmetadata=video.onerror=null;try{video.pause();video.removeAttribute('src');video.load()}catch(_){}video.remove()}
+    if(url)URL.revokeObjectURL(url);resolve(value||null);
+   };
+   try{
+    video=document.createElement('video');video.muted=true;video.defaultMuted=true;video.playsInline=true;
+    video.setAttribute('muted','');video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.setAttribute('aria-hidden','true');
+    video.style.cssText='position:fixed;left:0;top:0;width:96px;height:96px;opacity:.001;pointer-events:none;z-index:-1';
+    video.preload='auto';
+    video.onloadedmetadata=()=>{if(Number.isFinite(video.duration)&&video.duration>.2){try{video.currentTime=Math.min(.15,video.duration/3)}catch(_){}}
+     void video.play().catch(()=>{})};
+    video.onerror=cancel;signal?.addEventListener('abort',cancel,{once:true});
+    url=URL.createObjectURL(original);document.body.appendChild(video);
+    // Arm the callback BEFORE assigning/loading the source.
+    void captureVideoPosterFrame(video,()=>!finished,local.signal).then(finish,()=>finish(null));
+    video.src=url;video.load();
+   }catch(_){finish(null)}
+  });
+  const task=hiddenTail.catch(()=>{}).then(run);hiddenTail=task.catch(()=>{});return task;
+ }
+ store.makeVideoPoster=makePoster;
  async function snapshot(key,fromCatalog=false){
   const db=await open(),tx=db.transaction(['stories','files'],'readonly'),files=tx.objectStore('files');
   const [catalog,original,poster]=await Promise.all([fromCatalog?null:rows(tx.objectStore('stories')),read(files,key),read(files,key+suffix)]);
@@ -60,7 +184,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  }
  async function commit(key,still,previous,signal){
   if(!previous||!active(signal)||!(still instanceof Blob)||!still.size||still.size>limit||!still.type.startsWith('image/'))return false;
-  if(await inspectPoster(still,signal)!==true)return false;
+  if(!await hasProof(still)||(await inspectPoster(still,signal)).state!=='good')return false;
   const before=await posterBytes(previous.poster);
   if(before===undefined||!active(signal))return false;
   const encoded=await encodeInline({key:key+suffix,blob:still});
@@ -94,137 +218,128 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
    return written;
   }catch(error){try{tx.abort()}catch(_){};try{await finished}catch(_){};return false}
  }
- // The existing presentation's genuine decoded frame can use this SAME
- // guarded sidecar writer; the presentation motor and all its UI stay intact.
+ // One guarded canonical sidecar writer. Unproven legacy candidates
+ // cannot fill an absent cache, and never replace a good existing image.
+ async function writeProven(key,still,previous,signal){
+  if(!previous||!active(signal))return false;
+  const state=await inspectPoster(rawBlob(previous.poster),signal);
+  if(state.state==='good')return true;
+  if(state.state==='unknown'||!await hasProof(still))return false;
+  const next=await inspectPoster(still,signal);
+  if(next.state!=='good'||!active(signal))return false;
+  // Preserve byte-exact a legitimate neutral legacy image if the independent
+  // real source frame has the same neutral color. No destructive "blank" scan.
+  if(state.state==='suspect'&&state.nearBlank&&next.nearBlank&&state.color&&next.color&&
+     state.color.every((x,i)=>Math.abs(x-next.color[i])<=12)){
+   // An independently confirmed monochrome scene is legitimate. Preserve
+   // the existing pixels; if JPEG, add only ordinary frame provenance.
+   const tagged=await mark(rawBlob(previous.poster));
+   return tagged?commit(key,tagged,previous,signal):true;
+  }
+  return commit(key,still,previous,signal);
+ }
  store.cacheVideoPoster=async(key,still)=>{
   try{
    if(typeof key!=='string'||!active())return false;
-   const previous=await snapshot(key);
-   if(!previous)return false;
-   const state=await inspectPoster(rawBlob(previous.poster));
-   if(state===true)return true;
-   if(state!==false)return false;
-   return await commit(key,still,previous);
+   const previous=await snapshot(key);if(!previous)return false;
+   return await writeProven(key,still,previous);
   }catch(_){return false}
  };
- // A genuinely playing original can supply its own still when the
- // independent Home repair was interrupted. Observe the existing video only.
- // Never seek, pause, replace, reload or create a player here.
+ // Observe the existing presentation video only. No seek/pause/start or
+ // motor timing change. Caller can retry on a later actual frame if needed.
  if(route==='/present')store.cachePlayingVideoPoster=async(key,video,isCurrent)=>{
-  const valid=()=>typeof isCurrent==='function'&&isCurrent()&&document.visibilityState!=='hidden'&&
-    video?.isConnected&&video.readyState>=2&&!video.seeking&&video.videoWidth>0&&video.videoHeight>0;
-  let canvas;
   try{
-   if(typeof key!=='string'||!valid())return false;
-   const previous=await snapshot(key);
-   if(!previous||!valid())return false;
+   if(typeof key!=='string'||!active()||!isCurrent())return false;
+   const previous=await snapshot(key);if(!previous||!isCurrent())return false;
    const state=await inspectPoster(rawBlob(previous.poster));
-   if(state===true)return true;
-   if(state!==false||!valid())return false;
-   const factor=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
-   canvas=document.createElement('canvas');
-   canvas.width=Math.max(1,Math.round(video.videoWidth*factor));canvas.height=Math.max(1,Math.round(video.videoHeight*factor));
-   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-   const still=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
-   // The pixels were captured while the exact original was current.
-   // The existing guarded writer rechecks the canonical original and sidecar.
-   return await commit(key,still,previous);
+   if(state.state==='good')return true;
+   if(state.state==='unknown'||!isCurrent())return false;
+   const still=await captureVideoPosterFrame(video,isCurrent);
+   return !!still&&await writeProven(key,still,previous);
   }catch(_){return false}
-  finally{if(canvas){canvas.width=0;canvas.height=0}}
  };
- if(route!=='/mijn-leven')return; // Do not start a second decoder inside either player or recorder.
- // Same first-frame technique as the existing editor/presentation: a real,
- // muted native video frame, downscaled to a small JPEG, not a placeholder.
- // One decoder, local object URL only, cleaned on every exit.
- function capture(original,signal){
-  if(!(original instanceof Blob)||!original.size||!active(signal))return Promise.resolve(null);
-  return new Promise(resolve=>{
-   let video,url,timer,frame,canvas,finished=false,drawing=false;
-   const cancel=()=>finish(null);
-   const finish=value=>{
-    if(finished)return;finished=true;clearTimeout(timer);if(frame)cancelAnimationFrame(frame);
-    signal?.removeEventListener('abort',cancel);
-    if(video){
-     video.onloadedmetadata=video.onloadeddata=video.onseeked=video.oncanplay=video.ontimeupdate=video.onerror=null;
-     try{video.pause();video.removeAttribute('src');video.load()}catch(_){}
-     video.remove();
-    }
-    if(canvas){canvas.width=0;canvas.height=0}
-    if(url)URL.revokeObjectURL(url);resolve(value||null);
-   };
-   const draw=()=>{
-    if(finished||drawing||!active(signal)||video.readyState<2||video.seeking||!video.videoWidth||!video.videoHeight)return;
-    drawing=true;
-    video.pause();
-    frame=requestAnimationFrame(()=>{
-     if(finished||!active(signal))return finish(null);
-     try{
-      const factor=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
-      canvas=document.createElement('canvas');
-      canvas.width=Math.max(1,Math.round(video.videoWidth*factor));canvas.height=Math.max(1,Math.round(video.videoHeight*factor));
-      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-      canvas.toBlob(finish,'image/jpeg',.78);
-     }catch(_){finish(null)}
-    });
-   };
-   try{
-    video=document.createElement('video');video.muted=true;video.defaultMuted=true;video.playsInline=true;
-    video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.setAttribute('aria-hidden','true');
-    video.style.cssText='position:fixed;left:0;top:0;width:96px;height:96px;opacity:.001;pointer-events:none;z-index:-1';
-    video.preload='auto';
-    video.onloadedmetadata=()=>{
-     if(Number.isFinite(video.duration)&&video.duration>.2){try{video.currentTime=Math.min(.15,video.duration/3)}catch(_){}}
-     // Safari may reject autoplay. Seek/loadeddata still permit capture.
-     void video.play().then(draw,draw);
-    };
-    video.onloadeddata=video.onseeked=video.oncanplay=video.ontimeupdate=draw;
-    video.onerror=cancel;timer=setTimeout(cancel,6500);
-    signal.addEventListener('abort',cancel,{once:true});
-    url=URL.createObjectURL(original);document.body.appendChild(video);video.src=url;video.load();
-   }catch(_){finish(null)}
-  });
- }
- const queue=new Map(),checked=new Set();let timer=null,job=null,suspended=document.visibilityState==='hidden';
- const enqueue=catalog=>{
-  for(const row of catalog)if(owned(row))for(const item of row.items)
-   if(isVideo(item)&&!checked.has(item.key)&&!queue.has(item.key))queue.set(item.key,item);
+ if(route!=='/mijn-leven')return; // no unrelated Home decoding in player/editor.
+ const queue=new Map(),checked=new Set(),failures=new Map();let timer=null,job=null,suspended=document.visibilityState==='hidden';
+ const enqueue=(catalog,priority=false)=>{
+  for(const row of catalog)if(owned(row))for(const item of row.items){
+   if(!isVideo(item)||checked.has(item.key)||job?.key===item.key)continue;
+   const old=queue.get(item.key);
+   if(old){if(priority)old.priority=true;continue}
+   const count=failures.get(item.key)||0;
+   if(count<3)queue.set(item.key,{item,priority,at:Date.now()+250});
+  }
   schedule();
  };
  function schedule(){
-  if(suspended||timer!==null||job||!queue.size||document.visibilityState==='hidden')return;
-  timer=setTimeout(()=>{timer=null;void next()},250);
+  if(suspended||job||!queue.size||!active())return;
+  let at=Infinity;for(const entry of queue.values())at=Math.min(at,entry.at);
+  if(timer!==null)clearTimeout(timer);
+  timer=setTimeout(()=>{timer=null;void next()},Math.max(0,at-Date.now()));
  }
  async function next(){
-  if(suspended||job||document.visibilityState==='hidden'||!queue.size)return;
-  const key=queue.keys().next().value,item=queue.get(key);queue.delete(key);
-  const controller=new AbortController();job=controller;
-  const signal=controller.signal;
+  if(suspended||job||!active()||!queue.size)return;
+  const now=Date.now();let ready=null;
+  for(const pair of queue)if(pair[1].at<=now&&(!ready||pair[1].priority&&!ready[1].priority)){ready=pair;if(pair[1].priority)break}
+  if(!ready)return schedule();
+  const [key,entry]=ready,item=entry.item;queue.delete(key);
+  const controller=new AbortController();job={key,controller};
+  const signal=controller.signal;let complete=false;
   try{
-   const db=await open(),cached=await read(db.transaction('files','readonly').objectStore('files'),key+suffix);
-   const cachedState=await inspectPoster(rawBlob(cached),signal);
-   if(cachedState!==false||!active(signal))return;
    const previous=await snapshot(key,true);
    if(!previous||!active(signal))return;
    const state=await inspectPoster(rawBlob(previous.poster),signal);
-   if(state!==false||!active(signal))return;
+   if(state.state==='good'){complete=true;return}
+   if(state.state==='unknown'||!active(signal))return;
    const original=await store.blob(key);
+   // A stale legacy size is not a reason to decode a different linked file.
    if(!(original instanceof Blob)||original.size!==item.size||!active(signal))return;
-   const still=await capture(original,signal);
-   if(still&&active(signal))await commit(key,still,previous,signal);
-  }catch(_){/* optional cache; never block or corrupt the library */}
+   const still=await makePoster(original,signal);
+   if(still&&active(signal))complete=await writeProven(key,still,previous,signal);
+  }catch(_){/* cache never blocks the library */}
   finally{
-   if(signal.aborted)queue.set(key,item);else checked.add(key);
+   if(complete){checked.add(key);failures.delete(key)}
+   else if(signal.aborted)queue.set(key,{...entry,at:Date.now()+250});
+   else{
+    const count=(failures.get(key)||0)+1;failures.set(key,count);
+    if(count<3)queue.set(key,{...entry,at:Date.now()+[0,700,2200][count]});
+   }
    job=null;schedule();
   }
  }
  const list=store.list,get=store.get;
  store.list=async(...args)=>{const result=await list(...args);if(Array.isArray(result))enqueue(result);return result};
- store.get=async(...args)=>{const result=await get(...args);if(result)enqueue([result]);return result};
- const suspend=()=>{suspended=true;if(timer!==null){clearTimeout(timer);timer=null}job?.abort()};
- const resume=()=>{suspended=document.visibilityState==='hidden';schedule()};
+ store.get=async(...args)=>{const result=await get(...args);if(result)enqueue([result],true);return result};
+ const suspend=()=>{suspended=true;if(timer!==null){clearTimeout(timer);timer=null}job?.controller.abort()};
+ const resume=()=>{
+  const was=suspended;suspended=document.visibilityState==='hidden';
+  if(was&&!suspended){
+   for(const [key,count] of failures)if(count>=3)failures.delete(key);
+   void store.list().catch(()=>{});
+  }
+  schedule();
+ };
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')suspend();else resume()});
  window.addEventListener('pagehide',suspend);
  window.addEventListener('pageshow',resume);
+}
+export function installEditorPosterCycle(html){
+ const replaceSection=(start,end,replacement)=>{
+  const a=html.indexOf(start),b=html.indexOf(end,a+start.length);
+  if(a<0||b<0||html.split(start).length!==2||html.split(end).length!==2)throw Error('TALERA_EDITOR_POSTER_CYCLE_SOURCE_DRIFT');
+  html=html.slice(0,a)+replacement+'\n'+html.slice(b);
+ };
+ replaceSection('async function taleraV61MakeVideoPreview(file){','let activeThumbs=0,activeVideoThumbs=0;',`async function taleraV61MakeVideoPreview(file){
+  return mem.makeVideoPoster?mem.makeVideoPoster(file):null;
+ }`);
+ replaceSection('async function taleraV61KeepVideoPosters(group,row){','async function taleraV61PersistMediaIds(g,persisted){',`async function taleraV61KeepVideoPosters(group,row){
+  const items=Array.isArray(row?.items)?row.items:[];
+  for(let i=0;i<(group?.media||[]).length;i++){
+   const id=group.media[i],item=items[i],file=assets.get(id),poster=previewBlobs.get(id);
+   if(item?.kind==='video'&&item.key&&kind(file)==='video'&&poster instanceof Blob&&poster.size)
+    await mem.cacheVideoPoster?.(item.key,poster);
+  }
+ }`);
+ return html;
 }
 export function installLibraryVideoPosters(html,route){
  const matches=[...html.matchAll(/window\.TaleraMemories=\{[^\n;]*localOnly:true\};/g)];
@@ -233,5 +348,6 @@ export function installLibraryVideoPosters(html,route){
  const source=mountLibraryVideoPosters.toString();
  if(source.includes('</script>'))throw Error('TALERA_VIDEO_POSTER_UNSAFE_SOURCE');
  const mount='\n('+source+')({store:window.TaleraMemories,open,done,encodeInline:taleraPayload.encodeInline,decodeInline:taleraPayload.decodeInline,dbName:DB_NAME,route:'+JSON.stringify(route)+'});\n';
- return html.slice(0,at)+mount+html.slice(at);
+ const mounted=html.slice(0,at)+mount+html.slice(at);
+ return route==='/tell'?installEditorPosterCycle(mounted):mounted;
 }

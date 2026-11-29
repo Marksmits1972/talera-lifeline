@@ -40,22 +40,21 @@ function taleraV61MissingCoverTiles(id){
     return (!id||id===key)&&file&&kind(file)==='video'&&!previewBlobs.has(key);
   });
 }
-function taleraV61RetryCover(id,delay=3500){
+function taleraV61RetryCover(id,delay=10500){
   if(document.visibilityState==='hidden'||!taleraV61MissingCoverTiles(id).length)return;
   let retry=taleraV61CoverRetries.get(id);
-  if(!retry){retry={timer:null,attempted:false};taleraV61CoverRetries.set(id,retry)}
-  if(retry.attempted||retry.timer!==null)return;
+  if(!retry){retry={timer:null,attempts:0};taleraV61CoverRetries.set(id,retry)}
+  if(retry.attempts>=3||retry.timer!==null)return;
   retry.timer=setTimeout(()=>{
     retry.timer=null;
     if(document.visibilityState==='hidden')return;
     const tiles=taleraV61MissingCoverTiles(id);
     if(!tiles.length){taleraV61CoverRetries.delete(id);return}
-    retry.attempted=true;
+    retry.attempts++;
     for(const tile of tiles){
       const v=tile.querySelector('video.talera-v61-native-cover');
       if(!v)continue;
       if(v.readyState>=2&&v.videoWidth&&v.videoHeight){
-        // A real decoded frame is already available: do not replace it.
         taleraV61CoverCaptures.get(v)?.();
       }else{
         // Release a stalled decoder; create the SAME muted cover afresh.
@@ -64,6 +63,7 @@ function taleraV61RetryCover(id,delay=3500){
       }
     }
     taleraV61AttachNativeCovers();
+    taleraV61RetryCover(id);
   },delay);
 }
 function taleraV61SuspendCoverRetries(){
@@ -94,13 +94,19 @@ window.addEventListener('focus',()=>taleraV61ResumeCoverRetries());
   ["main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=",
    "main.querySelectorAll('.tile').forEach(enableDrag);taleraV61AttachNativeCovers();$('addMore').onclick="],
   ["void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});",
-   "void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{if(v.isConnected&&v.readyState>=2)void capture()});"],
+   "void v.play().catch(()=>{});void capture();"],
   ["      pending=true;v.style.opacity='1';v.pause();\n      try{\n        const image=await drawnPreview(v,v.videoWidth,v.videoHeight);",
-   "      pending=true;v.style.opacity='1';v.pause();\n      try{\n        await new Promise(done=>requestAnimationFrame(()=>done()));\n        if(!v.isConnected||!assets.has(id)||previewBlobs.has(id))return;\n        const image=await drawnPreview(v,v.videoWidth,v.videoHeight);"],
+   "      pending=true;v.style.opacity='1';\n      try{\n        const image=await mem.captureVideoPosterFrame?.(v,()=>v.isConnected&&assets.has(id)&&!previewBlobs.has(id));"],
   ["    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());",
-   "    taleraV61CoverCaptures.set(v,capture);\n    for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>{if(v.readyState>=2&&v.isConnected&&v.videoWidth&&v.videoHeight){v.pause();v.style.opacity='1';void capture()}});"],
+   "    taleraV61CoverCaptures.set(v,capture);\n    for(const e of ['loadeddata','seeked','canplay','playing'])v.addEventListener(e,()=>void capture());"],
+  ["if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<2||!v.videoWidth||!v.videoHeight)return;",
+   "if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id))return;"],
+  ["try{await writeFiles([['preview:'+id,image]])}catch(e){console.warn('TALERA videominiatuurcache',e)}",
+   "try{await writeFiles([['preview:'+id,image]]);const owner=groups.find(g=>g.media?.includes(id));const key=owner?.canonicalByDraft?.[id];if(key)await mem.cacheVideoPoster?.(key,image)}catch(e){console.warn('TALERA videominiatuurcache',e)}"],
+  ["v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen')},{once:true});",
+   "v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen');taleraV61RetryCover(id,700)},{once:true});"],
   ["    tile.appendChild(v);v.src=originalUrl(id);v.load();",
-   "    tile.appendChild(v);v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"]
+   "    tile.appendChild(v);void capture();v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"]
  ];
  for(const [before,after] of anchors){
   if(html.split(before).length!==2)throw Error('F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED');

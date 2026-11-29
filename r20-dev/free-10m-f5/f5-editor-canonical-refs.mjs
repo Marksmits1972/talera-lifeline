@@ -5,6 +5,7 @@
 // Decode the existing local image, with bounded wait, and revoke its URL.
 // On failure the approved silent native frame fallback remains available.
 export function isDecodableEditorPoster(blob){
+ if(typeof window!=='undefined'&&window.TaleraMemories?.isUsableVideoPoster)return window.TaleraMemories.isUsableVideoPoster(blob);
  if(!(blob instanceof Blob)||!blob.size||!blob.type.startsWith('image/'))return Promise.resolve(false);
  return new Promise(resolve=>{
   let url,image,timer,finished=false;

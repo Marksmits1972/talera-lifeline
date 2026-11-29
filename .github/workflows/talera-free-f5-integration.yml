@@ -178,7 +178,7 @@ jobs:
 
   f5_candidate_package:
     name: Build and archive the exact TALERA Free candidate once
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     permissions:
@@ -243,7 +243,7 @@ jobs:
   f5_actual_registration_button:
     name: Diagnose real TALERA account confirmation button in SAME app
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     permissions:
@@ -296,7 +296,7 @@ jobs:
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell
     needs: f5_candidate_package
-    if: ${{ !cancelled() && (github.ref_name != 'feature/free-f5-library-boundary-20261117' || needs.f5_candidate_package.result == 'success') && (github.event_name != 'push' || github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127') }}
+    if: ${{ !cancelled() && (github.ref_name != 'feature/free-f5-library-boundary-20261117' || needs.f5_candidate_package.result == 'success') && (github.event_name != 'push' || github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -1200,7 +1200,7 @@ jobs:
 
   publish_existing_empty_20261118:
     name: Publish exact GREEN Free candidate on SAME approved QA origin
-    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' }}
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     concurrency:
@@ -1214,7 +1214,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       F5_STAGE_NAME: talera-free-f5-storage-qa-20261109
       F5_STAGE_HOST: talera-free-f5-storage-qa-20261109.mark-a39.workers.dev
-      F5_EXPECTED_LIVE_VERSION: 03a3aedc-2caa-459b-9bf1-37b9e8f97a3c
+      F5_EXPECTED_LIVE_VERSION: 75254171-8148-4906-aa27-1ca8c143c310
       F5_OFFICIAL_RESTORE_VERSION: 0ff8dd63-f79f-4c86-ae9d-f60ff579da0a
     steps:
       - uses: actions/checkout@v4
@@ -1241,23 +1241,23 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 8b732a5e79504c3d4f61882d976fbfbb84284056
+          test "$(git rev-parse HEAD^1)" = 0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8
           test "$(git diff --name-only HEAD^1 HEAD)" = .github/workflows/talera-free-f5-integration.yml
-          # Exact green candidate; only visual timeline source and its two tests changed.
-          git checkout --detach 8b732a5e79504c3d4f61882d976fbfbb84284056
-          test "$(git rev-parse HEAD)" = 8b732a5e79504c3d4f61882d976fbfbb84284056
-          test "$(git rev-parse HEAD^)" = 9c17f267511e776a0f7d44e42cbc814cc75cfc4b
-          test "$(git rev-parse HEAD^{tree})" = 618c46ce34cf9a36a6293975fa895f3192f09155
-          test "$(git diff --name-only 9c17f267511e776a0f7d44e42cbc814cc75cfc4b HEAD -- r20-dev/)" = "$(printf '%s\n' r20-dev/free-10m-f5/f5-native-timeline-grip.test.mjs r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs r20-dev/free-10m-f5/f5-public-assets.mjs)"
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs)" = e6ac676e3f1b9b2f83dd301e1d214b97b2318882
+          # Exact green candidate; approved adaptive timeline ink and mobile editor dock plus their regressions only.
+          git checkout --detach 0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8
+          test "$(git rev-parse HEAD)" = 0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8
+          test "$(git rev-parse HEAD^)" = ac29f359aa1a8e6545009d7842d8c6f0a2d96ccb
+          test "$(git rev-parse HEAD^{tree})" = 769c4eb324b8dc805fdba01a63ceeff582034537
+          test "$(git diff --name-only 8b732a5e79504c3d4f61882d976fbfbb84284056 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json)" = "$(printf '%s\n' r20-dev/free-10m-f5/f5-browser-account-isolation.mjs r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs r20-dev/free-10m-f5/f5-editor-clean-layout.test.mjs r20-dev/free-10m-f5/f5-library-editor-stable-save.mjs r20-dev/free-10m-f5/f5-memory-first-editor.mjs r20-dev/free-10m-f5/f5-native-timeline-grip.test.mjs r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs r20-dev/free-10m-f5/f5-public-assets.mjs r20-dev/free-10m-f5/f5-timeline-loupe.mjs r20-dev/free-10m-f5/f5-timeline-loupe.test.mjs)"
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.browser-test.mjs)" = c7dd268a3ed2d6a304c0a768103457c49c02a880
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-independent-narrator.browser.js)" = e2658df560743c77e1ab5fbe8f96131a93968b6f
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-independent-narrator.test.mjs)" = 0296a7d94a964aa97cbab5de1ab6e1f6d99b3d32
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language-catalog.mjs)" = 847114fcc92d2c7011084211bbb4820e292386fb
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs)" = e50b4e862d9945ba23dab9417e46b740dd00d9ce
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = 51edef19ab52ec82e26ec4efaad851150d47d884
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-native-timeline-grip.test.mjs)" = 9ed1611ea5469fc3a1b8a32c53730a54340caa10
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.mjs)" = f3f52c3e8f4720c1274216fe07d5e55bdd76175a
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.test.mjs)" = f44d084a9622568afda74459352ee32e772725ce
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs)" = b5bf94ef1a23eb615cc4ab8e7953c27fca531eee
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = d7aa68bf257432cb4d2c34e6c19fdfdbe239b673
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-native-timeline-grip.test.mjs)" = 58fae50c8494654715eebc1208504f5940ed4a7d
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.mjs)" = d2bcc9502121b25eecd2b7a1549b2bd419edc61f
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-timeline-loupe.test.mjs)" = 9444c23571d08ae8af37f812b5c08e34d1ad863a
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-domain-links.mjs)" = c747dea17f3e4a6c98c0efcda0efc7d33fc493ab
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-domain-links.test.mjs)" = ae2834b9b8153d06a02c32e074ed37766059534c
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-portable-idb.browser.test.mjs)" = 3f829d171cf7bfd73b8566f82f54ad133e438ccf
@@ -1267,25 +1267,26 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-voice-orb.test.mjs)" = 8d2553aa3fd8b383fdf70ad6e8d4b69e6fa2e4e5
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-capture-place-presentation.browser.js)" = 2a2a4318ceebca9eccb0cb319650f4452201c6ab
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location.test.mjs)" = a3d9c7a131a31efd5ffdf9f184a7dd03007b6a9e
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-browser-account-isolation.mjs)" = ac9e6e5cf69b0ee9eed7c6623e31c359fb10a98d
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-browser-account-isolation.mjs)" = 802fbe7a85477e19c670757c87f15e685a8ad3f2
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs)" = 11343633bb1c1e44e647c093a31f8d05a8818613
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-worker.mjs)" = 26bc40ced15cb36613e667f0f786613b1679e433
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/guest-preview-policy.mjs)" = cc4190ba8e6d1f5780db3152014d2f23b6c50c5e
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/guest-preview-policy.test.mjs)" = 1783d2c53a7acd051b3c900a0beaf203df9502d6
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/social-objects.mjs)" = 5b8da2a5029cafd96064dae50cc7affae4629243
           test "$(git rev-parse HEAD:r20-dev/free-10m-social-do/social-worker.mjs)" = 5090bbdb80b5699c7d4bee294634aef39e4821cb
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs)" = 31ff0e4a190066ef2f85adf239f9e3eeb4fb19c5
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-desktop-layout.browser-test.mjs)" = ccc24c5722588bb2d7ab787cda67506dd6988e74
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-clean-layout.mjs)" = b1d4e7435da2916e518f4e4bf92006913cddc21d
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-clean-layout.test.mjs)" = d71b280799e17b85368ce910871f37512dadaba4
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-clean-layout.test.mjs)" = 629397a79b19d6ca3e8f799f02c59d8d68880865
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location-build.mjs)" = 3e37788510c1a4b626bd0f8c4133217dabe2dbc1
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location.mjs)" = 22ad226fb154e72de0e6e58a2858fc3c9d54f4f5
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-offline-locality.test.mjs)" = febb23b27557a0cc1c97e214a101654d9f72a8fe
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-first-editor.mjs)" = dc16bc28e827b0c95c6c6c224d52646e652387e2
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-first-editor.mjs)" = e60778d013a8cf2e53537592848c1a1b80c96122
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-local-test.mjs)" = 0458fddcc22022c25c52dce2a760926f11d96c33
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language.test.mjs)" = 912479e47c89e1e6c16cb891420e84a26c460453
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-offline-sw.mjs)" = 5c24a2103d468cd222f04f769e1e400be7505f6d
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-topic-search.browser-test.mjs)" = 5db429783692c865d77aa1c3a26c4f41d0cf0ca7
-          echo TALERA_RELEASE_EXACT_TIMELINE_VISUAL_ONLY_SOURCE_VERIFIED 8b732a5e79504c3d4f61882d976fbfbb84284056
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-editor-stable-save.mjs)" = 54d7993e52b1cd8f650a3c0f893ebd36c06a350f
+          echo TALERA_RELEASE_EXACT_EDITOR_DOCK_AND_TIMELINE_INK_SOURCE_VERIFIED 0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const root='https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/actions/runs/';
@@ -1294,7 +1295,7 @@ jobs:
               Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(25000)});
             assert.equal(r.status,200);return r.json();
           };
-          const id='46242544348',sha='8b732a5e79504c3d4f61882d976fbfbb84284056',runSha='8b732a5e79504c3d4f61882d976fbfbb84284056',digest='80e7a2fb0301329e8cb1eb14a42a0a81858936d52823584584bc185b66f6dc81';
+          const id='46252421199',sha='0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8',runSha='0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8',digest='92fd52ab1dd3608476665d668e3bade7a584f036e35f8732d3dc10f639bca904';
           const mainName='F5 - real local Worker, seven DOs, existing PWA anonymous shell';
           const pickerName='Audit original local story delete method in same TALERA code';
           const packageName='Build and archive the exact TALERA Free candidate once';
@@ -1323,7 +1324,7 @@ jobs:
           const artifacts=await get(id+'/artifacts?name=talera-free-f5-candidate-package&per_page=100');
           assert.equal(artifacts.artifacts.length,1);
           const artifact=artifacts.artifacts[0];
-          assert.equal(String(artifact.id),'15301884184');assert.equal(artifact.digest,'sha256:007f4289963e0ff17377f56056ce24282eb4dfeae9be4d6ec4811142d288fe3d');assert.equal(artifact.expired,false);
+          assert.equal(String(artifact.id),'15306841413');assert.equal(artifact.digest,'sha256:9bd7644f3e6994dd3cdec9982573e6ae5c6a58066f461a67f5f2b46c9f32ac80');assert.equal(artifact.expired,false);
           assert.equal(artifact.workflow_run?.head_sha,runSha);assert.equal(String(artifact.workflow_run?.id),id);
           const readLog=async job=>{
             const r=await fetch(root.replace('/runs/','/jobs/')+job.id+'/logs',{
@@ -1396,6 +1397,12 @@ jobs:
           const pickerLog=await pickerLogResponse.text();
           for(const input of [log,pickerLog])for(const marker of ['TALERA_EDITOR_LARGE_CHARACTERISTICS_DIALOG_PASS','TALERA_EDITOR_CLEAN_LAYOUT_DIRECT_TAG_SELECTION_EXISTING_SAVE_NEW_PLACE_PASS','TALERA_EDIT_RETURN_ACTUAL_PENCIL_EYE_SAME_ID_POSITION_ORIGINAL_BYTES_AND_DRAFT_PASS'])
             assert.ok(actualLine(input,marker),'Missing exact edit-return and characteristic proof '+marker);
+          for(const [engine,input] of [['chromium',log],['webkit',pickerLog]]){
+            const prefix='Z TALERA_EDITOR_DOCK_RETURN_REAL_SAVE_AND_PLACE_PASS ';
+            const proofs=input.split('\n').filter(line=>line.includes(prefix)).map(line=>JSON.parse(line.slice(line.indexOf(prefix)+prefix.length)));
+            assert.ok(proofs.some(p=>p.browser===engine&&p.actualPaint===true&&p.actualHitTarget===true&&p.physicalIphoneAccepted===false),'Missing real editor dock, save and place proof '+engine);
+          }
+          for(const marker of ['TALERA_RULER_ADAPTIVE_INK_NO_BACKING_CONTRACT_PASS','TALERA_NATIVE_RULER_NO_BACKING_CONTRACT_PASS']) assert.ok(actualLine(log,marker),'Missing exact adaptive ink contract '+marker);
           console.log('TALERA_EXACT_MEMORY_FIRST_EDITOR_BOTH_BROWSERS_VERIFIED');
           for(const input of [log,pickerLog,accountLog,homeLog])
             assert.ok(actualLine(input,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256='+digest+' SOURCE='+sha),'Independent test did not use exact integrated location and presentation package');
@@ -1416,7 +1423,7 @@ jobs:
               'TALERA_SIX_PHOTO_LOCATION_AUTOMATIC_ORIGINAL_BYTES_PASS',
               'TALERA_UNKNOWN_LOCATION_REOPEN_NO_DEVICE_PERMISSION_PASS',
               'TALERA_LOUPE_EXACT_IDENTITY_TRANSITIONS_PASS','TALERA_SHARED_TIMELINE_LOUPE_BROWSER_PASS',
-              'TALERA_TIMELINE_LOCAL_CONTRAST_FOCUS_AND_FADE_PASS','TALERA_TIMELINE_RULER_ACTUAL_TRANSLATED_ALIGNMENT_PASS'])
+              'TALERA_TIMELINE_LOCAL_CONTRAST_FOCUS_AND_FADE_PASS','TALERA_TIMELINE_RULER_ADAPTIVE_INK_NO_BACKING_PASS','TALERA_TIMELINE_LIGHT_DARK_MIXED_PHOTO_INK_PASS'])
               assert.ok(actual(input,marker),'Missing actual '+engine+' '+marker);
             assert.ok(input.split('\n').some(line=>line.includes('Z TALERA_OFFLINE_COUNTRY_LIBRARY_ALL_MAIN_SCREENS_SAVE_LIVE_LABEL_PASS')&&line.includes('"engine":"'+engine+'"')&&line.includes('"providerRequests":0')),'Missing offline no-provider location evidence '+engine);
           }
@@ -1455,7 +1462,7 @@ jobs:
             'Browser verify permanent original media IDs survive editor reorder and edit'])
             assert.equal(main.steps.find(s=>s.name===name)?.conclusion,'success');
           assert.equal(jobs.find(j=>j.name===pickerName)?.steps.find(s=>s.name==='Real WebKit photo and video picker with prior shared originals')?.conclusion,'success');
-          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46242544348');
+          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46252421199');
           NODE
       - name: Verify existing 18 account and media bindings, exact live version, official recovery
         run: |
@@ -1507,17 +1514,17 @@ jobs:
         with:
           name: talera-free-f5-candidate-package
           github-token: ${{ github.token }}
-          run-id: 46242544348
+          run-id: 46252421199
           path: ${{ runner.temp }}/talera-candidate-package
       - name: Verify source and tested SHA256 before unpacking for release
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/talera-candidate-package"
-          test "$(cat "$out/source.sha")" = "8b732a5e79504c3d4f61882d976fbfbb84284056"
-          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "80e7a2fb0301329e8cb1eb14a42a0a81858936d52823584584bc185b66f6dc81"
+          test "$(cat "$out/source.sha")" = "0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8"
+          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "92fd52ab1dd3608476665d668e3bade7a584f036e35f8732d3dc10f639bca904"
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
-          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=80e7a2fb0301329e8cb1eb14a42a0a81858936d52823584584bc185b66f6dc81"
+          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=92fd52ab1dd3608476665d668e3bade7a584f036e35f8732d3dc10f639bca904"
       - name: Verify exact compact WhatsApp software assets before release
         run: |
           set -euo pipefail
@@ -1655,6 +1662,7 @@ jobs:
                 assert.ok(html.includes('id="talera-memory-first-editor"')&&html.includes('taleraMemoryTagsDialog'),
                   'The exact approved memory-first editor is missing');
                 for(const marker of ['id="talera-memory-recorder-actions"','taleraV61RecBack','close.onclick=requestFinish;back.onclick=requestFinish','exitAfterSave&&saved','padding:4px 0 4px 37px!important','[data-recorder-action="recording"]'])assert.ok(html.includes(marker),'Exact recorder corrective source missing '+marker);
+                for(const marker of ['function taleraMemoryDockSync(','function taleraMemoryDockSchedule(','talera-memory-scroll','talera-memory-dock>.talera-r16-toolbar','position:relative!important;inset:auto!important']) assert.ok(html.includes(marker),'Exact in-flow editor action dock missing '+marker);
                 console.log('TALERA_EXACT_RECORDER_PRIMARY_BACK_PACKAGE_PASS');
                 if(collection===referencePages){
                   assert.ok(html.includes('anchor.dataset.taleraAutomaticLocation')&&
@@ -1719,9 +1727,9 @@ jobs:
                   assert.ok(html.includes('id="talera-timeline-loupe-style"')&&
                     html.includes('const taleraLoupe=mountTimelineLoupe({')&&
                     html.includes('function createLoupeScale(')&&html.includes('LOUPE_HOLD_MS=2000')&&
-                    html.includes('function timelineRulerInk(')&&html.includes('talera-timeline-ruler-shade')&&
-                    html.includes('rulerRect=canvas.getBoundingClientRect(),surfaceRect=surface.getBoundingClientRect()')&&
-                    html.includes('height:var(--talera-ruler-height,59px)')&&
+                    html.includes('function timelineRulerInk(')&&html.includes('function timelineRulerInkAt(')&&!html.includes('#talera-timeline-ruler-shade')&&
+                    html.includes('dataset.rulerProfile')&&html.includes('function paintTimelineRulerStroke(')&&
+                    html.includes('function paintTimelineRulerLabel(')&&
                     html.includes('if(taleraVisualOnly===true)return;')&&
                     html.includes('taleraLoupe.paint({ctx,w,h,axisY,drawDensity,drawMemoryBeacons,tick})'),
                     'Exact tested continuous timeline wheel missing from signed-in presentation');
@@ -1740,8 +1748,8 @@ jobs:
       - name: Verify exact previously completed backup and actual render regression source
         run: |
           set -euo pipefail
-          git diff --exit-code 8b732a5e79504c3d4f61882d976fbfbb84284056 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
-          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46242544348'
+          git diff --exit-code 0bd0b80a1111a3bbcc7ff1f921aae7fb9c04cdc8 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
+          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46252421199'
       - name: Verify actual private device-transfer signaling and retained diagnosis in the same local Worker
         run: |
           set -euo pipefail
@@ -2163,6 +2171,8 @@ jobs:
                grep -Fq 'talera-memory-tags-body' /tmp/talera-layout-guest.html &&
                grep -Fq 'talera-memory-own-form' /tmp/talera-layout-guest.html &&
                grep -Fq 'talera-memory-write-action' /tmp/talera-layout-guest.html &&
+               grep -Fq 'function taleraMemoryDockSync(' /tmp/talera-layout-guest.html &&
+               grep -Fq 'talera-memory-scroll' /tmp/talera-layout-guest.html &&
                grep -Fq 'id="talera-memory-recorder-actions"' /tmp/talera-layout-guest.html &&
                grep -Fq 'taleraV61RecBack' /tmp/talera-layout-guest.html &&
                grep -Fq 'close.onclick=requestFinish;back.onclick=requestFinish' /tmp/talera-layout-guest.html &&
@@ -2241,12 +2251,12 @@ jobs:
           NODE
       - name: Restore previous TALERA version if deploy or postdeploy verification fails
         if: ${{ failure() && (steps.deployed.outcome == 'success' || steps.deployed.outcome == 'failure') }}
-        run: npx --no-install wrangler rollback "$F5_EXPECTED_LIVE_VERSION" --name "$F5_STAGE_NAME" --message "Restore exact preceding TALERA QA after failed timeline alignment release" --config r20-dev/free-10m-f5/wrangler.owner-empty.generated.jsonc
+        run: npx --no-install wrangler rollback "$F5_EXPECTED_LIVE_VERSION" --name "$F5_STAGE_NAME" --message "Restore exact preceding TALERA QA after failed editor dock and timeline ink release" --config r20-dev/free-10m-f5/wrangler.owner-empty.generated.jsonc
 
   diagnose_owner_local_delete_source_20261119:
     name: Audit original local story delete method in same TALERA code
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -2414,7 +2424,7 @@ jobs:
   f5_owner_reset_exact_home_smoke:
     name: Verify in-app deletion on exact generated TALERA Home, no other app
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-ruler-alignment-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-dock-and-adaptive-ruler-exact-green-20261129' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     env:

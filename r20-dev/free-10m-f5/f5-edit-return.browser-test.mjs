@@ -430,13 +430,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     const key=row.items[1].key;
     if(state==='valid')await mem.draftWriteRows([[key+':phone-v1',good]]);
     if(state==='invalid')await mem.draftWriteRows([[key+':phone-v1',new Blob(['corrupt'],{type:'image/jpeg'})]]);
-    rows.push({id:row.id,key,state,row:JSON.stringify(row),good:[...new Uint8Array(await good.arrayBuffer())]});
+    rows.push({id:row.id,key,photoKey:row.items[0].key,state,row:JSON.stringify(row),good:[...new Uint8Array(await good.arrayBuffer())]});
    }
    return rows;
   },videoBytes);
   await go('/mijn-leven');
   await page.evaluate(()=>window.TaleraMemories.list());
-  await page.waitForFunction(async fixtures=>{
+  await pollDb(async fixtures=>{
    const mem=window.TaleraMemories;
    for(const f of fixtures.filter(x=>x.state!=='valid')){
     const b=await mem.blob(f.key+':phone-v1');if(!(b instanceof Blob)||b.type!=='image/jpeg')return false;
@@ -449,13 +449,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
     }catch(_){return false}finally{URL.revokeObjectURL(url)}
    }
    return true;
-  },legacyPosters,{timeout:45000});
+  },legacyPosters,45000,'Missing and corrupt old video posters did not persist as real blue JPEGs in the library');
   const verifyLibrary=()=>page.evaluate(async fixtures=>{
    const mem=window.TaleraMemories,results=[];
    for(const f of fixtures){
-    const row=await mem.get(f.id),original=await mem.blob(f.key),still=await mem.blob(f.key+':phone-v1');
+    const row=await mem.get(f.id),original=await mem.blob(f.key),photo=await mem.blob(f.photoKey),still=await mem.blob(f.key+':phone-v1');
     results.push({state:f.state,row:JSON.stringify(row),bytes:[...new Uint8Array(await original.arrayBuffer())],
-     poster:[...new Uint8Array(await still.arrayBuffer())]});
+     photoBytes:[...new Uint8Array(await photo.arrayBuffer())],poster:still?[...new Uint8Array(await still.arrayBuffer())]:null});
    }
    return results;
   },legacyPosters);
@@ -463,6 +463,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   for(const [i,f] of legacyPosters.entries()){
    assert.equal(repaired[i].row,f.row,'Background repair never updates story/catalog or IDs');
    assert.deepEqual(Buffer.from(repaired[i].bytes),Buffer.from(videoBytes,'base64'),'Original video untouched');
+   assert.deepEqual(repaired[i].photoBytes,f.good,'Original accompanying photo untouched');
    if(f.state==='valid')assert.deepEqual(repaired[i].poster,f.good,'Existing good poster kept byte-for-byte');
   }
   // A full new document must read the already persisted cache; no editor

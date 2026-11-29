@@ -369,7 +369,10 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    await go('/tell?edit='+encodeURIComponent(mixed.id));
    await page.locator('#publish').waitFor({state:'visible',timeout:20000});
    if(cached==='interrupted'){
-    await page.waitForFunction(()=>window.__taleraCIEditorCoverFault?.failed>=1);
+    await page.waitForFunction(()=>window.__taleraCIEditorCoverFault?.failed>=1,null,{timeout:12000}).catch(async error=>{
+     const state=await page.evaluate(()=>({faultInstalled:!!window.__taleraCIEditorCoverFault,failures:window.__taleraCIEditorCoverFault?.failed,tiles:[...document.querySelectorAll('.talera-work-tiles .tile')].map(tile=>({native:!!tile.querySelector('video.talera-v61-native-cover'),imageReady:!!tile.querySelector('img')?.naturalWidth}))}));
+     throw new Error('Expected first native video decoder fault did not occur: '+JSON.stringify(state),{cause:error});
+    });
     await page.evaluate(()=>{const f=window.__taleraCIEditorCoverFault;f.visible(false);f.visible(true)});
     await page.waitForFunction(()=>window.__taleraCIEditorCoverFault?.failed>=2,null,{timeout:6000});
     await page.evaluate(()=>{const f=window.__taleraCIEditorCoverFault;f.visible(false);f.blocked=false;f.visible(true)});

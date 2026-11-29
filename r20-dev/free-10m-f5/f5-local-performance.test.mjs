@@ -210,6 +210,30 @@ function startupFixture(){
 }
 console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
 
+// Exact optional-poster functions serialized into the authenticated app.
+// A native file read may be canceled by pagehide while a real video starts.
+const posterSource=readFileSync(new URL('./f5-library-video-posters.mjs',import.meta.url),'utf8');
+const posterRead=slice(posterSource,' let lifetime=new AbortController();',' // A neutral, near-uniform legacy image');
+const posterListeners={},posterReaders=[];
+class CancellableReader{
+ readAsArrayBuffer(part){this.part=part;this.readyState=1;posterReaders.push(this)}
+ async complete(){this.result=await this.part.arrayBuffer();this.readyState=2;this.onload?.()}
+ abort(){this.aborted=true;this.readyState=2;this.onabort?.()}
+}
+const posterApi=new Function('window','document','FileReader','limit',posterRead+';return {readPosterSlice,hasProof,mark}')(
+ {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible'},CancellableReader,1500000);
+const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
+const marking=posterApi.mark(jpeg);await posterReaders.at(-1).complete();const marked=await marking;
+assert.ok(marked instanceof Blob);assert.equal(marked.type,'image/jpeg');
+const markedBytes=new Uint8Array(await marked.arrayBuffer());assert.deepEqual([...markedBytes.slice(0,2),...markedBytes.slice(-2)],[255,216,255,217]);
+const checking=posterApi.hasProof(marked);await posterReaders.at(-1).complete();assert.equal(await checking,true);
+const canceled=posterApi.hasProof(marked),oldPosterReader=posterReaders.at(-1);posterListeners.pagehide();
+assert.equal(await canceled,false);assert.equal(oldPosterReader.aborted,true);assert.equal(oldPosterReader.onload,null);
+assert.equal(await posterApi.mark(jpeg),null,'No optional JPEG read after page exit');
+posterListeners.pageshow();const nextProof=posterApi.hasProof(marked);await posterReaders.at(-1).complete();assert.equal(await nextProof,true);
+const signal=new AbortController(),pendingPoster=posterApi.mark(jpeg,signal.signal);signal.abort();assert.equal(await pendingPoster,null);
+console.log('TALERA_OPTIONAL_POSTER_READ_LIFETIME_PASS: original JPEG pixels/marker retained; cancel on pagehide or job abort, no late provider read, bfcache resume verified');
+
 const retention=slice(present,' const f5RecentFrames=new Map();',' let f5VoiceRead=null,f5VoiceBusy=false;');
 const retentionControl={active:'story-0',moving:false,revoked:[],elements:[{src:'blob:story-1',getAttribute:()=>null}]};
 const retentionApi=new Function('control','URL',`

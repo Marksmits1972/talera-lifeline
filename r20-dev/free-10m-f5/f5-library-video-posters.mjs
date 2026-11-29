@@ -15,20 +15,52 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  const refs=(catalog,key)=>catalog.filter(owned).flatMap(row=>row.items.filter(item=>isVideo(item)&&item.key===key));
  const shape=row=>row?.payloadKey?JSON.stringify([row.key,row.payloadKey,row.metadata]):JSON.stringify([row?.key,row?.blob?.size,row?.blob?.type,row?.blob?.name,row?.blob?.lastModified]);
  const rawBlob=row=>{try{return decodeInline(row)?.blob??null}catch(_){return null}};
- const active=signal=>!signal?.aborted&&document.visibilityState!=='hidden';
+ // WebKit can cancel Blob.arrayBuffer's internal request when the document
+ // goes away. Optional JPEG proof reads must be explicitly abortable and
+ // fail closed, rather than leaving a native blob request after pagehide.
+ let lifetime=new AbortController();
+ window.addEventListener('pagehide',()=>lifetime.abort());
+ window.addEventListener('pageshow',()=>{if(lifetime.signal.aborted)lifetime=new AbortController()});
+ const active=signal=>!lifetime.signal.aborted&&!signal?.aborted&&document.visibilityState!=='hidden';
+ function readPosterSlice(blob,start,end,signal){
+  const pageSignal=lifetime.signal;
+  if(!active(signal))return Promise.resolve(null);
+  return new Promise(resolve=>{
+   let reader,finished=false;
+   const finish=value=>{
+    if(finished)return;finished=true;
+    pageSignal.removeEventListener('abort',cancel);signal?.removeEventListener('abort',cancel);
+    if(reader)reader.onload=reader.onerror=reader.onabort=null;
+    resolve(value instanceof ArrayBuffer&&!pageSignal.aborted&&!signal?.aborted?new Uint8Array(value):null);
+   };
+   const cancel=()=>{if(reader&&reader.readyState===1)try{reader.abort()}catch(_){};finish(null)};
+   pageSignal.addEventListener('abort',cancel,{once:true});signal?.addEventListener('abort',cancel,{once:true});
+   if(pageSignal.aborted||signal?.aborted)return cancel();
+   try{
+    const part=blob.slice(start,end);
+    if(typeof FileReader!=='function'){
+     void part.arrayBuffer().then(finish,()=>finish(null));return;
+    }
+    reader=new FileReader();reader.onload=()=>finish(reader.result);
+    reader.onerror=reader.onabort=()=>finish(null);reader.readAsArrayBuffer(part);
+   }catch(_){finish(null)}
+  });
+ }
  // Provenance is inside an ordinary JPEG APP15 segment, not a new row,
  // key, database or change of original-media representation. Legacy readers
  // still decode JPEG normally. A marked image is not exempt from decoding.
  const proof=new TextEncoder().encode('TALERA-FRAME-1'),head=new Uint8Array([255,239,0,proof.length+2,...proof]);
- async function hasProof(blob){
+ async function hasProof(blob,signal){
   if(!(blob instanceof Blob)||blob.type!=='image/jpeg'||blob.size<2+head.length)return false;
-  const bytes=new Uint8Array(await blob.slice(0,2+head.length).arrayBuffer());
-  return bytes[0]===255&&bytes[1]===216&&head.every((v,i)=>bytes[i+2]===v);
+  const bytes=await readPosterSlice(blob,0,2+head.length,signal);
+  return !!bytes&&bytes[0]===255&&bytes[1]===216&&head.every((v,i)=>bytes[i+2]===v);
  }
- async function mark(blob){
+ async function mark(blob,signal){
   if(!(blob instanceof Blob)||blob.type!=='image/jpeg'||blob.size+head.length>limit)return null;
-  const start=new Uint8Array(await blob.slice(0,2).arrayBuffer());
-  return start[0]===255&&start[1]===216?new Blob([blob.slice(0,2),head,blob.slice(2)],{type:'image/jpeg'}):null;
+  // Own the small derived JPEG bytes, rather than retaining slices backed
+  // by a canvas/provider Blob that WebKit may invalidate on navigation.
+  const bytes=await readPosterSlice(blob,0,blob.size,signal);
+  return bytes&&bytes[0]===255&&bytes[1]===216&&active(signal)?new Blob([bytes.subarray(0,2),head,bytes.subarray(2)],{type:'image/jpeg'}):null;
  }
  // A neutral, near-uniform legacy image may be an unpainted canvas OR
  // a legitimate scene. It is only suspicious, not corrupt or disposable.
@@ -51,7 +83,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
     image.onload=async()=>{
      try{
       if(!image.naturalWidth||!image.naturalHeight)return finish({state:'bad'});
-      const confirmed=await hasProof(blob);
+      const confirmed=await hasProof(blob,signal);
       if(finished||!active(signal))return cancel();
       canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,16,16);
@@ -119,7 +151,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
      if(!opaque){canvas.width=0;canvas.height=0;canvas=null;busy=false;return schedule()}
      const blob=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.78));
      if(finished||!current())return finish(null);
-     const confirmed=await mark(blob);
+     const confirmed=await mark(blob,signal);
      if(confirmed)return finish(confirmed);
     }catch(_){}
     if(canvas){canvas.width=0;canvas.height=0;canvas=null}
@@ -171,10 +203,10 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  // Cache rows may be old plain Blobs or the current chunked inline form.
  // Compare existing bytes before replacing a demonstrably broken sidecar.
  // A concurrent good poster must always win. This only reads tiny stills.
- async function posterBytes(row){
+ async function posterBytes(row,signal){
   if(!row)return null;
   const blob=rawBlob(row);
-  if(blob instanceof Blob&&blob.size<=limit)return {type:blob.type,bytes:new Uint8Array(await blob.arrayBuffer())};
+  if(blob instanceof Blob&&blob.size<=limit){const bytes=await readPosterSlice(blob,0,blob.size,signal);if(bytes)return {type:blob.type,bytes}}
   // Unknown/malformed records are not overwritten: fail closed.
   return undefined;
  }
@@ -184,8 +216,8 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  }
  async function commit(key,still,previous,signal){
   if(!previous||!active(signal)||!(still instanceof Blob)||!still.size||still.size>limit||!still.type.startsWith('image/'))return false;
-  if(!await hasProof(still)||(await inspectPoster(still,signal)).state!=='good')return false;
-  const before=await posterBytes(previous.poster);
+  if(!await hasProof(still,signal)||(await inspectPoster(still,signal)).state!=='good')return false;
+  const before=await posterBytes(previous.poster,signal);
   if(before===undefined||!active(signal))return false;
   const encoded=await encodeInline({key:key+suffix,blob:still});
   const db=await open();
@@ -200,7 +232,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
    // legacy/current sidecar bytes. Never hash or load the whole original.
    await new Promise((resolve,reject)=>{
     let settled=false,match=false,problem=null;
-    posterBytes(current).then(value=>{match=samePoster(before,value);settled=true},e=>{problem=e;settled=true});
+    posterBytes(current,signal).then(value=>{match=samePoster(before,value);settled=true},e=>{problem=e;settled=true});
     const pulse=()=>{
      const q=files.getKey(key);
      q.onerror=()=>reject(q.error);
@@ -224,7 +256,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
   if(!previous||!active(signal))return false;
   const state=await inspectPoster(rawBlob(previous.poster),signal);
   if(state.state==='good')return true;
-  if(state.state==='unknown'||!await hasProof(still))return false;
+  if(state.state==='unknown'||!await hasProof(still,signal))return false;
   const next=await inspectPoster(still,signal);
   if(next.state!=='good'||!active(signal))return false;
   // Preserve byte-exact a legitimate neutral legacy image if the independent
@@ -233,7 +265,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
      state.color.every((x,i)=>Math.abs(x-next.color[i])<=12)){
    // An independently confirmed monochrome scene is legitimate. Preserve
    // the existing pixels; if JPEG, add only ordinary frame provenance.
-   const tagged=await mark(rawBlob(previous.poster));
+   const tagged=await mark(rawBlob(previous.poster),signal);
    return tagged?commit(key,tagged,previous,signal):true;
   }
   return commit(key,still,previous,signal);

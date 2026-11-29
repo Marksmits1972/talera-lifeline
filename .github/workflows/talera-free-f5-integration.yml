@@ -296,7 +296,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Recover stalled native original video startup before first frame' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Cancel obsolete poster reads and compare exact runtime sources' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:
@@ -306,6 +306,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -333,15 +334,38 @@ jobs:
           test "$(cat "$RUNNER_TEMP/perf-candidate/source.sha")" = "$GITHUB_SHA"
           test "$(sha256sum "$RUNNER_TEMP/perf-candidate/candidate.tar.gz" | cut -d' ' -f1)" = "$CANDIDATE_SHA"
           npx --no-install playwright install --with-deps webkit
-          result=0
+          # The package contains generated assets, not the Worker runtime.
+          # A historical generated bundle MUST run with its own exact
+          # historical Worker modules; the test harness alone is shared.
+          baseline=55ff6155fb835ce1cc27a8867acd44ae5e75b5b9
+          for file in package.json package-lock.json; do
+            test "$(git rev-parse "$baseline:$file")" = "$(git rev-parse "$GITHUB_SHA:$file")"
+          done
+          harness=r20-dev/free-10m-f5/f5-performance.browser.test.mjs
+          cp "$harness" "$RUNNER_TEMP/performance-harness.mjs"
+          candidate_result=0
           for sample in baseline candidate; do
-            # Only replace anonymous generated software in disposable CI checkout.
+            source="$GITHUB_SHA"
+            if [ "$sample" = baseline ]; then source="$baseline"; fi
+            # Sequential checkout of the SAME repository and SAME existing
+            # local Worker origin; never copy current product runtime into baseline.
+            rm -f "$harness"
+            git checkout --detach --force "$source"
+            test "$(git rev-parse HEAD)" = "$source"
+            test "$(cat "$RUNNER_TEMP/perf-$sample/source.sha")" = "$source"
+            cp "$RUNNER_TEMP/performance-harness.mjs" "$harness"
+            echo "TALERA_PERF_RUNTIME_SOURCE sample=$sample sha=$source"
             rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
             tar -xzf "$RUNNER_TEMP/perf-$sample/candidate.tar.gz"
-            TALERA_PERFORMANCE_SAMPLE="$sample" node r20-dev/free-10m-f5/f5-performance.browser.test.mjs || result=1
-            TALERA_PERFORMANCE_SAMPLE="$sample" TALERA_PERFORMANCE_BROWSER=webkit node r20-dev/free-10m-f5/f5-performance.browser.test.mjs || result=1
+            chromium_result=0; webkit_result=0
+            TALERA_PERFORMANCE_SAMPLE="$sample" node "$harness" || chromium_result=$?
+            TALERA_PERFORMANCE_SAMPLE="$sample" TALERA_PERFORMANCE_BROWSER=webkit node "$harness" || webkit_result=$?
+            echo "TALERA_PERF_RESULT sample=$sample chromium=$chromium_result webkit=$webkit_result"
+            # Baseline defects are still visible as failures in the logs,
+            # but cannot veto a candidate that independently passes BOTH engines.
+            if [ "$sample" = candidate ] && { [ "$chromium_result" != 0 ] || [ "$webkit_result" != 0 ]; }; then candidate_result=1; fi
           done
-          exit "$result"
+          exit "$candidate_result"
 
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell

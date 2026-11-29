@@ -15,7 +15,7 @@ const instrumented=timeline.slice(0,end)+'window.__gripTestSnapshot=()=>({visual
 const wheel=scripts.find(x=>x[2].includes('function followTimeline('))[2];
 let seq=0;const frames=new Map(),timers=new Map();
 class MockNode{
- constructor(id=''){this.id=id;this.children=[];this.dataset={};this.style={setProperty(){},getPropertyValue(){return ''}};this.attrs=new Map();this.hidden=false;this.listeners=new Map();this.textContent='';this.clientWidth=390;this.clientHeight=180;this.naturalWidth=150;this.naturalHeight=100;this.complete=true;this.src='';let set=new Set();this.classList={add:(...x)=>x.forEach(a=>set.add(a)),remove:(...x)=>x.forEach(a=>set.delete(a)),contains:x=>set.has(x),toggle:(x,v)=>{if(v===undefined)v=!set.has(x);v?set.add(x):set.delete(x);return v}}}
+ constructor(id=''){this.id=id;this.children=[];this.dataset={};this.style={values:new Map(),setProperty(k,v){this.values.set(k,v)},getPropertyValue(k){return this.values.get(k)||''}};this.attrs=new Map();this.hidden=false;this.listeners=new Map();this.textContent='';this.clientWidth=390;this.clientHeight=180;this.naturalWidth=150;this.naturalHeight=100;this.complete=true;this.src='';let set=new Set();this.classList={add:(...x)=>x.forEach(a=>set.add(a)),remove:(...x)=>x.forEach(a=>set.delete(a)),contains:x=>set.has(x),toggle:(x,v)=>{if(v===undefined)v=!set.has(x);v?set.add(x):set.delete(x);return v}}}
  addEventListener(name,cb){const arr=this.listeners.get(name)||[];arr.push(cb);this.listeners.set(name,arr)}
  removeEventListener(){}
  dispatchEvent(e){for(const f of this.listeners.get(e.type)||[])f(e);return true}
@@ -29,7 +29,7 @@ class MockNode{
  getAttribute(k){return this.attrs.get(k)??null}
  removeAttribute(k){this.attrs.delete(k)}
  contains(){return false}
- getBoundingClientRect(){return {left:0,top:this.id==='focusText'?130:0,right:390,bottom:180,width:390,height:180,x:0,y:0}}
+ getBoundingClientRect(){const top=this.id==='timelineCanvas'?-26:this.id==='focusText'?140:0;return {left:0,top,right:390,bottom:top+180,width:390,height:180,x:0,y:top}}
  setPointerCapture(){} releasePointerCapture(){}
  getContext(){return new Proxy({canvas:this,measureText:s=>({width:s.length*6}),createLinearGradient:()=>({addColorStop(){}})},{get:(o,k)=>k in o?o[k]:()=>{},set:(o,k,v)=>(o[k]=v,true)})}
 }
@@ -49,6 +49,13 @@ vm.runInContext(wheel,context,{filename:'actual-generated-wheel.js'});
 const rt=context.__taleraTimelineRuntime,band=context.__taleraIntegratedBand;
 
 const root=doc.documentElement.dataset,day=86400000,year=365.2425*day,surface=get('surface'),snap=context.__gripTestSnapshot;
+// Match the real mobile transform (canvas -26 CSS px), not offsetTop.
+rt.draw();
+assert.equal(surface.style.getPropertyValue('--talera-ruler-top'),'72px');
+assert.equal(surface.style.getPropertyValue('--talera-ruler-height'),'59px');
+assert.equal(surface.style.getPropertyValue('--talera-ruler-left'),'0px');
+assert.ok(Number.parseFloat(surface.style.getPropertyValue('--talera-ruler-width'))<220);
+console.log('TALERA_NATIVE_RULER_TRANSLATED_ALIGNMENT_CONTRACT_PASS');
 const state=()=>({ ...snap(), age:(rt.centerMs()-rt.lifeStart)/year,selected:rt.currentMemory()?.id??null,mode:root.taleraTimelineWindow });
 const pointer=(type,id,x,y=45)=>({type,pointerId:id,pointerType:'touch',button:0,isPrimary:true,target:{closest(){return null}},clientX:x,clientY:y,cancelable:true,preventDefault(){},stopImmediatePropagation(){}});
 function tick(ms=16){

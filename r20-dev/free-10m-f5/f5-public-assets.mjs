@@ -1728,10 +1728,17 @@ function observeQuickOverview(e){
   if(surface.dataset.taleraLoupe!=="open"){
     const left=Math.max(0,Math.min(w,(LIFE_START-startMs)/(endMs-startMs)*w)-12);
     const right=Math.min(w,Math.max(0,(LIFE_END-startMs)/(endMs-startMs)*w)+12);
-    const shadeTop=(canvas.offsetTop+axisY-17)+'px';
-    const shadeLeft=(canvas.offsetLeft+left)+'px';
-    const shadeWidth=Math.max(0,right-left)+'px';
-    for(const [key,value] of [['--talera-ruler-top',shadeTop],['--talera-ruler-left',shadeLeft],['--talera-ruler-width',shadeWidth]])
+    // Match the actually painted ruler, including the native canvas translation.
+    // Margins: 7px around the major tick top (-11) and last label baseline (+34).
+    const rulerRect=canvas.getBoundingClientRect(),surfaceRect=surface.getBoundingClientRect();
+    const sx=rulerRect.width/w,sy=rulerRect.height/h;
+    const localX=surface.clientWidth/Math.max(1,surfaceRect.width);
+    const localY=surface.clientHeight/Math.max(1,surfaceRect.height);
+    const shadeTop=((rulerRect.top-surfaceRect.top+(axisY-18)*sy)*localY)+'px';
+    const shadeLeft=((rulerRect.left-surfaceRect.left+left*sx)*localX)+'px';
+    const shadeWidth=(Math.max(0,right-left)*sx*localX)+'px';
+    const shadeHeight=(59*sy*localY)+'px';
+    for(const [key,value] of [['--talera-ruler-top',shadeTop],['--talera-ruler-left',shadeLeft],['--talera-ruler-width',shadeWidth],['--talera-ruler-height',shadeHeight]])
       if(surface.style.getPropertyValue(key)!==value)surface.style.setProperty(key,value);
   }`,'LOCAL_SHADE_BOUNDS');
  // Share the original canvas, density-beacons, tick appearance and date badge.
@@ -1818,7 +1825,7 @@ function taleraNativeTimelineStart(){
  '#surface,#surface *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;touch-action:none!important}'+
  '#talera-timeline-loupe{position:absolute;top:var(--talera-loupe-top,6px);left:50%;width:66.666667%;height:calc((100% - 50px) * .66666667);transform:translateX(-50%);box-sizing:border-box;border-radius:15px;border:1px solid rgba(255,248,232,.32);background:rgba(20,35,46,.70);z-index:1;pointer-events:none;overflow:hidden;box-shadow:0 5px 22px #0003}'+
  '#talera-timeline-loupe[hidden]{display:none!important}'+
- '#talera-timeline-ruler-shade{position:absolute;top:var(--talera-ruler-top,0px);left:var(--talera-ruler-left,0px);width:var(--talera-ruler-width,0px);height:62px;z-index:1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(20,35,46,.64) 23%,rgba(20,35,46,.64) 78%,transparent);opacity:var(--talera-ruler-focus,0);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}'+
+ '#talera-timeline-ruler-shade{position:absolute;top:var(--talera-ruler-top,0px);left:var(--talera-ruler-left,0px);width:var(--talera-ruler-width,0px);height:var(--talera-ruler-height,59px);border-radius:8px;z-index:1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(20,35,46,.64) 11%,rgba(20,35,46,.64) 89%,transparent);opacity:var(--talera-ruler-focus,0);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent)}'+
  '#surface[data-talera-loupe="open"]>#talera-timeline-ruler-shade{opacity:0!important}'+
  '#surface>#timelineCanvas{opacity:calc(.84 + .16 * var(--talera-ruler-focus,0))!important;filter:drop-shadow(0 0 1px rgba(255,255,255,.72)) drop-shadow(0 1px 1px rgba(15,39,71,.45))!important;transition:none!important}'+
  '#surface[data-rest-contrast="light"]>#timelineCanvas{filter:drop-shadow(0 1px 1px rgba(15,39,71,.7))!important}'+

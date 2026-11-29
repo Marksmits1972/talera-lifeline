@@ -613,7 +613,12 @@ async function testTimelineLoupe(){
    for(let i=0;i<raw.length;i+=4)if(raw[i]>240&&raw[i+1]>230&&raw[i+2]>210&&raw[i+3]>180)ivory++;
    const css=getComputedStyle(shade),stage=document.getElementById('photoStage');
    const photo=stage.querySelector('.photo-layer.is-front .example-photo');
-   return {strength:Number(surface.style.getPropertyValue('--talera-ruler-focus')||0),opacity:Number(css.opacity),
+   const r=canvas.getBoundingClientRect(),s=shade.getBoundingClientRect();
+   const surfaceRect=surface.getBoundingClientRect(),date=document.getElementById('focusText').getBoundingClientRect();
+   const sy=r.height/canvas.clientHeight,axis=r.top+(canvas.clientHeight-64)*sy;
+   return {shadeTop:s.top,shadeBottom:s.bottom,shadeLeft:s.left,shadeRight:s.right,
+    rulerLeft:r.left,rulerRight:r.right,axis,sy,dateTop:date.top,surfaceWidth:surfaceRect.width,
+    strength:Number(surface.style.getPropertyValue('--talera-ruler-focus')||0),opacity:Number(css.opacity),
     height:shade.getBoundingClientRect().height,width:shade.getBoundingClientRect().width,
     hit:getComputedStyle(surface,'::after').pointerEvents,shadeEvents:css.pointerEvents,
     topTreatment:getComputedStyle(surface,'::before').backdropFilter,
@@ -627,7 +632,16 @@ async function testTimelineLoupe(){
   await lp.mouse.move(x,y);await lp.mouse.down();
   const touching=await appearance(),duringTouch=await state();
   assert.equal(touching.strength,1);assert.equal(touching.opacity,1);
-  assert.ok(touching.height===62&&touching.width>0,'Local ruler strip only');
+  const assertRulerAlignment=(g,edge)=>{
+   assert.ok(g.width>0&&Math.abs(g.height-59*g.sy)<1,'Local ruler strip only: '+JSON.stringify(g));
+   assert.ok(Math.abs(g.shadeTop-(g.axis-18*g.sy))<1&&Math.abs(g.shadeBottom-(g.axis+41*g.sy))<1,
+    'The actual translated ruler, every tick and label have equal 7px margins: '+JSON.stringify(g));
+   assert.ok(g.shadeBottom<g.dateTop,'The strip must stop above the independent date: '+JSON.stringify(g));
+   assert.ok(g.shadeLeft>=g.rulerLeft-1&&g.shadeRight<=g.rulerRight+1,'Do not extend outside the visible ruler: '+JSON.stringify(g));
+   if(edge)assert.ok(g.width>g.surfaceWidth*.45&&g.width<g.surfaceWidth*.60,'End-of-life ruler backing stops near the needle: '+JSON.stringify(g));
+   else assert.ok(g.width>g.surfaceWidth*.95,'Interior ruler spans the visible scale: '+JSON.stringify(g));
+  };
+  assertRulerAlignment(touching,false);
   assert.ok(touching.ivory>0,'Focused ruler uses the common ivory ink');
   assert.equal(touching.hit,resting.hit);assert.equal(touching.topTreatment,resting.topTreatment);
   assert.equal(touching.photoFilter,resting.photoFilter);
@@ -1004,6 +1018,15 @@ async function testTimelineLoupe(){
   assert.equal((await state()).id,expected[3].id);
   await lp.waitForFunction(()=>getComputedStyle(document.getElementById('photoStage')).visibility==='visible');
   console.log('TALERA_LOUPE_EMPTY_WINDOW_AND_RETURN_PASS');
+
+  // Check the shorter ruler at today's boundary, within the same disposable
+  // local account. No memory or source data is mutated by this visual check.
+  await load(lp,expected[0].id,1);
+  await lp.waitForFunction(()=>!window.__taleraIntegratedBand?.getState()?.active);
+  await lp.evaluate(()=>{const runtime=window.__taleraTimelineRuntime;runtime.setCenter(runtime.lifeEnd);runtime.clearTimelineSelection();runtime.draw()});
+  const edge=await appearance();
+  assertRulerAlignment(edge,true);
+  console.log('TALERA_TIMELINE_RULER_ACTUAL_TRANSLATED_ALIGNMENT_PASS',JSON.stringify({engine:webkitPickerOnly?'webkit':'chromium',interior:touching,edge,physicalIphoneAccepted:false}));
 
   assert.deepEqual(errs,[]);
   console.log('TALERA_SHARED_TIMELINE_LOUPE_BROWSER_PASS',JSON.stringify({engine:webkitPickerOnly?'webkit':'chromium',sameTimestamp:true,weekBoundary:true,originalOrder:true,closedTapConsumed:true,lowerSwipeKeepsLoupe:true,physicalIphoneAccepted:false}));

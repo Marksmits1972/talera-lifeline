@@ -301,27 +301,32 @@ test('video native-cover correction is scoped to the existing editor anchors and
  tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
 main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=
 if(k==='video'&&!previewBlobs.has(id))requestAnimationFrame(taleraV61AttachNativeCovers);
+if(!file||kind(file)!=='video'||previewBlobs.has(id)||tile.querySelector('video.talera-v61-native-cover'))return;
 void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});
-if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
+const capture=async()=>{
+      if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
       pending=true;v.style.opacity='1';v.pause();
       try{
         const image=await drawnPreview(v,v.videoWidth,v.videoHeight);
 if(image?.size&&assets.has(id)&&!previewBlobs.has(id)){
+      finally{pending=false}
+    };
+    v.addEventListener('loadedmetadata'
 if(native){native.pause();native.removeAttribute('src');native.remove()}
 try{await writeFiles([['preview:'+id,image]])}catch(e){console.warn('TALERA videominiatuurcache',e)}
     for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());
 v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen')},{once:true});
     tile.appendChild(v);v.src=originalUrl(id);v.load();`;
  const changed=restoreEditorVideoCover(source);
- assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,5);
+ assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,4);
  assert.ok(changed.includes("if(k==='video'&&!previewBlobs.has(id))taleraV61ScheduleNativeCovers();"));
  assert.ok(!changed.includes('requestAnimationFrame(taleraV61AttachNativeCovers)'));
  // Real emitted scheduler: even a large render requests one post-render
  // pass, and subsequent renders and direct recovery remain independent.
- const first=changed.indexOf('let taleraV61CoverFramePending=false;');
+ const first=changed.indexOf('let taleraV61CoverFramePending=false,');
  const last=changed.indexOf('// A removed tile no longer owns',first);
  const frames=[];let scans=0;
- const schedule=new Function('requestAnimationFrame','taleraV61AttachNativeCovers',changed.slice(first,last)+';return taleraV61ScheduleNativeCovers;')(f=>frames.push(f),()=>scans++);
+ const schedule=new Function('document','requestAnimationFrame','taleraV61AttachNativeCovers',changed.slice(first,last)+';return taleraV61ScheduleNativeCovers;')({visibilityState:'visible'},f=>frames.push(f),()=>scans++);
  for(let i=0;i<120;i++)schedule();
  assert.equal(frames.length,1);assert.equal(scans,0);
  frames.shift()();assert.equal(scans,1);
@@ -340,7 +345,7 @@ v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de v
  const start=changed.indexOf('const taleraV61CoverRetries='),end=changed.indexOf('let taleraV61CoverBackgrounded=',start);
  assert.ok(start>=0&&end>start);let observer=null,disconnects=0;
  class Observer{constructor(fn){observer=fn}observe(){}disconnect(){disconnects++}}
- const api=new Function('document','MutationObserver',changed.slice(start,end)+';return {track:taleraV61TrackCover,retire:taleraV61RetireCover} ')({getElementById:()=>({})},Observer);
+ const api=new Function('document','MutationObserver','requestAnimationFrame',changed.slice(start,end)+';return {track:taleraV61TrackCover,retire:taleraV61RetireCover} ')({getElementById:()=>({})},Observer,()=>{});
  const calls=[],media={isConnected:true,pause(){calls.push('pause')},removeAttribute(x){calls.push('remove:'+x)},load(){calls.push('load')},remove(){this.isConnected=false;calls.push('detach')}};
  api.track(media);media.isConnected=false;observer();
  assert.deepEqual(calls,['pause','remove:src','load','detach']);assert.equal(disconnects,1);

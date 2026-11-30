@@ -220,6 +220,51 @@ console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
  console.log('TALERA_EDITOR_VIDEO_COVER_CAMERA_RESUME_BOUNDED_RETRY_ORIGINAL_UNCHANGED_PASS');
 }
 
+// Execute the same authenticated editor fragment with six independent
+// originals and controlled asynchronous frame acquisitions. A ready
+// fallback must stay visible while a due retry waits for a free slot.
+{
+ const from=editorHtml.indexOf('const taleraV61CoverRetries=new Map()');
+ const to=editorHtml.indexOf('function tileHtml(',from);
+ const code=editorHtml.slice(from,to),ids=Array.from({length:6},(_,i)=>'video-'+i);
+ const assets=new Map(ids.map(id=>[id,new Blob([id],{type:'video/mp4'})]));
+ const originalAssets=new Map(assets),previewBlobs=new Map(),jpeg=new Blob(['real-derivative-double'],{type:'image/jpeg'});
+ const tiles=ids.map(id=>({dataset:{id},child:null,querySelector(){return this.child},appendChild(v){this.child=v;v.isConnected=true;v.owner=this}}));
+ const frames=[],timers=new Map(),pending=new Map(),loads=[],resets=[],writes=[],events=new Map();let serial=0;
+ const document={visibilityState:'visible',querySelectorAll:()=>tiles,addEventListener(){},createElement(tag){
+  assert.equal(tag,'video');
+  return {style:{},listeners:new Map(),readyState:0,videoWidth:0,videoHeight:0,duration:1,paused:true,isConnected:false,src:'',
+   setAttribute(){},removeAttribute(){this.src=''},pause(){this.paused=true},play(){this.paused=false;return Promise.resolve()},
+   addEventListener(name,fn){this.listeners.set(name,fn)},remove(){if(this.owner?.child===this)this.owner.child=null;this.isConnected=false},
+   load(){if(!this.src){resets.push(this.owner.dataset.id);return}loads.push(this.owner.dataset.id);this.readyState=2;this.videoWidth=128;this.videoHeight=96;this.listeners.get('loadedmetadata')?.();this.listeners.get('loadeddata')?.()}
+  };
+ }};
+ const context=vm.createContext({document,window:{addEventListener(name,fn){events.set(name,fn)}},assets,previewBlobs,Blob,
+  kind:()=> 'video',originalUrl:id=>'blob:'+id,requestAnimationFrame:fn=>frames.push(fn),
+  setTimeout(fn){const id=++serial;timers.set(id,fn);return id},clearTimeout:id=>timers.delete(id),
+  mem:{captureVideoPosterFrame:(v,current)=>new Promise(ok=>{assert.ok(!pending.has(v));pending.set(v,image=>ok(current()?image:null))})},
+  groups:[],refreshPreview:id=>context.retire(tiles.find(t=>t.dataset.id===id).child),writeFiles:async rows=>writes.push(...rows),console:{warn(){}}
+ });
+ vm.runInContext(code+'\nglobalThis.attach=taleraV61AttachNativeCovers;globalThis.retire=taleraV61RetireCover;globalThis.slots=()=>taleraV61CoverSlots.size;globalThis.retryState=id=>taleraV61CoverRetries.get(id);',context);
+ const flush=async()=>{await new Promise(ok=>setImmediate(ok));while(frames.length){const batch=frames.splice(0);for(const f of batch)f();await new Promise(ok=>setImmediate(ok));assert.ok(context.slots()<=2)}};
+ const settle=async(v,image)=>{const resolve=pending.get(v);assert.ok(resolve);pending.delete(v);resolve(image);await flush()};
+ context.attach();context.attach();assert.deepEqual(loads,ids.slice(0,2));assert.equal(context.slots(),2);
+ const first=tiles[0].child,fallback=tiles[1].child;
+ await settle(first,jpeg);assert.deepEqual(loads,ids.slice(0,3));assert.ok(!first.isConnected);
+ await settle(fallback,null);assert.deepEqual(loads,ids.slice(0,4));assert.ok(fallback.isConnected&&fallback.paused&&fallback.src==='blob:'+ids[1], 'Decoded native fallback is not destroyed');
+ const retry=context.retryState(ids[1]),due=timers.get(retry.timer);timers.delete(retry.timer);due();
+ assert.equal(retry.attempts,0);assert.equal(retry.due,true,'Busy slots must not consume a queued retry');assert.equal(context.slots(),2);
+ await settle(tiles[2].child,jpeg);assert.equal(retry.attempts,1);assert.equal(retry.due,false);assert.ok(!fallback.paused);assert.equal(loads.length,4,'Ready fallback reused without another native load');
+ await settle(fallback,jpeg);assert.deepEqual(loads,ids.slice(0,5));
+ await settle(tiles[3].child,jpeg);assert.deepEqual(loads,ids);assert.equal(context.slots(),2);
+ const late=[tiles[4].child,tiles[5].child];events.get('pagehide')({persisted:false});assert.equal(context.slots(),0);assert.equal(timers.size,0);
+ for(const v of late)await settle(v,jpeg);
+ assert.equal(loads.length,6,'No new decoder after nonpersisted pagehide');assert.equal(resets.length,6);
+ assert.deepEqual([...previewBlobs.keys()].sort(),ids.slice(0,4));assert.equal(writes.length,4);
+ for(const [id,original] of originalAssets)assert.strictEqual(assets.get(id),original);
+ console.log('TALERA_EDITOR_NATIVE_COVER_TWO_ACTIVE_SLOTS_QUEUE_FALLBACK_RETRY_AND_EXIT_PASS');
+}
+
 console.log('TALERA_FREE_WHATSAPP_STORAGE_ONLY_CONTRACT_PASS',JSON.stringify({
  source:base,sevenDurableObjectBindings:true,noLegacyD1R2ProductionBind:true,
  visualAndInteractionMarkupUnchanged:true,mediaAndCuesStoredInSingleAccountDb:true,

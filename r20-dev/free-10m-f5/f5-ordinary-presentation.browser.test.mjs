@@ -173,6 +173,13 @@ backupRegression: try{
     break backupRegression;
   }
 
+  // Exercise the actual private editor independently of the intermittent
+  // large-video native decoder test, with the same exact packaged source.
+  if(process.env.TALERA_NATIVE_COVER_ONLY==='1'){
+    await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13'],nativeCoverOnly:true});
+    break backupRegression;
+  }
+
   if(!webkitPickerOnly&&process.env.TALERA_BACKUP_REGRESSION_ONLY!=='1'){
     await verifyVoiceOrb(browser,ctx,origin,gate);
     if(process.env.TALERA_VOICE_ORB_ONLY==='1')break backupRegression;

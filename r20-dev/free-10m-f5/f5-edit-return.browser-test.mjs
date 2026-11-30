@@ -3,7 +3,12 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 
-export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
+const syntheticBlueVideo=()=>execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-nostdin',
+   '-f','lavfi','-i','color=c=blue:s=128x96:r=12','-t','1.2','-c:v','libx264',
+   '-preset','ultrafast','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov',
+   '-f','mp4','pipe:1'],{timeout:20000}).toString('base64');
+
+export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nativeCoverOnly=false}){
  const ctx=await browser.newContext({...mobileDevice,serviceWorkers:'block',
    extraHTTPHeaders:{'x-talera-f5-key':gate}});
  try{
@@ -17,6 +22,24 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    assert.equal(res.status(),200,'Actual authenticated route '+pathname);
    await page.waitForFunction(()=>!!window.TaleraMemories?.get);
   };
+  // Playwright's waitForFunction polls a truthy value, not the resolved
+  // result of an asynchronous IndexedDB predicate. Poll explicitly so a
+  // pending promise or a navigation cannot be mistaken for a successful save.
+  const pollDb=async(fn,arg,limit,label)=>{
+   const until=Date.now()+limit;
+   while(Date.now()<until){
+    try{if(await page.evaluate(fn,arg)===true)return;}
+    catch(e){if(!/Execution context was destroyed|Cannot find context|navigation/i.test(e.message))throw e;}
+    await page.waitForTimeout(150);
+   }
+   throw Error(label);
+  };
+  if(nativeCoverOnly){
+   await go('/tell');
+   await exerciseNativeCoverBatch(syntheticBlueVideo());
+   assert.deepEqual(errors,[],'No actual script errors in focused native-cover regression');
+   return;
+  }
   // Do not let a locator click/scroll rescue an off-screen button. Check
   // original element, layout, real hit target and actual screenshot pixels.
   const assertEditorDock=async({ready=true}={})=>{
@@ -281,18 +304,6 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    return {storyTags:story.tags??[],draftTags:draft?.find(x=>x.existing===target)?.tags??null};
   },target);
   assert.deepEqual(edited.storyTags,baseline.stories.find(x=>x.id===target).tags,'Tag selection is not a published change');
-  // Playwright's waitForFunction polls a truthy value, not the resolved
-  // result of an asynchronous IndexedDB predicate. Poll explicitly so a
-  // pending promise or a navigation cannot be mistaken for a successful save.
-  const pollDb=async(fn,arg,limit,label)=>{
-   const until=Date.now()+limit;
-   while(Date.now()<until){
-    try{if(await page.evaluate(fn,arg)===true)return;}
-    catch(e){if(!/Execution context was destroyed|Cannot find context|navigation/i.test(e.message))throw e;}
-    await page.waitForTimeout(150);
-   }
-   throw Error(label);
-  };
   // Wait for the original async draft queue via the same manifest.
   await pollDb(async target=>{
    const mem=window.TaleraMemories;if(!mem?.blob||!mem?.get)return false;
@@ -327,10 +338,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   // frame must also appear in the actual editor, never a blank media tile.
   // Test the uncached path separately with an actual decodable synthetic MP4.
   await go('/tell');
-  const videoBytes=execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-nostdin',
-   '-f','lavfi','-i','color=c=blue:s=128x96:r=12','-t','1.2','-c:v','libx264',
-   '-preset','ultrafast','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov',
-   '-f','mp4','pipe:1'],{timeout:20000}).toString('base64');
+  const videoBytes=syntheticBlueVideo();
   for(const cached of [true,false,'invalid','interrupted']){
    const mixed=await page.evaluate(async ({videoBytes,cached})=>{
     const mem=window.TaleraMemories,canvas=document.createElement('canvas');
@@ -422,68 +430,79 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
    await go('/tell');
   }
   console.log('TALERA_EDITOR_ACTUAL_MIXED_VIDEO_CACHED_AND_NATIVE_PREVIEW_PASS');
-  // Multiple uncached originals in one existing editor. Observe the real
-  // renderer, not mocked video decoders, to distinguish coalesced DOM
-  // scans from native decoder concurrency (which is a separate question).
-  const manyVideos=await page.evaluate(async base64=>{
-   const mem=window.TaleraMemories,bytes=Uint8Array.from(atob(base64),ch=>ch.charCodeAt(0));
-   const files=Array.from({length:6},(_,i)=>new File([bytes],`native-cover-batch-${i}.mp4`,{type:'video/mp4'}));
-   const row=await mem.save({title:'Native cover batch',date:'2026-11-26',text:'Synthetic'},files);
-   return {id:row.id,keys:row.items.map(it=>it.key)};
-  },videoBytes);
-  assert.equal(new Set(manyVideos.keys).size,6,'Six original logical media IDs');
-  await page.addInitScript(id=>{
-   if(location.pathname!=='/tell'||new URLSearchParams(location.search).get('edit')!==id)return;
-   const state={frames:0,pending:0,maxPending:0,loads:0,maxNativeWithSource:0,resets:0};
-   const raf=window.requestAnimationFrame;
-   window.requestAnimationFrame=function(cb){
-    const nativeScan=typeof cb==='function'&&(cb.name==='taleraV61AttachNativeCovers'||Function.prototype.toString.call(cb).includes('taleraV61CoverFramePending=false'));
-    if(!nativeScan)return raf.call(this,cb);
-    state.frames++;state.pending++;state.maxPending=Math.max(state.maxPending,state.pending);
-    return raf.call(this,time=>{state.pending--;cb(time)});
-   };
-   const load=HTMLMediaElement.prototype.load;
-   HTMLMediaElement.prototype.load=function(){
-    if(this.classList.contains('talera-v61-native-cover')){
-     if(this.hasAttribute('src')){
-      state.loads++;
-      state.maxNativeWithSource=Math.max(state.maxNativeWithSource,document.querySelectorAll('video.talera-v61-native-cover[src]').length);
-     }else state.resets++;
-    }
-    return load.call(this);
-   };
-   window.__taleraCINativeCoverBatch=state;
-  },manyVideos.id);
-  await go('/tell?edit='+encodeURIComponent(manyVideos.id));
-  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
-  let coverBatchError=null;
-  try{
-   await page.waitForFunction(()=>{
-    const tiles=[...document.querySelectorAll('.talera-work-tiles .tile')];
-    if(tiles.length!==6)return false;
-    return tiles.every(tile=>{
-     const img=tile.querySelector('img'),v=tile.querySelector('video.talera-v61-native-cover');
-     const sources=[img?.complete&&img.naturalWidth?img:null,v?.readyState>=2&&v.videoWidth?v:null].filter(Boolean);
-     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const c=canvas.getContext('2d');
-     return sources.some(source=>{try{c.clearRect(0,0,1,1);c.drawImage(source,0,0,1,1);const [r,g,b,a]=c.getImageData(0,0,1,1).data;return a>240&&b>100&&b>r+50&&b>g+50}catch(_){return false}});
-    });
-   },null,{timeout:30000});
-  }catch(e){coverBatchError=e.message}
-  const coverBatch=await page.evaluate(async ({id,keys})=>{
-   const mem=window.TaleraMemories,row=await mem.get(id);
-   return {state:window.__taleraCINativeCoverBatch,tiles:[...document.querySelectorAll('.talera-work-tiles .tile')].map(tile=>({image:tile.querySelector('img')?.naturalWidth||0,video:tile.querySelector('video')?.readyState??null,videoWidth:tile.querySelector('video')?.videoWidth||0})),keys:row.items.map(it=>it.key),originals:await Promise.all(keys.map(async key=>[...new Uint8Array(await (await mem.blob(key)).arrayBuffer())]))};
-  },manyVideos);
-  console.log('TALERA_EDITOR_NATIVE_COVER_BATCH',JSON.stringify({browser:browser.browserType().name(),state:coverBatch.state,tiles:coverBatch.tiles,allActualBlue:!coverBatchError,error:coverBatchError}));
-  assert.deepEqual(coverBatch.keys,manyVideos.keys);
-  for(const bytes of coverBatch.originals)assert.deepEqual(Buffer.from(bytes),Buffer.from(videoBytes,'base64'),'All original video bytes must stay identical');
-  assert.ok(coverBatch.state.frames>0&&coverBatch.state.maxPending===1,'Only one pending post-render native-cover scan per frame');
-  assert.equal(coverBatchError,null,'All six original video tiles must show an actual decoded blue frame');
-  await page.locator('#publish').click();
-  await pollDb(async id=>{
-   const mem=window.TaleraMemories;if(!mem?.blob)return false;
-   return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
-  },manyVideos.id,20000,'Actual normal Save left the multi-video fixture in the pending queue');
-  await go('/tell');
+  await exerciseNativeCoverBatch(videoBytes);
+  async function exerciseNativeCoverBatch(videoBytes){
+   // Multiple uncached originals in one existing editor. Observe the real
+   // renderer, not mocked video decoders, to distinguish coalesced DOM
+   // scans from native decoder concurrency (which is a separate question).
+   const manyVideos=await page.evaluate(async base64=>{
+    const mem=window.TaleraMemories,bytes=Uint8Array.from(atob(base64),ch=>ch.charCodeAt(0));
+    const files=Array.from({length:6},(_,i)=>new File([bytes],`native-cover-batch-${i}.mp4`,{type:'video/mp4'}));
+    const row=await mem.save({title:'Native cover batch',date:'2026-11-26',text:'Synthetic'},files);
+    return {id:row.id,keys:row.items.map(it=>it.key)};
+   },videoBytes);
+   assert.equal(new Set(manyVideos.keys).size,6,'Six original logical media IDs');
+   await page.addInitScript(id=>{
+    if(location.pathname!=='/tell'||new URLSearchParams(location.search).get('edit')!==id)return;
+    const state={frames:0,pending:0,maxPending:0,loads:0,maxNativeWithSource:0,resets:0,maxActiveAttempts:0};
+    const activeAttempts=new Set();
+    const cover=el=>el.classList.contains('talera-v61-native-cover');
+    const markActive=el=>{activeAttempts.add(el);state.maxActiveAttempts=Math.max(state.maxActiveAttempts,activeAttempts.size)};
+    const raf=window.requestAnimationFrame;
+    window.requestAnimationFrame=function(cb){
+     const nativeScan=typeof cb==='function'&&(cb.name==='taleraV61AttachNativeCovers'||Function.prototype.toString.call(cb).includes('taleraV61CoverFramePending=false'));
+     if(!nativeScan)return raf.call(this,cb);
+     state.frames++;state.pending++;state.maxPending=Math.max(state.maxPending,state.pending);
+     return raf.call(this,time=>{state.pending--;cb(time)});
+    };
+    const load=HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load=function(){
+     if(cover(this)){
+      if(this.hasAttribute('src')){
+       markActive(this);
+       state.loads++;
+       state.maxNativeWithSource=Math.max(state.maxNativeWithSource,document.querySelectorAll('video.talera-v61-native-cover[src]').length);
+      }else{activeAttempts.delete(this);state.resets++}
+     }
+     return load.call(this);
+    };
+    const play=HTMLMediaElement.prototype.play,pause=HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.play=function(){if(cover(this)&&this.hasAttribute('src'))markActive(this);return play.call(this)};
+    HTMLMediaElement.prototype.pause=function(){if(cover(this))activeAttempts.delete(this);return pause.call(this)};
+    window.__taleraCINativeCoverBatch=state;
+   },manyVideos.id);
+   await go('/tell?edit='+encodeURIComponent(manyVideos.id));
+   await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+   let coverBatchError=null;
+   try{
+    await page.waitForFunction(()=>{
+     const tiles=[...document.querySelectorAll('.talera-work-tiles .tile')];
+     if(tiles.length!==6)return false;
+     return tiles.every(tile=>{
+      const img=tile.querySelector('img'),v=tile.querySelector('video.talera-v61-native-cover');
+      const sources=[img?.complete&&img.naturalWidth?img:null,v?.readyState>=2&&v.videoWidth?v:null].filter(Boolean);
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const c=canvas.getContext('2d');
+      return sources.some(source=>{try{c.clearRect(0,0,1,1);c.drawImage(source,0,0,1,1);const [r,g,b,a]=c.getImageData(0,0,1,1).data;return a>240&&b>100&&b>r+50&&b>g+50}catch(_){return false}});
+     });
+    },null,{timeout:30000});
+   }catch(e){coverBatchError=e.message}
+   const coverBatch=await page.evaluate(async ({id,keys})=>{
+    const mem=window.TaleraMemories,row=await mem.get(id);
+    return {state:window.__taleraCINativeCoverBatch,tiles:[...document.querySelectorAll('.talera-work-tiles .tile')].map(tile=>({image:tile.querySelector('img')?.naturalWidth||0,video:tile.querySelector('video')?.readyState??null,videoWidth:tile.querySelector('video')?.videoWidth||0})),keys:row.items.map(it=>it.key),originals:await Promise.all(keys.map(async key=>[...new Uint8Array(await (await mem.blob(key)).arrayBuffer())]))};
+   },manyVideos);
+   console.log('TALERA_EDITOR_NATIVE_COVER_BATCH',JSON.stringify({browser:browser.browserType().name(),state:coverBatch.state,tiles:coverBatch.tiles,allActualBlue:!coverBatchError,error:coverBatchError}));
+   assert.deepEqual(coverBatch.keys,manyVideos.keys);
+   for(const bytes of coverBatch.originals)assert.deepEqual(Buffer.from(bytes),Buffer.from(videoBytes,'base64'),'All original video bytes must stay identical');
+   assert.ok(coverBatch.state.frames>0&&coverBatch.state.maxPending===1,'Only one pending post-render native-cover scan per frame');
+   assert.ok(coverBatch.state.loads>=6&&coverBatch.state.maxActiveAttempts<=2,'At most two active native load/capture attempts across the six original videos');
+   assert.equal(coverBatchError,null,'All six original video tiles must show an actual decoded blue frame');
+   await page.locator('#publish').click();
+   await pollDb(async id=>{
+    const mem=window.TaleraMemories;if(!mem?.blob)return false;
+    return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
+   },manyVideos.id,20000,'Actual normal Save left the multi-video fixture in the pending queue');
+   await go('/tell');
+  }
   // An existing story can be reopened before its Home decoder completed.
   // Playback of its third original is real; use its real decoded frame,
   // not a second video decoder or a fabricated placeholder.

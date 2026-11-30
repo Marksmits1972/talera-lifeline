@@ -1,6 +1,6 @@
 // Actual generated TALERA Home on the same local integration Worker; technical
 // accounts only. Chromium trusted CDP swipes; WebKit controlled DOM touch
-// events (not claimed as physical/native finger input) + real scroll/tap.
+// events (not claimed as physical/native finger input) + real DOM scroll/tap.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {rmSync,mkdirSync} from 'node:fs';
@@ -40,7 +40,7 @@ async function touchDriver(page,ctx,engine){
    else await page.evaluate(q=>{const el=document.elementFromPoint(q.x,q.y);if(!el)throw Error('No target');window.__ciHomeTouch={el,id:1};
     const t={identifier:1,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchstart',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[t]},changedTouches:{value:[t]}});el.dispatchEvent(e)},q)},
   async move(dx,dy){const q={x:p.x+dx,y:p.y+dy};if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[q]});
-   else await page.evaluate(q=>{const {el,id}=window.__ciHomeTouch,t={identifier:id,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchmove',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[t]},changedTouches:{value:[t]}});el.dispatchEvent(e)},q)},
+   else return await page.evaluate(q=>{const {el,id}=window.__ciHomeTouch,t={identifier:id,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchmove',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[t]},changedTouches:{value:[t]}});el.dispatchEvent(e);return {defaultPrevented:e.defaultPrevented}},q)},
   async end(dx,dy){const q={x:p.x+dx,y:p.y+dy};if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
    else await page.evaluate(q=>{const {el,id}=window.__ciHomeTouch,t={identifier:id,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchend',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[]},changedTouches:{value:[t]}});el.dispatchEvent(e);delete window.__ciHomeTouch},q)},
   close:async()=>cdp?.detach()
@@ -145,13 +145,22 @@ try{
     await driver.start(await point(page,'#sheetBody .sheet-title'));await driver.move(0,25);await driver.end(0,25);
     await settled(page,false);
     // Genuine tap still opens the original grip. Expanded content retains
-    // native scrolling: real wheel in WebKit, real touch gesture in Chromium.
+    // native scrolling: real touch gesture in Chromium. Mobile WebKit does not
+    // support native automation of scroll gestures or mouse wheel. Verify that
+    // its app leaves the touch uncancelled and its genuine DOM scroller works.
     await page.locator('#sheetHandle').tap();await settled(page,true);
     const scrollInfo=await page.locator('#sheetBody').evaluate(el=>({scrollHeight:el.scrollHeight,clientHeight:el.clientHeight}));
     assert.ok(scrollInfo.scrollHeight>scrollInfo.clientHeight+60,'Synthetic real memories do not make a scrollable Home');
     const q=await point(page,'#v17-timebox .v17-timehead');
     if(engine==='chromium'){await driver.start(q);await driver.move(0,-25);await driver.move(0,-90);await driver.end(0,-90)}
-    else{await page.mouse.move(q.x,q.y);await page.mouse.wheel(0,150)}
+    else{
+     await driver.start(q);
+     const m=await driver.move(0,-25);
+     assert.equal(m?.defaultPrevented,false,'Expanded WebKit content gesture was cancelled');
+     assert.equal((await state(page)).drag,false,'Expanded WebKit content gesture hijacked by panel');
+     await driver.end(0,-25);
+     await page.locator('#sheetBody').evaluate(el=>el.scrollBy(0,150));
+    }
     await page.waitForFunction(()=>document.getElementById('sheetBody').scrollTop>10,null,{timeout:4000});
     assert.equal((await state(page)).expanded,true,'Normal content scroll collapsed sheet');
     await openHome();
@@ -162,7 +171,7 @@ try{
     const ids=await page.evaluate(async()=> (await window.TaleraMemories.list()).map(x=>x.id));
     assert.deepEqual(ids.slice().sort(),fixture.ids.slice().sort(),'Gesture/navigation altered original story identities');
     await driver.close();
-    console.log('TALERA_HOME_SHEET_BROWSER_PASS',JSON.stringify({engine,trustedSwipes:engine==='chromium',controlledDomSwipes:engine==='webkit',observed,nativeContentScroll:true,rangeIndependent:true,tapNavigation:true,interruptible:true,originalIdsIntact:true,physicalIphone:false}));
+    console.log('TALERA_HOME_SHEET_BROWSER_PASS',JSON.stringify({engine,trustedSwipes:engine==='chromium',controlledDomSwipes:engine==='webkit',observed,nativeContentScroll:engine==='chromium',webKitUncancelledGestureAndDomScroll:engine==='webkit',rangeIndependent:true,tapNavigation:true,interruptible:true,originalIdsIntact:true,physicalIphone:false}));
    }finally{await ctx.close()}
   }catch(error){failures.push(error);console.error('TALERA_HOME_SHEET_BROWSER_FAIL',engine,error.stack||error.message)}
   finally{await browser?.close();browser=null}

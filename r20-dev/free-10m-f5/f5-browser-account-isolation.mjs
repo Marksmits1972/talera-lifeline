@@ -2005,11 +2005,10 @@ try{
  await people.getByRole('button',{name:'Contact toevoegen',exact:true}).click();
  await people.locator('[data-people-field="name"]').fill('Synthetic TALERA contact');
  await people.locator('[data-people-field="phone"]').fill('+31600000123');
- await people.getByRole('button',{name:'Opslaan',exact:true}).click();
- await people.getByText('Synthetic TALERA contact',{exact:true}).waitFor();
- // The star is rendered before the existing linked-contact refresh can
- // finish. A real contact file is chosen only after that prior operation.
- // Observe actual network completion, not mocked responses or a forced click.
+ // Hold only the actual linked-contact status request after a real local
+ // contact save. Forward it unchanged afterwards; never mock a response.
+ // A visible favorite is a local action and must work before that request
+ // is allowed to complete, with the same real UI and private IndexedDB.
  const pendingPeopleLists=new Set();
  const trackPeopleList=request=>{
   if(new URL(request.url()).pathname!=='/api/people/link'||request.method()!=='POST')return;
@@ -2017,9 +2016,27 @@ try{
  };
  const finishPeopleList=request=>pendingPeopleLists.delete(request);
  page.on('request',trackPeopleList);page.on('requestfinished',finishPeopleList);page.on('requestfailed',finishPeopleList);
+ let releasePeopleList,heldPeopleLists=0;
+ const peopleListGate=new Promise(resolve=>{releasePeopleList=resolve});
+ const holdPeopleList=async route=>{
+  const request=route.request();
+  let hold=false;try{hold=request.method()==='POST'&&request.postDataJSON()?.action==='list'}catch{}
+  if(hold){heldPeopleLists++;await peopleListGate}
+  await route.continue();
+ };
+ await page.route('**/api/people/link',holdPeopleList);
  try{
-  await people.getByRole('button',{name:'Synthetic TALERA contact als favoriet markeren'}).click();
-  await people.getByRole('button',{name:'Synthetic TALERA contact uit favorieten halen'}).waitFor();
+  try{
+   await people.getByRole('button',{name:'Opslaan',exact:true}).click();
+   await people.getByText('Synthetic TALERA contact',{exact:true}).waitFor();
+   const holdDeadline=Date.now()+10000;
+   while(!heldPeopleLists&&Date.now()<holdDeadline)await new Promise(r=>setTimeout(r,25));
+   assert.ok(heldPeopleLists>0&&pendingPeopleLists.size>0,'Expected an actual pending linked-contact status request');
+   await people.getByRole('button',{name:'Synthetic TALERA contact als favoriet markeren'}).click();
+   await people.getByRole('button',{name:'Synthetic TALERA contact uit favorieten halen'}).waitFor({timeout:10000});
+   assert.ok(pendingPeopleLists.size>0,'Local favorite must complete before remote status returns');
+   console.log('TALERA_MY_PEOPLE_LOCAL_FAVORITE_BEFORE_LINK_STATUS_PASS');
+  }finally{releasePeopleList();await page.unroute('**/api/people/link',holdPeopleList);}
   const deadline=Date.now()+15000;
   while(pendingPeopleLists.size){
    assert.ok(Date.now()<deadline,'Real linked-contact refresh did not finish');

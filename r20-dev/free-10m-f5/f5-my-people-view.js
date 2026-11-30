@@ -34,7 +34,7 @@ function taleraRenderPeopleView(){
  const actions=el('div','','info'),editor=el('div','','info'),importArea=el('div','','info'),list=el('div','','info');
  editor.hidden=true;importArea.hidden=true;
  root.append(titleBox,actions,message,editor,importArea,list);
- let rows=[],busy=false,linked=new Set(),verified=new Set();
+ let rows=[],busy=false,linked=new Set(),verified=new Set(),refreshGeneration=0;
  const safe=async fn=>{
   if(busy||!current())return;busy=true;
   try{await fn()}catch(e){if(current())fail(e)}finally{busy=false}
@@ -125,7 +125,7 @@ function taleraRenderPeopleView(){
     const result=await use(db=>db.add([data]));
     if(!result[0].added){note('duplicate',{},true);return}
    }
-   if(!current())return;editor.hidden=true;editor.replaceChildren();note('saved');await refresh();
+   if(!current())return;editor.hidden=true;editor.replaceChildren();note('saved');await refresh({waitForLinks:false});
   }),'primary'),button(tr('cancel'),()=>{editor.hidden=true;editor.replaceChildren()}));
   name.focus();
  };
@@ -137,7 +137,12 @@ function taleraRenderPeopleView(){
    label.append(el('strong',c.name),el('small',linked.has(c.id)?tr('linked'):c.pairingApiUsed&&!verified.has(c.id)?tr('unverified'):c.phone?tr('whatsapp')+' · '+c.phone:tr('notLinked')));
    row.append(label);
    const controls=el('span');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end';
-   const star=button(c.favorite?'★':'☆',()=>safe(async()=>{await use(db=>db.update(c.id,{favorite:!c.favorite}));await refresh()}),'inline-button');
+   // A favorite is strictly local. Do not make the user wait for, or restart,
+   // the unrelated verified-link status read after saving a contact.
+   const star=button(c.favorite?'★':'☆',()=>safe(async()=>{
+    const result=await use(async db=>{await db.update(c.id,{favorite:!c.favorite});return db.list()});
+    if(!current())return;rows=result;renderList();
+   }),'inline-button');
    star.setAttribute('aria-label',tr(c.favorite?'unfavorite':'favorite',{name:c.name}));star.setAttribute('aria-pressed',String(c.favorite));
    const edit=button(tr('edit'),()=>showForm(c),'inline-button');
    const remove=button(tr('remove'),()=>safe(async()=>{
@@ -153,17 +158,27 @@ function taleraRenderPeopleView(){
    controls.append(star,edit,remove,connect);row.append(controls);list.append(row);
   }
  }
- async function refresh(){
-  const result=await use(db=>db.list());if(!current())return;
+ async function refresh({waitForLinks=true}={}){
+  const generation=++refreshGeneration;
+  const latest=()=>current()&&generation===refreshGeneration;
+  const result=await use(db=>db.list());if(!latest())return;
   rows=result;linked=new Set();verified=new Set();renderList();
   const candidates=rows.filter(c=>c.pairingApiUsed).map(c=>c.id);
   // Bounded pages, no background poll. Local names/numbers never leave device.
-  for(let i=0;i<candidates.length&&current();i+=100){
-   const contacts=candidates.slice(i,i+100);
-   try{const data=await rpc({action:'list',contacts});if(!current())return;
-    data.linked.forEach(id=>linked.add(id));contacts.forEach(id=>verified.add(id));renderList();
-   }catch{if(!current())return;break}
-  }
+  // Local save/import finishes after the committed local rows are rendered;
+  // link claims/confirmation still await their existing authoritative refresh.
+  // A later refresh or account/menu change invalidates any older remote result.
+  const checkLinks=async()=>{
+   for(let i=0;i<candidates.length&&latest();i+=100){
+    const contacts=candidates.slice(i,i+100);
+    try{const data=await rpc({action:'list',contacts});if(!latest())return;
+     data.linked.forEach(id=>linked.add(id));contacts.forEach(id=>verified.add(id));renderList();
+    }catch{if(!latest())return;break}
+   }
+  };
+  const pending=checkLinks();
+  if(waitForLinks)await pending;
+  else void pending.catch(()=>{});
  }
 
  function review(candidates){
@@ -193,7 +208,7 @@ function taleraRenderPeopleView(){
    const input=[...selected].map(([i,phone])=>({name:candidates[i].name,phone}));
    const results=await use(db=>db.add(input));if(!current())return;
    importArea.hidden=true;importArea.replaceChildren();
-   note('importResult',{added:results.filter(x=>x.added).length,duplicates:results.filter(x=>!x.added).length});await refresh();
+   note('importResult',{added:results.filter(x=>x.added).length,duplicates:results.filter(x=>!x.added).length});await refresh({waitForLinks:false});
   }),'primary'),button(tr('cancel'),()=>{importArea.hidden=true;importArea.replaceChildren();selected.clear()}));
  }
  actions.append(button(tr('add'),()=>showForm(null),'primary'),button(tr('joinInvite'),showJoin));

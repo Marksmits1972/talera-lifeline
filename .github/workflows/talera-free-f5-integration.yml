@@ -1403,16 +1403,16 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = be1beef0cb6f809c66792dcb54914c6fc68883d7
-          test "$(git diff --name-only be1beef0cb6f809c66792dcb54914c6fc68883d7 HEAD)" = .github/workflows/talera-free-f5-integration.yml
+          test "$(git rev-parse HEAD^1)" = f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b
+          test "$(git diff --name-only f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b HEAD)" = .github/workflows/talera-free-f5-integration.yml
           test "$(git diff --name-only HEAD^1 HEAD)" = .github/workflows/talera-free-f5-integration.yml
-          # Exact fully tested integrated Mine sheet candidate; acceptance only, no official promotion.
-          git checkout --detach be1beef0cb6f809c66792dcb54914c6fc68883d7
-          test "$(git rev-parse HEAD)" = be1beef0cb6f809c66792dcb54914c6fc68883d7
-          test "$(git rev-parse HEAD^)" = b97dcfc7d6c449d58f29556e678db0444a54eb83
-          test "$(git rev-parse HEAD^{tree})" = a45fa17dd0907f60a2767273f9e9764055ba05ea
-          test "$(git diff --name-only b97dcfc7d6c449d58f29556e678db0444a54eb83 HEAD)" = .github/workflows/talera-free-f5-integration.yml
-          test "$(git diff --name-only d87d48d34a1a26f5ae0d631a6cbcedc8fb8e2f8c HEAD -- r20-dev/ r19-dev/ package.json package-lock.json)" = "$(printf '%s\n' r20-dev/free-10m-f5/f5-home-sheet-gesture.browser.test.mjs r20-dev/free-10m-f5/f5-home-sheet-gesture.mjs r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs r20-dev/free-10m-f5/f5-public-assets.mjs)"
+          # Exact fully tested integrated Mine sheet and secure WhatsApp candidate; acceptance only, no official promotion.
+          git checkout --detach f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b
+          test "$(git rev-parse HEAD)" = f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b
+          test "$(git rev-parse HEAD^)" = 9e9684acf4066dee01b40a21a9ee700e343891fd
+          test "$(git rev-parse HEAD^{tree})" = 1a99ab1a015dcb075efebd89cb92f056472f4d26
+          test "$(git diff --name-only 9e9684acf4066dee01b40a21a9ee700e343891fd HEAD)" = r20-dev/free-10m-f5/f5-guest-playback.browser.test.mjs
+          test "$(git diff --name-only d87d48d34a1a26f5ae0d631a6cbcedc8fb8e2f8c HEAD -- r20-dev/ r19-dev/ package.json package-lock.json)" = "$(printf '%s\n' r20-dev/free-10m-f5/f5-browser-account-isolation.mjs r20-dev/free-10m-f5/f5-guest-experience.mjs r20-dev/free-10m-f5/f5-guest-playback.browser.test.mjs r20-dev/free-10m-f5/f5-home-sheet-gesture.browser.test.mjs r20-dev/free-10m-f5/f5-home-sheet-gesture.mjs r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs r20-dev/free-10m-f5/f5-internal-presentation-build.mjs r20-dev/free-10m-f5/f5-public-assets.mjs)"
           test "$(git rev-parse HEAD:package-lock.json)" = d277757a61ff4cc7a5afa1b4d5710c831c4a5242
           test "$(git rev-parse HEAD:package.json)" = ad9dfa25b4fc15484c091531b805771d9725eeec
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-account-switch-regression.mjs)" = 91063451e74ee1e168373ef139e622f2d4318896
@@ -1429,7 +1429,7 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-independent-narrator.test.mjs)" = fbef83b93f523fd0b0041ec6ebb75faaaea3ae10
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-language-catalog.mjs)" = a73f1558efff5378f54cca626d4330dec33361a4
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs)" = 07bfbb7346bc79e13888efb7c642cefda7451a00
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = 289cb9107de1fa35ad0836054b2ea463de5504d8
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-public-assets.mjs)" = 255119ddc75353ee2602c5d3b61dd1df267c8dc9
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-home-sheet-gesture.mjs)" = 389c5e5f87b7c0f51ee23889368342ca7aced8d7
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs)" = 191fe12792cddb3fe66df8789c0438528af27ffa
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-home-sheet-gesture.browser.test.mjs)" = 57fa5abd9934bb6c5b0d9a1570816d6000be9c33
@@ -1445,7 +1445,7 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-voice-orb.test.mjs)" = af120f783c13a0991db71d48a18db0a1bb489746
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-capture-place-presentation.browser.js)" = 2a2a4318ceebca9eccb0cb319650f4452201c6ab
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-memory-location.test.mjs)" = a3d9c7a131a31efd5ffdf9f184a7dd03007b6a9e
-          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-browser-account-isolation.mjs)" = 32d8f05ca75c1036e0c847e4d4866434600720cd
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-browser-account-isolation.mjs)" = f28cf220caae71ccda4d031f98124b2f46370398
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-storage-only-contract.test.mjs)" = 022dd97e72da37449f6979c5c89bd2ba3bc85392
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-video-mute-guard.mjs)" = 73693dc692a895dca9c37b4548b2c409bbcff18e
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-edit-return.test.mjs)" = c8bc4d59be6a9bd2a51c0d5e54c092ab7ddae886
@@ -1467,7 +1467,10 @@ jobs:
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-topic-search.browser-test.mjs)" = 5db429783692c865d77aa1c3a26c4f41d0cf0ca7
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-library-editor-stable-save.mjs)" = 0949bbce9cb102ca95c2933c19cf0d82b06334ea
           test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-editor-canonical-refs.mjs)" = 42407a0154244039ca1056f9a5dfde4b289668b6
-          echo TALERA_RELEASE_EXACT_INTEGRAL_PERFORMANCE_SOURCE_VERIFIED be1beef0cb6f809c66792dcb54914c6fc68883d7
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-guest-experience.mjs)" = f9257b5a40d0587afa7483acc8c7a37d07610f83
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-guest-playback.browser.test.mjs)" = f7585e5a201f2c3845609155d48f98c3f13d0095
+          test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-internal-presentation-build.mjs)" = 739ca20f280db336fa7857ed9ae3b76866ee6566
+          echo TALERA_RELEASE_EXACT_INTEGRAL_PERFORMANCE_SOURCE_VERIFIED f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const root='https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/actions/runs/';
@@ -1476,13 +1479,14 @@ jobs:
               Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(25000)});
             assert.equal(r.status,200);return r.json();
           };
-          const id='46422778065',sha='be1beef0cb6f809c66792dcb54914c6fc68883d7',runSha='be1beef0cb6f809c66792dcb54914c6fc68883d7',digest='e8f48e8e87e3d7aee9705ff3c53d9fd850623f291a0b8e6b2ce58c4f1dc8d202';
+          const id='46443980195',sha='f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b',runSha='f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b',digest='148cc0e00af8354d7214119fa2ba6c761ae72d9b1072306b3493f89fd605d100';
           const mainName='F5 - real local Worker, seven DOs, existing PWA anonymous shell';
           const pickerName='Audit original local story delete method in same TALERA code';
           const packageName='Build and archive the exact TALERA Free candidate once';
           const comparatorName='Compare exact existing Free packages (local Chromium and WebKit, no publish)';
           const homeGestureName='Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)';
-          const names=[packageName,mainName,pickerName,'Verify in-app deletion on exact generated TALERA Home, no other app','Diagnose real TALERA account confirmation button in SAME app',comparatorName,homeGestureName];
+          const guestPlaybackName='Verify secure guest playback in the same Free package (Chromium and WebKit)';
+          const names=[guestPlaybackName,packageName,mainName,pickerName,'Verify in-app deletion on exact generated TALERA Home, no other app','Diagnose real TALERA account confirmation button in SAME app',comparatorName,homeGestureName];
           const exactJobs=async()=>{const data=await get(id+'/jobs?filter=latest&per_page=100');
             const rows=data.jobs;for(const name of names)assert.equal(rows.filter(j=>j.name===name).length,1,'Missing or duplicate exact job '+name);
             return rows;};
@@ -1495,10 +1499,12 @@ jobs:
             if(prior.status==='completed')break;
             await new Promise(resolve=>setTimeout(resolve,15000));
           }
-          assert.equal(prior.head_sha,runSha);assert.equal(prior.head_branch,'feature/free-f5-library-boundary-20261117');assert.equal(prior.event,'push');assert.equal(prior.status,'completed');assert.equal(prior.conclusion,'success');
+          assert.equal(prior.head_sha,runSha);assert.equal(prior.head_branch,'feature/free-f5-library-boundary-20261117');assert.equal(prior.event,'push');assert.equal(prior.status,'completed');assert.equal(prior.conclusion,'success');assert.equal(prior.run_attempt,3);
           assert.equal(prior.name,'TALERA Free F5 - isolated single-origin integration tests');
           const jobs=await exactJobs();
           for(const name of names)assert.equal(jobs.find(j=>j.name===name)?.conclusion,'success');
+          assert.equal(jobs.filter(j=>j.conclusion==='success').length,8);
+          assert.ok(jobs.filter(j=>/^(Publish|Restore)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate test run must not publish or restore');
           const packageJob=jobs.find(j=>j.name===packageName);
           for(const name of ['Install locked dependencies and build public TALERA once','Archive allowlisted anonymous software outputs and bind to exact commit','Retain immutable exact candidate for independent tests and explicit release'])
             assert.equal(packageJob.steps.find(s=>s.name===name)?.conclusion,'success');
@@ -1509,7 +1515,7 @@ jobs:
           const artifacts=await get(id+'/artifacts?name=talera-free-f5-candidate-package&per_page=100');
           assert.equal(artifacts.artifacts.length,1);
           const artifact=artifacts.artifacts[0];
-          assert.equal(String(artifact.id),'15379468120');assert.equal(artifact.digest,'sha256:778cc2e668285d2730afdc6b3c2d033b308cc0ae7928bac295cdcf0282e1ab07');assert.equal(artifact.expired,false);
+          assert.equal(String(artifact.id),'15391691094');assert.equal(artifact.digest,'sha256:d4ff80430db4fa77f0d6af5e530ae2e7342eda26b4a23782e510c95118b33017');assert.equal(artifact.expired,false);
           assert.equal(artifact.workflow_run?.head_sha,runSha);assert.equal(String(artifact.workflow_run?.id),id);
           const readLog=async job=>{
             const r=await fetch(root.replace('/runs/','/jobs/')+job.id+'/logs',{
@@ -1517,6 +1523,19 @@ jobs:
             assert.equal(r.status,200);return r.text();
           };
           const actualLine=(log,marker)=>log.split('\n').some(line=>line.includes('Z '+marker));
+          const guestJob=jobs.find(j=>j.name===guestPlaybackName);
+          assert.equal(guestJob.steps.find(s=>s.name==='Real Chromium and WebKit playback using the authorized one-memory link')?.conclusion,'success');
+          const guestLog=await readLog(guestJob);
+          assert.ok(guestLog.includes('EXPECTED_ARCHIVE_SHA256: '+digest),'Missing exact guest playback archive proof');
+          for(const engine of ['chromium','webkit']){
+            const rows=marker=>{const prefix='Z '+marker+' '+engine+' ';return guestLog.split('\n').filter(line=>line.includes(prefix)).map(line=>JSON.parse(line.slice(line.indexOf(prefix)+prefix.length)))};
+            const claims=rows('TALERA_GUEST_TLS_FIRST_BROWSER_CLAIM_PASS');
+            for(const voiced of [false,true])assert.ok(claims.some(p=>p.voiced===voiced&&p.secure&&p.httpOnly&&p.sameSite==='Lax'&&JSON.stringify(p.claimTrace)===JSON.stringify([{route:'entry',method:'GET',status:200,presenter:false},{route:'claim',method:'POST',status:200,presenter:false},{route:'entry',method:'GET',status:200,presenter:true}])),'Missing secure first-browser claim '+engine);
+            assert.ok(rows('TALERA_GUEST_ACTUAL_ORDINARY_PLAYBACK_PASS').some(p=>p.photos===2&&p.originalEngine&&p.firstAdvanceMs>=9500&&p.firstAdvanceMs<=11000&&p.acceptedOnIphone===false),'Missing ordinary guest playback '+engine);
+            assert.ok(rows('TALERA_GUEST_ACTUAL_NARRATED_PLAYBACK_PASS').some(p=>p.nativeAudio&&p.originalTimedCue&&p.acceptedOnIphone===false),'Missing synchronized guest narration '+engine);
+            assert.ok(actualLine(guestLog,'TALERA_GUEST_ACTUAL_PLAYBACK_PRIVACY_PASS '+engine),'Missing guest privacy '+engine);
+          }
+          console.log('TALERA_EXACT_SECURE_WHATSAPP_GUEST_PLAYBACK_BOTH_ENGINES_VERIFIED');
           const sheetLog=await readLog(jobs.find(j=>j.name===homeGestureName));
           assert.ok(actualLine(sheetLog,'TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256='+digest+' SOURCE='+sha),'Missing exact Mine sheet package');
           const prefix='Z TALERA_HOME_SHEET_BROWSER_PASS ';
@@ -1571,7 +1590,7 @@ jobs:
             'TALERA_COMPACT_PREVIEW_METADATA_SANITIZED_AND_OPTIONAL_HTTP_REJECTION_FALLBACK_PASS',
             'TALERA_GUEST_FIRST_BROWSER_CLAIM_FORWARD_DENIED_PASS',
             'TALERA_GUEST_EDITOR_HIDDEN_AND_CLICK_BLOCKED_PASS','TALERA_GUEST_PHOTO_BROWSER_THEME_HINT_PASS',
-            'TALERA_GUEST_COMPLETE_ORIGINAL_MULTIMEDIA_NARRATION_PASS']){
+            'TALERA_GUEST_COMPLETE_ORIGINAL_MULTIMEDIA_NARRATION_PASS','TALERA_GUEST_ORDINARY_FIRST_FRAME_TEN_SECOND_TAP_HOLD_SWIPE_RESUME_PASS','TALERA_GUEST_NATIVE_NARRATION_CUE_VISIBILITY_RESUME_PASS','TALERA_GUEST_REAL_VIDEO_COLD_FIRST_PAINT_NO_WHITE_OR_VIDEO_LABEL_PASS']){
             assert.ok(log.split('\n').some(line=>line.includes('Z '+marker)),'Missing actual desktop/WhatsApp result '+marker);
           }
           const accountJob=jobs.find(j=>j.name==='Diagnose real TALERA account confirmation button in SAME app');
@@ -1692,7 +1711,7 @@ jobs:
             'Browser verify permanent original media IDs survive editor reorder and edit'])
             assert.equal(main.steps.find(s=>s.name===name)?.conclusion,'success');
           assert.equal(jobs.find(j=>j.name===pickerName)?.steps.find(s=>s.name==='Real WebKit photo and video picker with prior shared originals')?.conclusion,'success');
-          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46422778065');
+          console.log('EXACT_FULL_GREEN_ORIGINAL_PAYLOAD_CANDIDATE_VERIFIED_46443980195');
           NODE
       - name: Verify existing 18 account and media bindings, exact live version, official recovery
         run: |
@@ -1744,17 +1763,17 @@ jobs:
         with:
           name: talera-free-f5-candidate-package
           github-token: ${{ github.token }}
-          run-id: 46422778065
+          run-id: 46443980195
           path: ${{ runner.temp }}/talera-candidate-package
       - name: Verify source and tested SHA256 before unpacking for release
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/talera-candidate-package"
-          test "$(cat "$out/source.sha")" = "be1beef0cb6f809c66792dcb54914c6fc68883d7"
-          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "e8f48e8e87e3d7aee9705ff3c53d9fd850623f291a0b8e6b2ce58c4f1dc8d202"
+          test "$(cat "$out/source.sha")" = "f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b"
+          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "148cc0e00af8354d7214119fa2ba6c761ae72d9b1072306b3493f89fd605d100"
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
-          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=e8f48e8e87e3d7aee9705ff3c53d9fd850623f291a0b8e6b2ce58c4f1dc8d202"
+          echo "TALERA_RELEASE_USES_EXACT_TESTED_CANDIDATE_SHA256=148cc0e00af8354d7214119fa2ba6c761ae72d9b1072306b3493f89fd605d100"
       - name: Verify exact compact WhatsApp software assets before release
         run: |
           set -euo pipefail
@@ -1979,8 +1998,8 @@ jobs:
       - name: Verify exact previously completed backup and actual render regression source
         run: |
           set -euo pipefail
-          git diff --exit-code be1beef0cb6f809c66792dcb54914c6fc68883d7 HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
-          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46422778065'
+          git diff --exit-code f5b9cb5f1706bb3843e7eb151e8d58b8d6aa324b HEAD -- r20-dev/ r19-dev/ package.json package-lock.json
+          echo 'ALL_REQUIRED_EXACT_TALERA_REGRESSION_COVERAGE_COMPLETE_FROM_VERIFIED_RUN_46443980195'
       - name: Verify actual private device-transfer signaling and retained diagnosis in the same local Worker
         run: |
           set -euo pipefail
@@ -2534,7 +2553,7 @@ jobs:
           NODE
       - name: Restore previous TALERA version if deploy or postdeploy verification fails
         if: ${{ failure() && (steps.deployed.outcome == 'success' || steps.deployed.outcome == 'failure') }}
-        run: npx --no-install wrangler rollback "$F5_EXPECTED_LIVE_VERSION" --name "$F5_STAGE_NAME" --message "Restore exact preceding TALERA QA after failed Mine sheet acceptance release" --config r20-dev/free-10m-f5/wrangler.owner-empty.generated.jsonc
+        run: npx --no-install wrangler rollback "$F5_EXPECTED_LIVE_VERSION" --name "$F5_STAGE_NAME" --message "Restore exact preceding TALERA QA after failed integrated Mine sheet and WhatsApp acceptance release" --config r20-dev/free-10m-f5/wrangler.owner-empty.generated.jsonc
 
   diagnose_owner_local_delete_source_20261119:
     name: Audit original local story delete method in same TALERA code

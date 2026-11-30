@@ -296,7 +296,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Prioritize active Home input over optional poster maintenance and measure touch' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Synchronize strict WebKit assertions with real page and CSS readiness' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:

@@ -295,10 +295,11 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   };
   // Wait for the original async draft queue via the same manifest.
   await pollDb(async target=>{
-   const draft=await window.TaleraMemories.blob('talera-v4-work:manifest');
-   const story=await window.TaleraMemories.get(target);
+   const mem=window.TaleraMemories;if(!mem?.blob||!mem?.get)return false;
+   const draft=await mem.blob('talera-v4-work:manifest');
+   const story=await mem.get(target);
    const tags=draft?.find(x=>x.existing===target)?.tags;
-   return !!tags&&tags.length===(story.tags??[]).length+2&&tags.includes('Lokaal testkenmerk');
+   return !!story&&!!tags&&tags.length===(story.tags??[]).length+2&&tags.includes('Lokaal testkenmerk');
   },target,10000,'Applied existing and own tags not persisted to the original draft');
   assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem('talera-kenmerken-catalog-v1')||'[]').includes('Lokaal testkenmerk')),
    'Own characteristic persists in the existing catalog');
@@ -433,7 +434,8 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   assert.equal(await page.evaluate(async f=>!!(await window.TaleraMemories.blob(f.key+':phone-v1')),playingPoster),false,'Third video starts without a poster');
   await page.evaluate(()=>{const m=window.__taleraTimelineRuntime.currentMemory();window.__taleraOrdinarySelectPhoto(m.id,2,true)});
   await pollDb(async f=>{
-   const mem=window.TaleraMemories,still=await mem.blob(f.key+':phone-v1');
+   const mem=window.TaleraMemories;if(!mem?.blob)return false;
+   const still=await mem.blob(f.key+':phone-v1');
    if(!(still instanceof Blob)||still.type!=='image/jpeg')return false;
    const url=URL.createObjectURL(still);
    try{
@@ -453,7 +455,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   assert.deepEqual(Buffer.from(playingBytes),Buffer.from(videoBytes,'base64'),'Passive poster capture preserves original video bytes');
   console.log('TALERA_PLAYING_THIRD_ORIGINAL_REPAIRS_EDITOR_POSTER_PASS',browser.browserType().name());
   await page.locator('#publish').click();
-  await pollDb(async id=>!(await window.TaleraMemories.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id),playingPoster.id,20000,'Actual normal Save left the mixed story pending');
+  await pollDb(async id=>{
+   // Save may navigate before the new document installs its local gateway.
+   // Absence of a gateway is NOT an empty manifest or a successful save.
+   const mem=window.TaleraMemories;if(!mem?.blob||!mem?.get)return false;
+   const story=await mem.get(id);
+   return !!story&&!(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
+  },playingPoster.id,20000,'Actual normal Save left the mixed story pending');
   await go('/tell');
   // Old published memories from before the thumbnail existed: the REAL
   // account-local Home library, not the editor, repairs the missing cache.
@@ -478,7 +486,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
   await go('/mijn-leven');
   await page.evaluate(()=>window.TaleraMemories.list());
   await pollDb(async fixtures=>{
-   const mem=window.TaleraMemories;
+   const mem=window.TaleraMemories;if(!mem?.blob)return false;
    for(const f of fixtures.filter(x=>x.state!=='valid')){
     const b=await mem.blob(f.key+':phone-v1');if(!(b instanceof Blob)||b.type!=='image/jpeg')return false;
     const url=URL.createObjectURL(b);

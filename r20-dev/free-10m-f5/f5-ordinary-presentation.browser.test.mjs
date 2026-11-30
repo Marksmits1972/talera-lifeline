@@ -632,7 +632,32 @@ async function testTimelineLoupe(){
   });
   await lp.waitForFunction(()=>/^[dDlL]{12}$/.test(document.getElementById('surface').dataset.rulerProfile||''));
   // Compare the settled existing photo, not two different entry frames.
-  await lp.waitForTimeout(700);
+  // A fixed 700ms wall-clock sleep did not guarantee the end of the CSS
+  // entry transition on a loaded WebKit runner. Wait for the actual finite
+  // filter/backdrop-filter transitions and consecutive equal rendered
+  // styles. Keep the exact equality assertions during and after touch.
+  await lp.waitForFunction(()=>{
+   const surface=document.getElementById('surface'),stage=document.getElementById('photoStage');
+   if(!surface||!stage)return false;
+   const snap=()=>{
+    const photo=stage.querySelector('.photo-layer.is-front .example-photo');
+    if(!photo?.complete||!photo.naturalWidth)return null;
+    const animations=[...surface.getAnimations({subtree:true}),...stage.getAnimations({subtree:true})];
+    if(animations.some(a=>{
+     if(!a.pending&&a.playState!=='running')return false;
+     if(a.effect?.getTiming().iterations===Infinity)return false;
+     const transition=a.transitionProperty||'';
+     return /filter|all/.test(transition)||(a.effect?.getKeyframes()||[]).some(k=>'filter' in k||'backdropFilter' in k||'webkitBackdropFilter' in k);
+    }))return null;
+    return [getComputedStyle(surface,'::before').backdropFilter,getComputedStyle(photo).filter].join('|');
+   };
+   const current=snap();
+   const previous=window.__taleraCiLoupeSettled;
+   const count=current!==null&&previous?.style===current?previous.count+1:0;
+   window.__taleraCiLoupeSettled={style:current,count};
+   return count>=3;
+  },null,{timeout:15000,polling:'raf'});
+  await lp.evaluate(()=>{delete window.__taleraCiLoupeSettled});
   const resting=await appearance(),beforeTouch=await state();
   assert.equal(resting.backing,false);
   await lp.mouse.move(x,y);await lp.mouse.down();

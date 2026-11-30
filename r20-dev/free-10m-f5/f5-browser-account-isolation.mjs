@@ -2018,11 +2018,17 @@ try{
  page.on('request',trackPeopleList);page.on('requestfinished',finishPeopleList);page.on('requestfailed',finishPeopleList);
  let releasePeopleList,heldPeopleLists=0;
  const peopleListGate=new Promise(resolve=>{releasePeopleList=resolve});
- const holdPeopleList=async route=>{
-  const request=route.request();
-  let hold=false;try{hold=request.method()==='POST'&&request.postDataJSON()?.action==='list'}catch{}
-  if(hold){heldPeopleLists++;await peopleListGate}
-  await route.continue();
+ const inFlightPeopleRoutes=new Set();
+ const holdPeopleList=route=>{
+  const task=(async()=>{
+   const request=route.request();
+   let hold=false;try{hold=request.method()==='POST'&&request.postDataJSON()?.action==='list'}catch{}
+   if(hold){heldPeopleLists++;await peopleListGate}
+   await route.continue();
+  })();
+  inFlightPeopleRoutes.add(task);
+  task.then(()=>inFlightPeopleRoutes.delete(task),()=>inFlightPeopleRoutes.delete(task));
+  return task;
  };
  await page.route('**/api/people/link',holdPeopleList);
  try{
@@ -2036,7 +2042,7 @@ try{
    await people.getByRole('button',{name:'Synthetic TALERA contact uit favorieten halen'}).waitFor({timeout:10000});
    assert.ok(pendingPeopleLists.size>0,'Local favorite must complete before remote status returns');
    console.log('TALERA_MY_PEOPLE_LOCAL_FAVORITE_BEFORE_LINK_STATUS_PASS');
-  }finally{releasePeopleList();await page.unroute('**/api/people/link',holdPeopleList);}
+  }finally{releasePeopleList();await Promise.all([...inFlightPeopleRoutes]);}
   const deadline=Date.now()+15000;
   while(pendingPeopleLists.size){
    assert.ok(Date.now()<deadline,'Real linked-contact refresh did not finish');
@@ -2048,6 +2054,10 @@ try{
   }
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  }finally{
+  // Do not unroute while a held route is still being continued: Playwright
+  // can otherwise handle it implicitly and reject our already-started task.
+  await Promise.all([...inFlightPeopleRoutes]);
+  await page.unroute('**/api/people/link',holdPeopleList);
   page.off('request',trackPeopleList);page.off('requestfinished',finishPeopleList);page.off('requestfailed',finishPeopleList);
  }
  assert.equal(await people.locator('form[data-form="search"]').count(),0,'No old public account finder');

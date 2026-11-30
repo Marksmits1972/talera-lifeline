@@ -455,13 +455,23 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   " if(audio)try{audio.pause()}catch{}",
   "};",
   "window.addEventListener('pagehide',stopGuestMedia,{once:true});",
-  "document.addEventListener('visibilitychange',()=>{if(document.hidden)stopGuestMedia()});",
+  // A transient iPhone background is not the end of the share. Let the
+  // existing narrator remember whether its voice was running, and let the
+  // ordinary engine own its timer/video lifecycle. Safety pause ALL media
+  // after those native visibility listeners have observed the old state.
+  "document.addEventListener('visibilitychange',()=>{if(document.hidden)queueMicrotask(()=>{if(document.hidden)for(const media of document.querySelectorAll('audio,video'))try{media.pause()}catch{}})});",
+  // pagehide has stopped the native engines and revoked object URLs; a
+  // restored bfcache must re-enter the existing capability checks.
+  "window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});",
   "// Hide the old giant VIDEO placeholder only when a real frame is not",
   "// available yet. The existing full-screen video remains untouched.",
   "const guestPosterUrls="+JSON.stringify(posterLinks)+";",
   "const refreshVideoFallback=()=>{",
   " const memory=window.__taleraTimelineRuntime?.currentMemory?.();",
   " const index=memory?._photoIndex||0,frame=memory?._zeroFrames?.[index];",
+  " if(memory?._zeroItems?.some(item=>item.kind==='audio')){",
+  "  $('photoStage')?.style.removeProperty('--talera-guest-poster');",
+  "  document.documentElement.classList.remove('talera-guest-video-fallback');return;}",
   " const native=[...document.querySelectorAll('video.talera-v61-inline-video')].find(v=>",
   "  v.isConnected&&v.videoWidth>0&&v.videoHeight>0&&v.readyState>=2);",
   " const src=frame?.kind==='video'?guestPosterUrls[String(index)]:null;",
@@ -484,18 +494,29 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   "const revealOriginal=()=>{if(coverReady)return;coverReady=true;",
   " if(entryCover){entryCover.style.transition='opacity 130ms ease-out';",
   "  requestAnimationFrame(()=>{entryCover.style.opacity='0'});",
-  "  setTimeout(()=>entryCover.remove(),165);}",
+  "  setTimeout(()=>{entryCover.remove();window.dispatchEvent(new Event('talera:guest-first-frame-ready'));checkPromo()},165);}",
   " document.documentElement.classList.remove('talera-guest-first-frame-pending')};",
   "const stillSelected=(kind,index)=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();",
   " return !!(m&&!m._photoLoading&&m._zeroFrames?.[m._photoIndex||0]?.kind===kind&&",
   "   (m._photoIndex||0)===index)};",
   "const afterPaint=check=>requestAnimationFrame(()=>requestAnimationFrame(()=>{",
-  " if(!coverReady&&check())revealOriginal();",
+  " waitingForPhoto=false;if(!coverReady&&check())revealOriginal();",
   "}));",
   "const refreshFirstFrame=()=>{if(coverReady||!entryCover)return;",
   " const m=window.__taleraTimelineRuntime?.currentMemory?.();",
   " if(!m||m._photoLoading||!Array.isArray(m._zeroFrames))return;",
   " const i=m._photoIndex||0,kind=m._zeroFrames[i]?.kind;",
+  // The narrator chooses its own first cue, which need not be the first
+  // ordinary frame. Wait for the EXISTING layer, never substitute a photo.
+  " if(m._zeroItems?.some(item=>item.kind==='audio')){",
+  "  const layer=document.querySelector('#photoStage .talera-independent-narrator-layer');",
+  "  const photo=layer?.querySelector('.talera-independent-narrator-photo');",
+  "  const video=layer?.querySelector('video');",
+  "  const ready=()=>window.__taleraTimelineRuntime?.currentMemory?.()?.id===m.id&&layer?.isConnected&&",
+  "   (photo&&!photo.hidden&&photo.complete&&photo.naturalWidth>0&&photo.currentSrc.startsWith('blob:')||",
+  "    video&&video.readyState>=2&&video.videoWidth>0||layer.querySelector('.talera-voice-orb'));",
+  "  if(!waitingForPhoto&&ready()){waitingForPhoto=true;afterPaint(ready)}",
+  "  return;}",
   " if(kind==='video'){",
   "  const native=[...document.querySelectorAll('video.talera-v61-inline-video')].find(v=>",
   "   v.isConnected&&v.videoWidth>0&&v.videoHeight>0&&v.readyState>=2&&",
@@ -514,12 +535,12 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   "  if(native.currentTime>0.12&&native.readyState>=3)afterPaint(same);",
   " }else if(kind==='photo'){",
   "  const selected=m.photos?.[i];",
-  "  const image=[...document.querySelectorAll('#photoStage img')].find(img=>",
-  "   img.currentSrc===selected&&img.complete&&img.naturalWidth>0);",
-  "  if(!waitingForPhoto&&typeof selected==='string'&&selected.startsWith('blob:')&&image){",
+  "  const painted=()=>[...document.querySelectorAll('#memoryPhotoA,#photoStage .talera-story-synced-sharp')].some(image=>",
+  "   image.currentSrc===selected&&image.complete&&image.naturalWidth>0&&",
+  "   getComputedStyle(image).visibility!=='hidden'&&getComputedStyle(image).display!=='none');",
+  "  if(!waitingForPhoto&&typeof selected==='string'&&selected.startsWith('blob:')&&painted()) {",
   "   waitingForPhoto=true;",
-  "   afterPaint(()=>stillSelected('photo',i)&&image.isConnected&&",
-  "    image.complete&&image.naturalWidth>0&&image.currentSrc===selected);",
+  "   afterPaint(()=>stillSelected('photo',i)&&painted());",
   "  }",
   " }else if(!kind)afterPaint(()=>!window.__taleraTimelineRuntime?.currentMemory?.()?._zeroFrames?.length);",
   "};",
@@ -619,8 +640,14 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   "const raised=()=>document.body.classList.contains('talera-v18-reading')||",
   " !!document.querySelector('.memory-space.talera-v26-reading');",
   "const typing=()=>!!document.activeElement?.closest?.('input,textarea,[contenteditable=true]');",
+  // The existing introduction is for idle viewing, not a slideshow or
+  // a narration waiting for the browser's normal one-tap audio permission.
+  "const playbackBusy=()=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();",
+  " if(!m||m._photoLoading||!coverReady&&entryCover)return true;",
+  " if(m._zeroItems?.some(item=>item.kind==='audio')){const audio=$('talera-f5-shared-audio');if(!audio||!audio.ended)return true;}",
+  " return (m.photos?.length||0)>1;};",
   "function checkPromo(){syncNodes();if(!overlay)return;",
-  " if(!promoDue||promoSeen()||activeMedia()||unfinished.size||raised()||typing()||!overlay.hidden)return;",
+  " if(!promoDue||promoSeen()||activeMedia()||unfinished.size||playbackBusy()||raised()||typing()||!overlay.hidden)return;",
   " promoDue=false;promo.hidden=false;",
   "}",
   "document.addEventListener('play',e=>{if(e.target.matches?.('audio,video'))unfinished.add(e.target)},true);",
@@ -646,8 +673,13 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
  const firstVisualIndex=share.manifest?.items?.findIndex(item=>
   item.kind==='photo'||item.kind==='video')??-1;
  const firstPoster=posters.find(p=>p.mediaIndex===firstVisualIndex);
- const firstFrameImage=firstPoster?escapeHtml(pagePath)+'/poster/'+firstPoster.mediaIndex:
-  (share.hasPhoto?escapeHtml(pagePath)+'/photo':null);
+ // Photos must be shown only by TALERA's existing fitted photo stage. A
+ // second object-fit:cover photo causes the large zoom/crop jump on iPhone.
+ // Keep the proven real-video poster handoff only for a first video, not
+ // a different later photo; narrated content waits for its native cue.
+ const firstIsVideo=firstVisualIndex>=0&&share.manifest.items[firstVisualIndex]?.kind==='video';
+ const firstFrameImage=firstIsVideo&&firstPoster&&!share.hasAudio?
+  escapeHtml(pagePath)+'/poster/'+firstPoster.mediaIndex:null;
  const hasVisual=!!(share.hasPhoto||share.hasVideo);
  const bootstrap='<style id="talera-guest-first-frame-bootstrap">'+
   'html:not([data-talera-present-reading="true"]){background-color:var(--talera-guest-edge-top,#17344a)!important}'+

@@ -52,13 +52,18 @@ export function installInternalPresentation(html,route){
  // Keep the complete owner boot block intact, including bounded prewarm and
  // registration. The received route instead locks the same runtime to one
  // independently verified local row before its original hydrate/activate.
- patch('   const center=selected?.ms??runtime.currentMemory()?.ms??Date.now();',String.raw`   if(receivedProjection){
-     if(!selected)throw Error('RECEIVED_MISSING');
-     selected._taleraReceived=true;
+ patch('   const center=selected?.ms??runtime.currentMemory()?.ms??Date.now();',String.raw`   if(receivedProjection||window.TaleraGuestOneMemory){
+     if(!selected||(!receivedProjection&&memories.length!==1))throw Error('RECEIVED_MISSING');
+     if(receivedProjection)selected._taleraReceived=true;
+     // The current shared performance guard only hydrates its active
+     // memory (or a verified internal receipt). Lock the guest first, so
+     // the one permitted memory is active before its original media read.
+     if(!receivedProjection)runtime.restrictToMemory(selected);
      await hydrate(selected);
-     runtime.restrictToMemory(selected);
+     if(receivedProjection)runtime.restrictToMemory(selected);
      activate(selected);
      if(runtime.currentMemory()?.id!==selected.id||selected._photoLoading)throw Error('RECEIVED_NOT_OPEN');
+     if(receivedProjection){
      window.__taleraReceivedReady();
      await new Promise(requestAnimationFrame);
      const markVisible=async()=>{
@@ -68,6 +73,7 @@ export function installInternalPresentation(html,route){
      };
      if(document.visibilityState==='visible')await markVisible();
      else document.addEventListener('visibilitychange',markVisible);
+     }
    }else{
    const center=selected?.ms??runtime.currentMemory()?.ms??Date.now();`);
  patch('     if(visible?._taleraLocal)await hydrate(visible);\n   }','     if(visible?._taleraLocal)await hydrate(visible);\n   }\n   }');

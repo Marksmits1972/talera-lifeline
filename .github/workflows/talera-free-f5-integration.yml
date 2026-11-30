@@ -335,7 +335,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && (github.event.head_commit.message == 'Wait until real held contact test requests are continued before unroute' || github.event.head_commit.message == 'Validate exact Mine sheet candidate against protected integral performance baseline') && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && (github.event.head_commit.message == 'Wait until real held contact test requests are continued before unroute' || (github.event.head_commit.message == 'Validate exact Mine sheet candidate against protected integral performance baseline' || github.event.head_commit.message == 'Test integrated secure WhatsApp playback without publication')) && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -408,6 +408,48 @@ jobs:
             if [ "$sample" = candidate ] && { [ "$chromium_result" != 0 ] || [ "$webkit_result" != 0 ]; }; then candidate_result=1; fi
           done
           exit "$candidate_result"
+
+  f5_guest_actual_playback:
+    name: Verify secure guest playback in the same Free package (Chromium and WebKit)
+    needs: f5_candidate_package
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && needs.f5_candidate_package.result == 'success' && github.event.head_commit.message != 'test-TALERA-free-presentation-only-video-runtime-id-20261128' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: talera-free-f5-candidate-package
+          path: ${{ runner.temp }}/guest-candidate
+      - name: Verify exact commit and package SHA256 before independent tests
+        env:
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.f5_candidate_package.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/guest-candidate"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(cat "$out/source.sha")" = "$GITHUB_SHA"
+          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA256"
+          (cd "$out" && sha256sum -c archive.sha256)
+          tar -xzf "$out/candidate.tar.gz"
+      - name: Real Chromium and WebKit playback using the authorized one-memory link
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium webkit
+          result=0
+          TALERA_GUEST_PLAYBACK_BROWSER=chromium node r20-dev/free-10m-f5/f5-guest-playback.browser.test.mjs || result=1
+          TALERA_GUEST_PLAYBACK_BROWSER=webkit node r20-dev/free-10m-f5/f5-guest-playback.browser.test.mjs || result=1
+          exit "$result"
 
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell

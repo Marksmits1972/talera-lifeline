@@ -3178,6 +3178,89 @@ try{
          await window.TaleraMemories?.remove?.(id);
        },untitledId).catch(()=>{});
      }
+     // Actual secure guest playback, not only a markup or media-count test.
+     // A two-photo share must use the ordinary engine's original timer and
+     // touch controller, and must never show a different cover while swiping.
+     await sharePage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+     await sharePage.waitForFunction(()=>typeof window.TaleraMemories?.save==='function',null,{timeout:20000});
+     const albumId=await sharePage.evaluate(async()=>{
+       const files=[];
+       for(const [color,name] of [['#3157a2','wide-first.png'],['#ad5041','tall-second.png']]){
+         const canvas=document.createElement('canvas');
+         canvas.width=name.startsWith('wide')?240:96;canvas.height=name.startsWith('wide')?96:240;
+         const c=canvas.getContext('2d');c.fillStyle=color;c.fillRect(0,0,canvas.width,canvas.height);
+         c.fillStyle='#fff';c.fillRect(8,8,20,30);
+         const b=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+         files.push(new File([b],name,{type:'image/png'}));
+       }
+       return (await window.TaleraMemories.save({title:'SYNTHETIC GUEST PHOTO CYCLE',
+         date:'2007-04-06',text:'Two ordered photos',narrationCues:[]},files)).id;
+     });
+     try{
+       await sharePage.goto(origin+'/present?memory='+encodeURIComponent(albumId),{waitUntil:'domcontentloaded'});
+       await sharePage.waitForFunction(id=>{
+         const m=window.__taleraTimelineRuntime?.currentMemory?.();return m?.storyId===id&&!m._photoLoading&&m.photos.length===2;
+       },albumId,{timeout:20000});
+       await sharePage.locator('#talera-clean-social [data-action=share]').waitFor({state:'visible',timeout:16000});
+       await sharePage.locator('#talera-clean-social [data-action=share]').click();
+       await sharePage.waitForFunction(()=>!!document.querySelector('#talera-clean-overlay:not([hidden]) [data-action=prepare]'),null,{timeout:16000});
+       await sharePage.locator('#talera-clean-overlay [data-action=message-standard]').click();
+       await sharePage.locator('#talera-clean-consent').check();
+       await sharePage.locator('#talera-clean-overlay [data-action=prepare]').click();
+       await sharePage.waitForFunction(()=>!!document.querySelector('#talera-clean-overlay [data-action=send]:not([disabled])'),null,{timeout:45000});
+       const albumLink=createdLinks.at(-1);assert.equal(albumLink?.status,200);
+       await guest.addInitScript(()=>{
+         window.__taleraGuestReadyAt=0;
+         window.addEventListener('talera:guest-first-frame-ready',()=>{window.__taleraGuestReadyAt=performance.now()});
+       });
+       const opened=await openGuest(albumLink.link);assert.equal(opened.status(),200);
+       const entryHtml=await opened.text();
+       assert.ok(entryHtml.includes('<div id="taleraGuestEntryCover" aria-hidden="true"></div>'),
+         'A photo album may not paint a separate zoomed entry image');
+       await guest.waitForFunction(()=>{
+         const m=window.__taleraTimelineRuntime?.currentMemory?.();
+         return m?.photos?.length===2&&!m._photoLoading&&window.__taleraGuestReadyAt>0&&
+           !document.getElementById('taleraGuestEntryCover');
+       },null,{timeout:20000});
+       const idx=()=>guest.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex);
+       const expectIndex=index=>guest.waitForFunction(index=>window.__taleraTimelineRuntime.currentMemory()?._photoIndex===index,index,{timeout:15000});
+       assert.equal(await idx(),0,'The first visible original is the first album photo');
+       const selected=await guest.evaluate(()=>window.__taleraTimelineRuntime.currentMemory().id);
+       const stage=await guest.locator('#photoStage').boundingBox();assert.ok(stage?.height>400);
+       const x=Math.round(stage.x+stage.width*.5),y=Math.round(stage.y+stage.height*.58);
+       await expectIndex(1);
+       const elapsed=await guest.evaluate(()=>performance.now()-window.__taleraGuestReadyAt);
+       assert.ok(elapsed>=9500&&elapsed<15500,'Ten-second automatic advance starts after actual first frame: '+elapsed);
+       assert.equal(await guest.locator('#taleraNativeInvite').isHidden(),true,'Introduction cannot interrupt a running album');
+       await guest.touchscreen.tap(x,y);await expectIndex(0);
+       await guest.mouse.move(x,y);await guest.mouse.down();await guest.waitForTimeout(2200);
+       await guest.mouse.up();
+       await guest.locator('#talera-ordinary-pause-indicator').waitFor({state:'visible',timeout:2500});
+       await guest.waitForTimeout(10500);assert.equal(await idx(),0,'Hold and release must stay paused across a whole interval');
+       await guest.touchscreen.tap(x,y);await expectIndex(1);
+       assert.equal(await guest.locator('#talera-ordinary-pause-indicator').count(),0);
+       // No other story may be previewed, even temporarily, by a horizontal drag.
+       await guest.mouse.move(x,y);await guest.mouse.down();await guest.mouse.move(x-90,y,{steps:8});
+       assert.equal(await guest.evaluate(()=>!!window.__taleraBandRolling),false,'No neighbouring story wheel for one permitted memory');
+       assert.equal(await idx(),1);await guest.mouse.up();await guest.waitForTimeout(300);assert.equal(await idx(),1);
+       assert.equal(await guest.evaluate(()=>window.__taleraTimelineRuntime.currentMemory().id),selected);
+       await guest.evaluate(()=>{
+         Object.defineProperty(document,'hidden',{value:true,configurable:true});
+         document.dispatchEvent(new Event('visibilitychange'));
+       });
+       await guest.waitForTimeout(200);
+       await guest.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
+       assert.equal(await guest.evaluate(()=>!!window.__taleraSharePauseActive),false,'Background must not permanently lock guest playback');
+       await expectIndex(0);
+       assert.equal(await guest.evaluate(async()=> (await window.TaleraMemories.list()).length),1);
+       assert.equal(await guest.locator('#taleraNativeInvite').isHidden(),true);
+       assert.equal(await sharePage.evaluate(async token=>(await fetch('/api/shares/'+token+'/revoke',
+         {method:'POST',credentials:'same-origin'})).status,albumLink.id),200);
+       assert.equal((await guestRequest.get(albumLink.link+'/media/0/0')).status(),404);
+       console.log('TALERA_GUEST_ORDINARY_FIRST_FRAME_TEN_SECOND_TAP_HOLD_SWIPE_RESUME_PASS',JSON.stringify({elapsed,photos:2,originalEngine:true,iphoneAccepted:false}));
+     }finally{
+       await sharePage.evaluate(async id=>{await window.TaleraMemories?.remove?.(id)},albumId).catch(()=>{});
+     }
      // A real original-library story with multiple photos, its own voice
      // and video files, and time-coded narration must share ALL file bytes
      // in the original order, not a reduced poster snapshot.
@@ -3192,13 +3275,14 @@ try{
          const b=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
          return new File([b],name,{type:'image/png'});
        };
-       const wav=new Uint8Array(844),v=new DataView(wav.buffer);
+       const samples=8000*9,wav=new Uint8Array(44+samples*2),v=new DataView(wav.buffer);
        const word=(at,s)=>{for(let i=0;i<s.length;i++)wav[at+i]=s.charCodeAt(i)};
-       word(0,'RIFF');v.setUint32(4,836,true);word(8,'WAVE');
+       word(0,'RIFF');v.setUint32(4,wav.length-8,true);word(8,'WAVE');
        word(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);
        v.setUint16(22,1,true);v.setUint32(24,8000,true);
        v.setUint32(28,16000,true);v.setUint16(32,2,true);
-       v.setUint16(34,16,true);word(36,'data');v.setUint32(40,800,true);
+       v.setUint16(34,16,true);word(36,'data');v.setUint32(40,wav.length-44,true);
+       for(let i=0;i<samples;i++)v.setInt16(44+i*2,Math.round(900*Math.sin(i*2*Math.PI*220/8000)),true);
        const video=new Uint8Array(2*1048576+37);
        video.set(new TextEncoder().encode('ftyp'),4);
        const files=[await photo('#bd2d57','first.png'),
@@ -3316,6 +3400,35 @@ try{
        assert.equal(opened.status(),200);
        await guest.waitForFunction(()=>window.__taleraTimelineRuntime?.currentMemory?.()?._taleraLocal,
          null,{timeout:22000});
+       // Unlike the former byte-only test, verify the native audio clock and
+       // the original second cue on the same claimed capability, including
+       // a visibility interruption and resume without resetting its clock.
+       await guest.waitForFunction(()=>{
+         const a=document.getElementById('talera-f5-shared-audio');
+         const p=document.querySelector('.talera-independent-narrator-photo');
+         return !!a&&p?.complete&&p.naturalWidth>0&&!document.getElementById('taleraGuestEntryCover');
+       },null,{timeout:18000});
+       const vstage=await guest.locator('#photoStage').boundingBox();
+       if(await guest.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused))
+         await guest.touchscreen.tap(Math.round(vstage.x+vstage.width*.5),Math.round(vstage.y+vstage.height*.58));
+       await guest.waitForFunction(()=>document.getElementById('talera-f5-shared-audio')?.currentTime>.12,null,{timeout:8000});
+       const before=await guest.evaluate(()=>{
+         const a=document.getElementById('talera-f5-shared-audio');window.__taleraGuestOriginalVoice=a;
+         Object.defineProperty(document,'hidden',{value:true,configurable:true});
+         document.dispatchEvent(new Event('visibilitychange'));return a.currentTime;
+       });
+       await guest.waitForTimeout(150);
+       assert.equal(await guest.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused),true);
+       await guest.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
+       await guest.waitForFunction(t=>{const a=document.getElementById('talera-f5-shared-audio');return a===window.__taleraGuestOriginalVoice&&a.currentTime>t+.08},before,{timeout:8000});
+       await guest.waitForFunction(()=>{
+         const m=window.__taleraTimelineRuntime.currentMemory(),a=document.getElementById('talera-f5-shared-audio');
+         const p=document.querySelector('.talera-independent-narrator-photo');
+         return a.currentTime>=2.6&&p?.currentSrc===m._zeroFrames[1].url&&!p.hidden;
+       },null,{timeout:8000});
+       assert.equal(await guest.evaluate(()=>!!window.__taleraSharePauseActive),false);
+       assert.equal(await guest.locator('#taleraNativeInvite').isHidden(),true);
+       console.log('TALERA_GUEST_NATIVE_NARRATION_CUE_VISIBILITY_RESUME_PASS');
        const copy=await guest.evaluate(async()=>{
          const rows=await window.TaleraMemories.list();
          const selected=rows[0],hashes=[];
@@ -3386,16 +3499,17 @@ try{
            frame.kind=oldKind;m.photos[0]=prior;m._photoIndex=oldIndex;
          }
        });
-       assert.deepEqual(posterGuard,{fallback:true,placeholderHidden:true,
-         storyStillAvailable:true},
-         'No oversized VIDEO placeholder; original text remains available during video');
+       assert.equal(posterGuard.fallback,false,
+         'The ordinary guest-video fallback may not hide the independent narrator');
+       assert.equal(posterGuard.storyStillAvailable,true,
+         'Original story remains available during narration');
        await guest.waitForTimeout(280);
        assert.equal(await guest.evaluate(()=>document.documentElement.classList.contains(
          'talera-guest-video-fallback')),false,
          'Guest photo must remain visible after the video placeholder is gone');
        // Safari moves to WhatsApp/background without always sending a full
        // unload; stop the original narrator AND its separate shared audio.
-       const stopped=await guest.evaluate(()=>{
+       const stopped=await guest.evaluate(async()=>{
          const audio=window.__taleraF5SharedAudible?.get?.();
          let stops=0;
          if(audio){
@@ -3403,13 +3517,13 @@ try{
            audio.pause=()=>{stops++;return native()};
          }
          Object.defineProperty(document,'hidden',{value:true,configurable:true});
-         try{document.dispatchEvent(new Event('visibilitychange'))}
+         try{document.dispatchEvent(new Event('visibilitychange'));await Promise.resolve()}
          finally{delete document.hidden}
          return {stopState:window.__taleraSharePauseActive===true,
            sharedSoundPaused:!!audio?.paused,stops};
        });
-       assert.ok(stopped.stopState&&stopped.sharedSoundPaused&&stopped.stops>0,
-         'Hidden guest must stop both the video and shared narrator audio');
+       assert.ok(!stopped.stopState&&stopped.sharedSoundPaused&&stopped.stops>0,
+         'Hidden guest must pause both media without permanently disabling native playback');
        console.log('TALERA_GUEST_VIDEO_PLACEHOLDER_AND_BACKGROUND_AUDIO_STOP_PASS',
          JSON.stringify({videoLabelHidden:true,sharedAudioStopped:true,
            guestEditorBlocked:true,realIphoneAccepted:false}));

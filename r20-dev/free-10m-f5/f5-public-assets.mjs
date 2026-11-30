@@ -2051,6 +2051,7 @@ function installOrdinaryPhotoPause(html){
   function ordinaryPhotoEligible(memory){
     return Boolean(ordinaryMemory(memory)&&memory._taleraLocal&&
       runtime.currentMemory()?.id===memory.id&&
+      !(window.TaleraGuestOneMemory&&document.getElementById('taleraGuestEntryCover'))&&
       !runtime.isMoving()&&!window.__taleraBandRolling&&!window.__taleraSharePauseActive&&
       memory.photos?.length&&memory._zeroFrames?.[memory._photoIndex||0]?.kind==='photo');
   }
@@ -2102,7 +2103,7 @@ function installOrdinaryPhotoPause(html){
  once('  function showPhoto(memory,index,manual=false){\n    if(window.__taleraSharePauseActive)return;',
       '  function showPhoto(memory,index,manual=false){\n    if(window.__taleraSharePauseActive||ordinaryHeldPhotoId===memory?.id||ordinaryPausedPhotoId===memory?.id)return;','PHOTO_GUARD');
  once('    if(window.__taleraSharePauseActive)return;\n    if(!ordinaryMemory(memory)||runtime.currentMemory()?.id!==memory.id||\n       runtime.isMoving()',
-      '    if(window.__taleraSharePauseActive||ordinaryHeldPhotoId===memory?.id||ordinaryPausedPhotoId===memory?.id)return;\n    if(!ordinaryMemory(memory)||runtime.currentMemory()?.id!==memory.id||\n       runtime.isMoving()','TIMER_GUARD');
+      '    if(window.__taleraSharePauseActive||ordinaryHeldPhotoId===memory?.id||ordinaryPausedPhotoId===memory?.id)return;\n    if(window.TaleraGuestOneMemory&&document.getElementById(\'taleraGuestEntryCover\'))return;\n    if(!ordinaryMemory(memory)||runtime.currentMemory()?.id!==memory.id||\n       runtime.isMoving()','TIMER_GUARD');
  once('      if(token!==ownSerial||runtime.currentMemory()?.id!==id||\n         !ordinaryMemory(memory)||memory.photos[next]!==src)return;',
       '      if(token!==ownSerial||runtime.currentMemory()?.id!==id||\n         ordinaryHeldPhotoId===id||ordinaryPausedPhotoId===id||\n         !ordinaryMemory(memory)||memory.photos[next]!==src)return;','DECODE_GUARD');
  once('    if(changed){ownSerial++;clearAuto();\n      // An ordinary-to-ordinary swipe',
@@ -2110,9 +2111,17 @@ function installOrdinaryPhotoPause(html){
  once('    ownSerial++;clearAuto();closeOrdinaryVideo(true);\n  });\n  window.addEventListener',
       '    clearOrdinaryUserPause();ownSerial++;clearAuto();closeOrdinaryVideo(true);\n  });\n  window.addEventListener','TIMELINE_MOTION');
  once("    if(document.hidden){ownSerial++;clearAuto();closeOrdinaryVideo();}",
-      "    if(document.hidden){ordinaryHeldPhotoId=null;ownSerial++;clearAuto();closeOrdinaryVideo();}",'BACKGROUND');
+      "    if(document.hidden){ordinaryHeldPhotoId=null;ownSerial++;clearAuto();closeOrdinaryVideo();}\n    else if(window.TaleraGuestOneMemory&&!window.__taleraSharePauseActive){\n      const memory=currentMemory();\n      if(ordinaryMemory(memory)){window.__taleraOrdinaryActivate(memory);scheduleAuto(memory)}\n    }",'BACKGROUND');
+ once("  surface.addEventListener('pointerdown',clearAuto,{passive:true});",
+      "  window.addEventListener('talera:guest-first-frame-ready',()=>{if(window.TaleraGuestOneMemory)scheduleAuto(currentMemory())});\n  surface.addEventListener('pointerdown',clearAuto,{passive:true});",'GUEST_FIRST_VISIBLE_TIMER');
  once("    if(event.detail&&event.detail.active)clearAuto();\n    else scheduleAuto(currentMemory());",
       "    if(event.detail&&event.detail.active){clearOrdinaryUserPause();clearAuto()}\n    else scheduleAuto(currentMemory());",'WHEEL_MOTION');
+ // A capability page has one memory, not a book of neighbouring memories.
+ // Keep its original reader and photo gestures; never preview a different
+ // cover on a horizontal drag that cannot navigate to another memory.
+ once('    if(isControl(e)||state.drag||!all().length||!runtime.currentMemory())return;',
+      '    if(window.TaleraGuestOneMemory||isControl(e)||state.drag||!all().length||!runtime.currentMemory())return;',
+      'GUEST_ONE_MEMORY_NO_BOOK_SWIPE');
  // Replace only the pre-existing photo tap gesture, leaving native wheel,
  // reading, timeline and video/narrator controls untouched.
  const start='<script id="talera-v61-presentation-photo-r20">';
@@ -2123,7 +2132,7 @@ function installOrdinaryPhotoPause(html){
    previous.includes('function selectAfterPointerRelease')&&previous.includes('m._zeroItems?.some'),'ORDINARY_PHOTO_GESTURE_DRIFT');
  const gesture=String.raw`(()=> {
 'use strict';
-if(!['/','/mijn-leven','/present','/present/'].includes(location.pathname))return;
+if(!window.TaleraGuestOneMemory&&!['/','/mijn-leven','/present','/present/'].includes(location.pathname))return;
 const runtime=()=>window.__taleraTimelineRuntime;
 const control=()=>window.__taleraOrdinaryPhotoGesture;
 const interactive='button,a,input,select,textarea,video,audio,nav,.timeline,[role="button"],.memory-sheet,.talera-share-shell,.talera-memory-tools,[role="dialog"]';
@@ -2178,7 +2187,10 @@ document.addEventListener('pointerup',e=>{
  // Consume only the actual long-press or a valid photo action. An ordinary
  // single-photo story tap (including the next tap after loupe close) remains native.
  if(g.long){consumed={at:performance.now(),x:e.clientX,y:e.clientY};return}
- if(g.moved||Math.hypot(e.clientX-g.x,e.clientY-g.y)>12)return;
+ if(g.moved||Math.hypot(e.clientX-g.x,e.clientY-g.y)>12){
+   if(window.TaleraGuestOneMemory)consumed={at:performance.now(),x:e.clientX,y:e.clientY};
+   return;
+ }
  const m=photoMemory(e,false);
  if(m?.id!==g.id||!control()?.shouldHandleTap(g.id))return;
  consumed={at:performance.now(),x:e.clientX,y:e.clientY};

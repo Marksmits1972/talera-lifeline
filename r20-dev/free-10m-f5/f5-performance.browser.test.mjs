@@ -203,6 +203,49 @@ try{
     }catch(error){backError=error.message.slice(0,220);failures.push(Error('Existing browser-back Home failed: '+backError))}
     const afterHistory=await page.evaluate(()=>({document:window.__perfDocument,path:location.pathname,heroReady:!!document.getElementById('heroImage')?.naturalWidth})).catch(()=>null);
     console.log('TALERA_PERFORMANCE_BROWSER_BACK',JSON.stringify({sample,engine,count,backMs,backError,heroCorrect:!!hero&&!backError,sameDocument:beforeHistory?.token===afterHistory?.document?.token,beforeHistory,afterHistory}));
+    // Sustained work on the same real timeline and all 120 stored photos.
+    // Keep one presentation document alive; observe quiescent URL counts
+    // and Linux process snapshots, not a peak or physical iPhone RAM limit.
+    await page.goto(origin+'/present?memory='+encodeURIComponent(selected),{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(presentReady,selected,{timeout:30000});
+    await wait(1000);
+    const sustainedBefore={counts:await page.evaluate(()=>({...window.__perfCounts})),native:browserMemory()};
+    const sustainedRounds=[];
+    for(let round=0;round<5;round++){
+     const seq=Array.from({length:100},(_,i)=>fixture.ids[(i*37+round*59)%fixture.ids.length]);
+     if(round===4)seq[seq.length-1]=selected;
+     const start=performance.now();
+     await page.evaluate(async ids=>{
+      const rt=window.__taleraTimelineRuntime;
+      for(const id of ids){
+       const m=rt.findMemory({storyId:id});if(!m)throw Error('Sustained timeline catalog lost '+id);
+       rt.setCenter(m.ms);rt.writeMemory(m);rt.draw();
+       await new Promise(requestAnimationFrame);
+      }
+     },seq);
+     const finalId=seq.at(-1);
+     await page.waitForFunction(presentReady,finalId,{timeout:30000});
+     const correctPixel=await page.evaluate(id=>{
+      const m=window.__taleraTimelineRuntime.currentMemory();
+      if(m.storyId!==id)throw Error('Sustained timeline selected wrong story');
+      const img=[...document.querySelectorAll('#photoStage img')].find(x=>x.src===m.image&&x.complete&&x.naturalWidth);
+      const c=document.createElement('canvas');c.width=c.height=1;const ctx=c.getContext('2d');
+      ctx.drawImage(img,0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3);
+     },finalId);
+     const expected=[(fixture.ids.indexOf(finalId)*37)%255,60,160];
+     assert.ok(correctPixel.every((v,i)=>Math.abs(v-expected[i])<12),'Wrong selected original pixels after sustained switches');
+     const readyMs=performance.now()-start;
+     await wait(1000);
+     const counts=await page.evaluate(()=>({...window.__perfCounts}));
+     sustainedRounds.push({round:round+1,steps:seq.length,readyMs,counts,native:browserMemory(),correctPixels:true});
+    }
+    const last=await page.evaluate(async id=>{
+     const row=await window.TaleraMemories.get(id),file=await window.TaleraMemories.blob(row.items[0].key);
+     return {id:row.id,key:row.items[0].key,sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
+    },selected);
+    assert.deepEqual(last,{id:selected,key:fixture.key,sha:fixture.sha},'Selected stored original changed after sustained switching');
+    console.log('TALERA_PERFORMANCE_SUSTAINED_SWITCHES',JSON.stringify({sample,engine,count,totalSteps:500,before:sustainedBefore,rounds:sustainedRounds,finalOriginalIdAndShaExact:true,physicalIphone:false,peak:false}));
+    if(sample==='candidate')assert.ok(sustainedRounds.every(r=>r.counts.urlsLive<=18),'Quiescent presentation object URL bound exceeded during sustained switching');
     if(sample==='candidate'){
      // Candidate-only lifecycle regression AFTER all comparable measurements.
      // Same authenticated product, actual store, actual optional native video.

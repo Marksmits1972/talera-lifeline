@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const widths=[[1024,768],[1366,768],[1920,1080]];
 const close=(a,b,tolerance=3)=>Math.abs(a-b)<=tolerance;
 // Actual existing navigation, not a direct goto that would miss a broken click.
-async function verifyPresentationTellEntry(page,origin,kind){
+async function verifyPresentationTellEntry(page,origin,kind,expectedDraftId){
  const tell=page.locator('nav[data-i18n-aria-label="core.present.navAria"] .tell');
  await tell.waitFor({state:'visible'});
  const target=origin+'/tell';
@@ -14,6 +14,15 @@ async function verifyPresentationTellEntry(page,origin,kind){
   tell.click()
  ]);
  assert.equal(response.status(),200,'Existing /tell shell response: '+kind);
+ // A previously created voice draft must survive and open the original
+ // drafts overview instead of being discarded to force an empty start.
+ if(expectedDraftId){
+  const drafts=page.locator('#cards .card[data-group]');
+  await drafts.first().waitFor({state:'visible'});
+  assert.deepEqual(await drafts.evaluateAll(rows=>rows.map(row=>row.dataset.group)),[expectedDraftId],'Existing draft survives Tell navigation: '+kind);
+  assert.equal(await page.locator('.work.talera-r16-editor').count(),0,'Selected published memory is not opened for edit');
+  await page.locator('#back').click();
+ }
  await page.locator('#without').waitFor({state:'visible'});
  await page.locator('.talera-memory-entry:has(#photoInput)').waitFor({state:'visible'});
  assert.equal(new URL(page.url()).search,'','No obsolete query and no unintended edit: '+kind);
@@ -122,6 +131,16 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   assert.equal(await page.locator('.talera-voice-orb').count(),1,'Idle voice-only visualization');
   assert.equal(await page.locator('#taleraV61RecStop').isVisible(),false,'Never start recording without a separate action');
   await page.locator('#taleraV61RecClose').click();
+  await page.locator('#taleraV61RecControls').waitFor({state:'hidden'});
+  // Preserve this independent draft. The original editor intentionally
+  // opens its overview on the next visit when drafts already exist.
+  await page.locator('#back').click();
+  const voiceDraft=page.locator('#cards .card[data-group]');
+  await voiceDraft.waitFor({state:'visible'});
+  const voiceDraftId=await voiceDraft.getAttribute('data-group');
+  assert.ok(voiceDraftId,'Voice-only draft exists before navigation');
+  await page.locator('#back').click();
+  await page.locator('#without').waitFor({state:'visible'});
   const id=await page.evaluate(async()=>{
    // Distinct portrait, landscape and square photos make the existing
    // random Home image and first presentation frame visibly distinguishable.
@@ -267,7 +286,7 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    return m?.storyId===id&&state?.memoryId===String(m.id)&&['ready','error'].includes(state.status);
   },id,{timeout:20000});
   await settleNavigation();
-  await verifyPresentationTellEntry(page,origin,'signed-in-desktop');
+  await verifyPresentationTellEntry(page,origin,'signed-in-desktop',voiceDraftId);
   await page.waitForFunction(async id=>!!window.TaleraMemories?.list&&
    (await window.TaleraMemories.list()).some(row=>row.id===id),id);
   // Verify the real original edit route with the same synthetic memory.

@@ -572,7 +572,7 @@ try{
       // adjacent video memories like the presentation timeline may.
       const photoId=fixture.ids[0];
       await page.goto(origin+'/tell?edit='+encodeURIComponent(photoId),{waitUntil:'domcontentloaded'});
-      await page.waitForFunction(()=>typeof window.TaleraLibrary?.blob==='function',null,{timeout:10000});
+      await page.waitForFunction(()=>typeof (window.TaleraLibrary||window.TaleraMemories)?.blob==='function',null,{timeout:10000});
       // Never remove real product players to manufacture a quiet result.
       // Allow any existing optional native work to release on its own.
       await page.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>v.currentSrc&&!v.ended),null,{timeout:12000}).catch(()=>null);

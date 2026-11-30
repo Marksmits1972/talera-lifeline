@@ -15,7 +15,8 @@ export async function diagnoseLocalNativeOriginal(page,key){
  return page.evaluate(async key=>{
   const existing=[...document.querySelectorAll('video')].filter(v=>v.currentSrc&&!v.ended);
   if(existing.length)return {skipped:'active-native-resource',existing:existing.map(v=>({ready:v.readyState,paused:v.paused,network:v.networkState}))};
-  const original=await window.TaleraLibrary?.blob(key);
+  const gateway=window.TaleraLibrary||window.TaleraMemories;
+  const original=await gateway?.blob(key);
   if(!(original instanceof Blob))return {error:'missing-exact-library-original'};
   const prefix=await original.slice(0,32).arrayBuffer();
   const suffix=await original.slice(Math.max(0,original.size-32)).arrayBuffer();

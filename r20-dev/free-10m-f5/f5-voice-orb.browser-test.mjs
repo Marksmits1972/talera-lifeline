@@ -250,13 +250,13 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
       draw.fillRect(0,0,80,80);return c.toDataURL('image/png').split(',')[1];
     }));
     await page.locator('#photoInput').setInputFiles(images.map((image,i)=>({name:'rec-action-'+i+'.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})));
-    const snapshot=()=>page.evaluate(async()=>{
+    const snapshot=(target=page)=>target.evaluate(async()=>{
       const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
       const g=d.catalog.find(g=>g.media.length===5);
       if(!g)return null;
       const original=key=>d.originals.find(([k])=>k===key)?.[1];
       const digest=async key=>{const b=original(key);if(!(b instanceof Blob))throw Error('Missing original');return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
-      return {id:g.id,media:g.media,photos:await Promise.all(g.media.map(digest)),voice:g.voice||null,voiceHash:g.voice?await digest(g.voice):null};
+      return {id:g.id,media:g.media,photos:await Promise.all(g.media.map(digest)),voice:g.voice||null,voiceHash:g.voice?await digest(g.voice):null,voiceCues:g.voiceCues||[],voiceDurationMs:g.voiceDurationMs||0,voiceWave:g.voiceWave||[]};
     });
     // waitForFunction treats a Promise itself as truthy in some browser
     // runners. Poll the real asynchronous IndexedDB result on the test side,
@@ -296,5 +296,31 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     assert.equal(backSaved.id,before.id);assert.deepEqual(backSaved.media,before.media);assert.deepEqual(backSaved.photos,before.photos);
     assert.ok(backSaved.voice&&backSaved.voice!==after.voice&&backSaved.voiceHash,'Back in active capture saves before returning');
     console.log('TALERA_RECORDER_PRIMARY_ACTION_BACK_AND_VOICE_CARD_PASS',JSON.stringify({voiceOnly:true,fivePhotoMemory:true,back:true,directDone:true,explicitStop:true,originalMediaIdsAndBytes:true,viewports:[320,390,430],physicalIphoneAccepted:false}));
+    // A browser tab closed during a new recording is an abrupt interruption,
+    // not the approved Done/Back action. Reopen the same authenticated
+    // origin in the same browser storage context, without clearing IndexedDB.
+    // This is a browser-level surrogate, NOT a real iPhone call/lock test.
+    const beforeInterruption=await snapshot();
+    assert.deepEqual(beforeInterruption,backSaved);
+    await page.locator('#speak').click();
+    await page.locator('#taleraV61RecStart').click();
+    await assertRecorderActions(page,'recording');
+    await page.waitForTimeout(1400);
+    assert.deepEqual(await snapshot(),beforeInterruption,'Unfinished capture must not replace a committed draft');
+    await page.close({runBeforeUnload:false});
+    const recoveredPage=await ctx.newPage();
+    await recoveredPage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await recoveredPage.waitForFunction(id=>typeof window.TaleraMemories?.draftReadPayload==='function'&&
+      (Array.from(document.querySelectorAll('[data-open]')).some(el=>el.getAttribute('data-open')===id)||
+       document.querySelectorAll('.talera-work-tiles .talera-v9-remove-media').length===5),beforeInterruption.id,{timeout:25000});
+    assert.deepEqual(await snapshot(recoveredPage),beforeInterruption,
+      'Abrupt close and reopen must preserve the last saved audio, cues, photo IDs and original bytes');
+    const recoverOpen=recoveredPage.locator('[data-open="'+beforeInterruption.id+'"]');
+    if(await recoverOpen.isVisible())await recoverOpen.click();
+    await recoveredPage.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .talera-v9-remove-media').length===5,null,{timeout:25000});
+    assert.ok(await recoveredPage.locator('#speak').isVisible(),'Reopened committed draft remains editable');
+    console.log('TALERA_ABRUPT_CAPTURE_CLOSE_DRAFT_READBACK_PASS',JSON.stringify({sameOrigin:true,sameStorageContext:true,
+      originalPhotoIdsAndBytes:true,priorVoiceIdAndBytes:true,priorCuesAndDuration:true,unfinishedReplacementNeverCommitted:true,
+      physicalIphoneAccepted:false}));
   }finally{await ctx.close()}
 }

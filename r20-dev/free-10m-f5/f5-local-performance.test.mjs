@@ -263,6 +263,49 @@ console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached p
 // Exact optional-poster functions serialized into the authenticated app.
 // A native file read may be canceled by pagehide while a real video starts.
 const posterSource=readFileSync(new URL('./f5-library-video-posters.mjs',import.meta.url),'utf8');
+// Execute the actual Home repair scheduler under a controlled clock. This
+// measures dispatch policy, not browser latency or native memory.
+const homePosterScheduler=slice(posterSource,' const queue=new Map(),checked=new Set()','\n}\nexport function installEditorPosterCycle');
+function homeRepairFixture(count,delayFirst=false){
+ let now=0,nextTimer=0,releaseFirst=null;const timers=new Map(),listeners={},checks=[];
+ const records=Array.from({length:count},(_,i)=>({key:'local-synthetic:'+i,kind:'video',size:32}));
+ const store={list:async()=>[{source:'pwa-local',items:records}],get:async()=>null,blob:async()=>{throw Error('No original read expected in healthy cache fixture')}};
+ const document={visibilityState:'visible',addEventListener:(name,fn)=>listeners[name]=fn};
+ const win={addEventListener:(name,fn)=>listeners[name]=fn};
+ const api=new Function('store','document','window','Date','setTimeout','clearTimeout','AbortController','owned','isVideo','active','snapshot','inspectPoster','rawBlob','makePoster','writeProven',
+  homePosterScheduler+';return {remaining:()=>queue.size,current:()=>job?.controller.signal}')(
+  store,document,win,{now:()=>now},(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,at:now+delay});return id},id=>timers.delete(id),AbortController,
+  row=>row.source==='pwa-local',item=>item.kind==='video',signal=>!signal?.aborted&&document.visibilityState!=='hidden',
+  key=>{checks.push({key,at:now});if(delayFirst&&checks.length===1)return new Promise(r=>releaseFirst=r);return Promise.resolve({poster:{}})},
+  async()=>({state:'good'}),x=>x,()=>{throw Error('Healthy cache must not decode')},()=>{throw Error('Healthy cache must not write')});
+ const flush=()=>new Promise(r=>setImmediate(r));
+ async function advanceTo(target){
+  for(let guard=0;guard<1000;guard++){
+   const pair=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+   if(!pair||pair[1].at>target){now=target;return}
+   timers.delete(pair[0]);now=pair[1].at;pair[1].fn();await flush();
+  }
+  throw Error('Background repair timer did not yield');
+ }
+ return {store,checks,api,advanceTo,input:(name,event={})=>listeners[name]?.(event),release:()=>releaseFirst({poster:{}}),flush};
+}
+{
+ const f=homeRepairFixture(120);await f.store.list();await f.advanceTo(250);assert.equal(f.checks.length,1);
+ f.input('pointerdown');await f.advanceTo(400);f.input('pointermove',{buttons:1});
+ await f.advanceTo(849);assert.equal(f.checks.length,1,'no repair dispatch during continuous active input');
+ await f.advanceTo(850);assert.equal(f.checks.length,2);
+ await f.advanceTo(11000);assert.equal(f.checks.length,120);assert.equal(f.api.remaining(),0);
+ assert.ok(f.checks.slice(1).every((v,i)=>v.at-f.checks[i].at>=80),'yield between healthy poster checks');
+}
+{
+ const f=homeRepairFixture(1,true);await f.store.list();await f.advanceTo(250);
+ const signal=f.api.current();assert.equal(signal.aborted,false);
+ await f.advanceTo(260);f.input('touchstart');assert.equal(signal.aborted,true);
+ f.release();await f.flush();assert.equal(f.api.remaining(),1,'interrupted repair remains eligible');
+ await f.advanceTo(709);assert.equal(f.checks.length,1);await f.advanceTo(710);
+ assert.equal(f.checks.length,2);assert.equal(f.api.remaining(),0);
+}
+console.log('TALERA_HOME_BACKGROUND_POSTER_INPUT_PRIORITY_PASS: 120 repairs spaced, continuous input defers dispatch, in-flight obsolete check canceled and safely retried');
 const posterRead=slice(posterSource,' let lifetime=new AbortController();',' // A neutral, near-uniform legacy image');
 const posterListeners={},posterReaders=[];
 class CancellableReader{

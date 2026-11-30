@@ -249,9 +249,84 @@ try{
      for(const flag of ['started','attached','aborted','detached','revoked','result','oldCoverUnchanged'])assert.equal(cancelled[flag],true,'Optional old poster '+flag+' failed');
      await page.waitForFunction(presentReady,selected,{timeout:15000});
      console.log('TALERA_PERFORMANCE_OPTIONAL_POSTER_ABORT',JSON.stringify({engine,actualNativeElement:true,...cancelled,nextOriginalCorrect:true}));
+     // The same cancelled synthetic video's missing sidecar is still in
+     // the real library. Observe a real hidden decoder on the actual Home
+     // while dispatching controlled scroll events, then allow repair again.
+     // This is a scheduling regression, not a touch-latency measurement.
+     await page.addInitScript(()=>{
+      if(location.pathname!=='/mijn-leven')return;
+      const state=window.__perfHomeRepairHold={inputEvents:0,lastInput:null,stopped:false,firstAttached:null,quietMs:null};
+      const input=()=>{state.inputEvents++;state.lastInput=performance.now();document.dispatchEvent(new Event('scroll'))};
+      const timer=setInterval(input,75);input();
+      setTimeout(()=>{clearInterval(timer);state.stopped=true},1400);
+      const observer=new MutationObserver(()=>{
+       const video=[...document.querySelectorAll('video[aria-hidden="true"]')].find(v=>v.getAttribute('src')?.startsWith('blob:'));
+       if(!video||state.firstAttached!==null)return;
+       state.firstAttached=performance.now();state.quietMs=state.firstAttached-state.lastInput;state.attachedAfterScrollStopped=state.stopped;
+       observer.disconnect();
+      });
+      observer.observe(document,{childList:true,subtree:true});
+     });
+     await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
+     await page.waitForFunction(homeReady,selected,{timeout:15000});
+     await page.waitForFunction(()=>window.__perfHomeRepairHold?.firstAttached!==null&&window.__perfHomeRepairHold?.firstAttached!==undefined,null,{timeout:20000});
+     const held=await page.evaluate(()=>window.__perfHomeRepairHold);
+     assert.ok(held.inputEvents>=10,'Controlled repeated scroll events missing');
+     assert.equal(held.attachedAfterScrollStopped,true,'Home launched an optional native decoder during active input');
+     assert.ok(held.quietMs>=420,'Home did not preserve a quiet interval before repair');
+     console.log('TALERA_PERFORMANCE_HOME_REPAIR_INPUT_PRIORITY',JSON.stringify({engine,actualNativeElement:true,controlledScrollEvents:true,...held}));
     }
    }
    if(count===6){
+    // Same genuine two-photo story and real short touch on both revisions.
+    // Capture actual compositor pixels, and separately report the in-page
+    // event-to-render-ready timestamp. Screenshot/automation overhead makes
+    // the external observation an upper bound, not an iPhone timing claim.
+    try{
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
+    const tapStory=await page.evaluate(async()=>{
+     const files=[];for(const [name,color] of [['tap-red','rgb(210,25,35)'],['tap-green','rgb(25,210,35)']]){
+      const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,240,240);
+      files.push(new File([await new Promise(r=>c.toBlob(r,'image/png'))],name+'.png',{type:'image/png'}));
+     }
+     const row=await window.TaleraMemories.save({title:'Technical short touch',date:'2024-12-31',text:'Synthetic only'},files);return row.id;
+    });
+    await page.goto(origin+'/present?memory='+encodeURIComponent(tapStory),{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();return m?.storyId===id&&!m._photoLoading&&m._photoIndex===0&&m.photos?.length===2&&m.photos.every(x=>x.startsWith('blob:'))},tapStory,{timeout:15000});
+    await page.waitForFunction(presentReady,tapStory,{timeout:15000});
+    const tapPoint=await page.evaluate(()=>{
+     const r=document.getElementById('photoStage').getBoundingClientRect(),c=document.getElementById('memoryCaption').getBoundingClientRect();
+     return {x:Math.round(r.left+r.width*.5),y:Math.round(Math.min(r.top+r.height*.36,c.top-18))};
+    });
+    const clip={x:tapPoint.x-4,y:tapPoint.y-4,width:8,height:8};
+    async function observedColor(){
+     const png=await page.screenshot({clip,animations:'allow'});
+     return page.evaluate(async data=>{const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(img,0,0,1,1);return [...x.getImageData(0,0,1,1).data].slice(0,3)},png.toString('base64'));
+    }
+    const firstDeadline=performance.now()+2000;let first;
+    do{first=await observedColor();if(first[0]>first[1]*1.7&&first[0]>first[2]*1.7)break;await wait(16)}while(performance.now()<firstDeadline);
+    assert.ok(first[0]>first[1]*1.7&&first[0]>first[2]*1.7,'Original red photo not rendered before touch');
+    await page.evaluate(()=>{
+     const state=window.__perfShortTap={inputAt:null,clickAt:null,readyAt:null,inputEvent:null,isTrusted:false};
+     const input=e=>{if(state.inputAt===null){state.inputAt=performance.now();state.inputEvent=e.type;state.isTrusted=e.isTrusted}};
+     document.addEventListener('pointerdown',input,{once:true,capture:true});document.addEventListener('touchstart',input,{once:true,capture:true});
+     document.addEventListener('click',()=>{state.clickAt=performance.now()},{once:true,capture:true});
+     const until=performance.now()+6000;
+     const frame=()=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();
+      if(state.inputAt!==null&&m?._photoIndex===1&&[...document.querySelectorAll('#photoStage img')].some(i=>i.src===m.image&&i.complete&&i.naturalWidth>0))state.readyAt=performance.now();
+      else if(performance.now()<until)requestAnimationFrame(frame);
+     };requestAnimationFrame(frame);
+    });
+    const tapStart=performance.now();await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    const samples=[];let green=false;
+    do{const pixels=await observedColor();samples.push({ms:Math.round(performance.now()-tapStart),pixels});green=pixels[1]>pixels[0]*1.7&&pixels[1]>pixels[2]*1.7;if(green)break;await wait(16)}while(performance.now()-tapStart<4000);
+    await page.waitForFunction(()=>window.__perfShortTap?.readyAt!==null&&window.__perfShortTap?.readyAt!==undefined,null,{timeout:2000});
+    const input=await page.evaluate(()=>window.__perfShortTap);
+    assert.ok(green&&input.isTrusted&&input.inputAt!==null&&input.readyAt!==null,'Real short touch did not show correct next photo');
+    console.log('TALERA_PERFORMANCE_REAL_SHORT_TOUCH',JSON.stringify({sample,engine,count,first,correctNextPixels:green,inPageMs:input.readyAt-input.inputAt,observedUpperBoundMs:samples.at(-1).ms,inputEvent:input.inputEvent,trusted:input.isTrusted,samples}));
+    }catch(error){failures.push(Error('Real short touch observation failed: '+error.message));console.log('TALERA_PERFORMANCE_REAL_SHORT_TOUCH',JSON.stringify({sample,engine,count,error:error.message.slice(0,200)}))}
+
     // Actual original 4K source, no app-side re-encoding. This test is
     // deliberately after the photo observations so those remain available.
     const filePath=path.join(dir,'synthetic-4k.mp4');

@@ -305,6 +305,20 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  };
  if(route!=='/mijn-leven')return; // no unrelated Home decoding in player/editor.
  const queue=new Map(),checked=new Set(),failures=new Map();let timer=null,job=null,suspended=document.visibilityState==='hidden';
+ // Background repair is the lowest priority. Give the current screen and
+ // native input a quiet window, and yield between even cheap healthy-cache
+ // inspections. No persistent timer/worker, no dropped repair or new store.
+ const quietMs=450,betweenChecksMs=80;
+ let quietUntil=0,nextCheckAt=0;
+ const deferForInput=()=>{
+  quietUntil=Date.now()+quietMs;
+  // Existing request/decoder cancellation. An already-issued IDB get may
+  // finish, but cannot launch an obsolete native decoder or cache write.
+  if(job&&!job.controller.signal.aborted)job.controller.abort();
+  // Do not scan a large queue or reset a timer on every pointermove.
+  // The scheduled callback rechecks quietUntil before dispatching work.
+  if(timer===null&&!job)schedule();
+ };
  const enqueue=(catalog,priority=false)=>{
   for(const row of catalog)if(owned(row))for(const item of row.items){
    if(!isVideo(item)||checked.has(item.key)||job?.key===item.key)continue;
@@ -319,11 +333,12 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
   if(suspended||job||!queue.size||!active())return;
   let at=Infinity;for(const entry of queue.values())at=Math.min(at,entry.at);
   if(timer!==null)clearTimeout(timer);
-  timer=setTimeout(()=>{timer=null;void next()},Math.max(0,at-Date.now()));
+  timer=setTimeout(()=>{timer=null;void next()},Math.max(0,Math.max(at,quietUntil,nextCheckAt)-Date.now()));
  }
  async function next(){
   if(suspended||job||!active()||!queue.size)return;
-  const now=Date.now();let ready=null;
+  const now=Date.now();if(now<quietUntil||now<nextCheckAt)return schedule();
+  let ready=null;
   for(const pair of queue)if(pair[1].at<=now&&(!ready||pair[1].priority&&!ready[1].priority)){ready=pair;if(pair[1].priority)break}
   if(!ready)return schedule();
   const [key,entry]=ready,item=entry.item;queue.delete(key);
@@ -348,7 +363,7 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
     const count=(failures.get(key)||0)+1;failures.set(key,count);
     if(count<3)queue.set(key,{...entry,at:Date.now()+[0,700,2200][count]});
    }
-   job=null;schedule();
+   job=null;nextCheckAt=Date.now()+betweenChecksMs;schedule();
   }
  }
  const list=store.list,get=store.get;
@@ -364,6 +379,11 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
   schedule();
  };
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')suspend();else resume()});
+ // Observe only; never prevent, consume or delay an actual user event.
+ const listen={capture:true,passive:true};
+ document.addEventListener('pointerdown',deferForInput,listen);
+ document.addEventListener('pointermove',event=>{if(event.buttons||event.pointerType==='touch')deferForInput()},listen);
+ for(const name of ['touchstart','touchmove','wheel','scroll','keydown'])document.addEventListener(name,deferForInput,listen);
  window.addEventListener('pagehide',suspend);
  window.addEventListener('pageshow',resume);
 }

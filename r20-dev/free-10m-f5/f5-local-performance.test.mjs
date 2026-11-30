@@ -373,8 +373,8 @@ class CancellableReader{
  async complete(){this.result=await this.part.arrayBuffer();this.readyState=2;this.onload?.()}
  abort(){this.aborted=true;this.readyState=2;this.onabort?.()}
 }
-const posterApi=new Function('window','document','FileReader','limit',posterRead+';return {readPosterSlice,hasProof,mark}')(
- {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000);
+const posterApi=new Function('window','document','FileReader','limit','route',posterRead+';return {readPosterSlice,hasProof,mark}')(
+ {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000,'/present');
 const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
 const marking=posterApi.mark(jpeg);await posterReaders.at(-1).complete();const marked=await marking;
 assert.ok(marked instanceof Blob);assert.equal(marked.type,'image/jpeg');
@@ -384,6 +384,24 @@ const canceled=posterApi.hasProof(marked),oldPosterReader=posterReaders.at(-1);p
 assert.equal(await canceled,false);assert.equal(oldPosterReader.aborted,true);assert.equal(oldPosterReader.onload,null);
 assert.equal(await posterApi.mark(jpeg),null,'No optional JPEG read after page exit');
 posterListeners.pageshow();const nextProof=posterApi.hasProof(marked);await posterReaders.at(-1).complete();assert.equal(await nextProof,true);
+// A real WebKit pageerror arrived between beforeunload and pagehide:
+ // a new optional proof read must not touch the already-leaving document.
+ const underway=posterApi.hasProof(marked),leavingReader=posterReaders.at(-1);
+ posterListeners.beforeunload();
+ assert.equal(await underway,false);assert.equal(leavingReader.aborted,true);
+ const readsAtExit=posterReaders.length;
+ assert.equal(await posterApi.hasProof(marked),false);
+ assert.equal(await posterApi.mark(jpeg),null);
+ assert.equal(posterReaders.length,readsAtExit,'no new FileReader while beforeunload is pending');
+ // If the same navigation is cancelled, a focus on the still-live page
+ // resumes only fresh optional work. Actual pagehide still blocks it.
+ posterListeners.focus();const continued=posterApi.hasProof(marked);
+ await posterReaders.at(-1).complete();assert.equal(await continued,true);
+ posterListeners.beforeunload();posterListeners.pagehide();posterListeners.focus();
+ assert.equal(await posterApi.mark(jpeg),null,'focus cannot revive a page that has left');
+ posterListeners.pageshow();const afterReturn=posterApi.hasProof(marked);
+ await posterReaders.at(-1).complete();assert.equal(await afterReturn,true);
+ console.log('TALERA_PRESENTATION_POSTER_BEFOREUNLOAD_RACE_PASS');
 const signal=new AbortController(),pendingPoster=posterApi.mark(jpeg,signal.signal);signal.abort();assert.equal(await pendingPoster,null);
 console.log('TALERA_OPTIONAL_POSTER_READ_LIFETIME_PASS: original JPEG pixels/marker retained; cancel on pagehide or job abort, no late provider read, bfcache resume verified');
 
@@ -409,12 +427,12 @@ class LifeImage{
  constructor(){lifeImages.push(this)}
  removeAttribute(n){if(n==='src')this.src=''}
 }
-const lifeApi=new Function('window','document','FileReader','limit','store','URL','Image','setTimeout','clearTimeout','requestAnimationFrame','cancelAnimationFrame',
+const lifeApi=new Function('window','document','FileReader','limit','store','URL','Image','setTimeout','clearTimeout','requestAnimationFrame','cancelAnimationFrame','route',
  posterRead+posterCycle+';return {makePoster,captureVideoPosterFrame,inspectPoster}')(
  lifeWindow,lifeDocument,CancellableReader,1500000,lifeStore,
  {createObjectURL(){const url='blob:optional-'+(++lifeSeq);lifeUrls.add(url);return url},revokeObjectURL(url){assert.ok(lifeUrls.delete(url),'Optional URL must have exactly one owner')}},
  LifeImage,fn=>{const id=++lifeSeq;lifeTimers.set(id,fn);return id},id=>lifeTimers.delete(id),
- ()=>{throw Error('Expected native frame callback')},()=>{});
+ ()=>{throw Error('Expected native frame callback')},()=>{},'/present');
 const videoBlob=new Blob(['exact original'],{type:'video/mp4'});
 const oldRunning=lifeApi.makePoster(videoBlob),oldQueued=lifeApi.makePoster(videoBlob);
 const oldInspect=lifeApi.inspectPoster(jpeg);

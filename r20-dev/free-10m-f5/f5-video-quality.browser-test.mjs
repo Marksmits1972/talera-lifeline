@@ -250,8 +250,23 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   // Independently require the existing real product player to decode the
   // saved memory on the same app, after leaving the restored editor. No
   // second player route, alternate app, data mutation or synthetic fallback.
+  // Observe the actual existing poster FileReader around the real
+  // presentation-to-editor navigation. The previous WebKit pageerror was
+  // between beforeunload and pagehide; leave all playback/byte assertions.
+  await page.evaluate(()=>sessionStorage.setItem('talera-ci-poster-exit-reads',JSON.stringify({leaves:0,late:0})));
   await page.addInitScript(()=>{
    if(location.pathname!=='/present')return;
+   let leaving=false;
+   const record=field=>{
+    try{const key='talera-ci-poster-exit-reads',old=JSON.parse(sessionStorage.getItem(key)||'{"leaves":0,"late":0}');old[field]++;sessionStorage.setItem(key,JSON.stringify(old))}catch(_){}
+   };
+   window.addEventListener('beforeunload',()=>{leaving=true;record('leaves')},{capture:true});
+   window.addEventListener('pagehide',()=>{leaving=true},{capture:true});
+   const read=FileReader.prototype.readAsArrayBuffer;
+   FileReader.prototype.readAsArrayBuffer=function(...args){
+    if(leaving&&String(new Error().stack||'').includes('readPosterSlice'))record('late');
+    return read.apply(this,args);
+   };
    window.__taleraLargeNativeTrace=[];
    const nodes=new WeakMap();let nextNode=0;
    for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','abort','error'])document.addEventListener(name,event=>{
@@ -288,6 +303,9 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    }
   }
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+  const exit=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('talera-ci-poster-exit-reads')||'{"leaves":0,"late":0}'));
+  console.log('TALERA_PRESENTATION_POSTER_EXIT_NATIVE_READS',JSON.stringify({webkit,...exit}));
+  assert.equal(exit.late,0,'Optional proof must not open native readers after presentation beforeunload');
   await openRestoredDraft();
   await awaitDraft(3);
  }

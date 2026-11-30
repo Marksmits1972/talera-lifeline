@@ -3,6 +3,22 @@
 import assert from 'node:assert/strict';
 const widths=[[1024,768],[1366,768],[1920,1080]];
 const close=(a,b,tolerance=3)=>Math.abs(a-b)<=tolerance;
+// Actual existing navigation, not a direct goto that would miss a broken click.
+async function verifyPresentationTellEntry(page,origin,kind){
+ const tell=page.locator('nav[data-i18n-aria-label="core.present.navAria"] .tell');
+ await tell.waitFor({state:'visible'});
+ const target=origin+'/tell';
+ const [response]=await Promise.all([
+  page.waitForResponse(r=>r.request().isNavigationRequest()&&r.url()===target),
+  page.waitForURL(u=>u.href===target,{waitUntil:'domcontentloaded',timeout:15000}),
+  tell.click()
+ ]);
+ assert.equal(response.status(),200,'Existing /tell shell response: '+kind);
+ await page.locator('#without').waitFor({state:'visible'});
+ await page.locator('.talera-memory-entry:has(#photoInput)').waitFor({state:'visible'});
+ assert.equal(new URL(page.url()).search,'','No obsolete query and no unintended edit: '+kind);
+ console.log('TALERA_PRESENTATION_TELL_ENTRY_PASS',kind);
+}
 export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}){
  const context=await browser.newContext({
   viewport:{width:1366,height:768},isMobile:false,hasTouch:false,
@@ -84,6 +100,8 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    assert.ok(dock.buttons.filter(b=>b.cls.includes('nav-item')).every(b=>b.font>=13),'Readable desktop navigation labels');
   }
   console.log('TALERA_DESKTOP_COMPACT_NAVIGATION_PASS');
+  await settleNavigation();
+  await verifyPresentationTellEntry(page,origin,'signed-out-desktop');
   await settleNavigation();
   await context.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',
    path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
@@ -238,6 +256,20 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
    if(!returned)await page.waitForTimeout(100);
   }
   assert.ok(returned,'Returned Home retains the exact original memory ID');
+  // From a real selected local memory the Tell action must still make a NEW
+  // memory, never edit or overwrite the selected story.
+  await settleNavigation();
+  await page.goto(origin+href,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id,id);
+  await page.waitForFunction(id=>{
+   const m=window.__taleraTimelineRuntime?.currentMemory?.();
+   const state=window.__taleraCleanSocial?.social?.current();
+   return m?.storyId===id&&state?.memoryId===String(m.id)&&['ready','error'].includes(state.status);
+  },id,{timeout:20000});
+  await settleNavigation();
+  await verifyPresentationTellEntry(page,origin,'signed-in-desktop');
+  await page.waitForFunction(async id=>!!window.TaleraMemories?.list&&
+   (await window.TaleraMemories.list()).some(row=>row.id===id),id);
   // Verify the real original edit route with the same synthetic memory.
   // Opening/closing its existing date, writer and recorder does not record,
   // overwrite, reorder or publish any story.
@@ -416,6 +448,10 @@ export async function verifyDesktopLayout({browser,origin,gate,sid,mobileDevice}
   assert.ok(close(presentation.surface,presentation.width),'Original mobile ruler still full width');
   assert.equal(presentation.photoFit,'cover','Mobile presentation keeps the original full-bleed photo rule');
   console.log('TALERA_DESKTOP_MOBILE_LAYOUT_UNCHANGED_PASS');
+  await page.waitForLoadState('networkidle',{timeout:15000});
+  await verifyPresentationTellEntry(page,origin,'signed-in-mobile');
+  await page.waitForFunction(async id=>!!window.TaleraMemories?.list&&
+   (await window.TaleraMemories.list()).some(row=>row.id===id),mobilePhotoId);
  }finally{await mobile.close()}
 }
 

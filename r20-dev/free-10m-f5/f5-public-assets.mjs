@@ -2260,7 +2260,18 @@ const guestPages={};
 const languageAssets=new Set();
 function localizeCore(html,route){const result=centralizeCoreLanguage(html,route);writeFileSync(path.join(publicDir,'__talera_free','assets',result.asset),result.engine,'utf8');languageAssets.add(result.asset);return result.html;}
 for(const [route,filename] of Object.entries(routes)){
- const raw=stripLegacyDesignOpenGraph(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'));
+ let raw=stripLegacyDesignOpenGraph(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'));
+ if(route==='/present'){
+   // The original fresh Tell button appended an obsolete slash/query to the
+   // already canonical same-origin /tell URL. The current editor starts a new
+   // memory at /tell without a query; it does not read the legacy "new/at".
+   // Fix the original click target BEFORE both shells diverge. Keep the
+   // original handler (stop audio, close manager), editor and Worker allowlist.
+   const legacy="fresh.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();closeManager();stopAudio(true);location.href=TELL_ORIGIN+'/?new=1&at='+encodeURIComponent(new Date(runtime.centerMs()).toISOString())},true);";
+   const canonical="fresh.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();closeManager();stopAudio(true);location.href=TELL_ORIGIN},true);";
+   assert.equal(raw.split(legacy).length,2,'PRESENT_NEW_TELL_ROUTE_SOURCE_DRIFT');
+   raw=raw.replace(legacy,()=>canonical);
+ }
  let guest=raw;
  if(route==='/present'){
    guest=removeBuiltInPresentationExamples(guest);

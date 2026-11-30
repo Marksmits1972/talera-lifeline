@@ -296,7 +296,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Cancel optional presentation poster proof reads at navigation start' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Diagnose intermittent WebKit decode with identical original through existing picker' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

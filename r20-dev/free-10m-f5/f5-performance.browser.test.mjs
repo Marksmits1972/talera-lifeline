@@ -543,6 +543,73 @@ try{
      console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,readOrder,originalHashesAndIdsExact:true,cuesExact:true}));
      if(Object.values(results).some(v=>v.error))failures.push(Error('Heavy six-visual-media fixture not fully usable: '+item.type));
     }
+    // Diagnostic only, AFTER the comparable timings. The existing mixed
+    // video gate stays strict. Contrast the very same bytes constructed as
+    // a File in the library gateway with the actual native editor picker.
+    // This does not replace any failed first playback or create another app.
+    if(engine==='webkit'&&videoError){
+     const reopenExact=async id=>{
+      const start=performance.now();let playingMs=null,error=null;
+      try{
+       await page.goto(origin+'/present?memory='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
+       await page.waitForFunction(storyId=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===storyId&&
+        window.__perfNativeVideoTrace?.some(x=>x.storyId===storyId&&x.event==='playing'&&x.originalBlob&&x.connected&&x.ready>=2&&x.width===3840&&x.height===2160),id,{timeout:25000});
+       playingMs=Math.round(performance.now()-start);
+      }catch(e){error=e.message.slice(0,150)}
+      return {playingMs,error,trace:await page.evaluate(()=>window.__perfNativeVideoTrace||[]).catch(()=>[])};
+     };
+     const editor=async()=>{
+      await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>typeof window.TaleraMemories?.draftReadPayload==='function');
+     };
+     const nativeExact=async key=>{
+      // An existing photo-only memory far from the technical video dates
+      // gives the native control a genuinely quiet, authenticated document.
+      const photoId=fixture.ids[0];
+      await page.goto(origin+'/present?memory='+encodeURIComponent(photoId),{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(presentReady,photoId,{timeout:10000});
+      await page.waitForFunction(()=>typeof window.TaleraLibrary?.blob==='function',null,{timeout:10000});
+      return diagnoseLocalNativeOriginal(page,key);
+     };
+     try{
+      const sameOriginal=await reopenExact(mixed.id);
+      const originalControl=await nativeExact(mixed.key);
+      console.log('TALERA_PERFORMANCE_MIXED_SAME_BYTES_CONTROL',JSON.stringify({sample,engine,bytes:mixed.videoBytes,firstPlaybackFailed:true,originalShaMatches:true,reopen:sameOriginal,native:originalControl}));
+      // The same fixture is now picked through the real editor, not
+      // re-encoded, converted or substituted for the original story.
+      await editor();
+      const picker=page.locator('#photoInput, #taleraV9AddMediaInput');
+      await page.waitForFunction(()=>!!document.querySelector('#photoInput, #taleraV9AddMediaInput, #cards [data-open]'));
+      if(!await picker.count()){
+       const drafts=page.locator('#cards [data-open]');assert.equal(await drafts.count(),1,'Only the existing synthetic editor draft may be opened');await drafts.click();
+      }
+      await picker.first().waitFor({state:'attached'});
+      const pickedAt=performance.now();await picker.first().setInputFiles(filePath);
+      const name=path.basename(filePath),size=mixed.videoBytes;
+      await page.waitForFunction(async({name,size})=>{
+       const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+       return d.originals.some(([,f])=>f instanceof Blob&&f.name===name&&f.size===size)&&!document.body.innerText.includes('Import nog niet klaar');
+      },{name,size},{timeout:40000,polling:1000});
+      const picked=await page.evaluate(async({name,size})=>{
+       const mem=window.TaleraMemories,d=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+       const f=d.originals.find(([,f])=>f instanceof Blob&&f.name===name&&f.size===size)?.[1];
+       if(!f)throw Error('Expected actual picker original missing');
+       const digest=async blob=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+       const draftSha=await digest(f),row=await mem.save({title:'Technical same bytes native picker',date:'2025-01-05',text:'Synthetic only'},[f]);
+       const key=row.items.find(x=>x.kind==='video').key,original=await mem.blob(key);
+       return {id:row.id,key,bytes:original.size,draftSha,savedSha:await digest(original),file:original instanceof File,type:original.type};
+      },{name,size});
+      assert.equal(picked.bytes,size);assert.equal(picked.draftSha,expected,'Actual picker draft changed same original bytes');assert.equal(picked.savedSha,expected,'Actual picker save changed same original bytes');
+      assert.notEqual(picked.key,mixed.key,'Diagnostic must not replace original story/media ID');
+      const pickerImportMs=Math.round(performance.now()-pickedAt);
+      const pickerPlayback=await reopenExact(picked.id);
+      const pickerControl=pickerPlayback.error?await nativeExact(picked.key):null;
+      console.log('TALERA_PERFORMANCE_MIXED_PICKER_SAME_BYTES',JSON.stringify({sample,engine,firstPlaybackFailed:true,bytes:size,pickerImportMs,sameSha:true,distinctOriginalId:true,file:picked.file,type:picked.type,playback:pickerPlayback,native:pickerControl}));
+     }catch(error){
+      console.log('TALERA_PERFORMANCE_MIXED_DIAGNOSTIC_ERROR',JSON.stringify({sample,engine,error:error.message.slice(0,300)}));
+      failures.push(Error('Mixed exact-byte diagnostic could not complete: '+error.message));
+     }
+    }
    }
 
   }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}

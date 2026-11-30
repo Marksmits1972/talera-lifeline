@@ -13,7 +13,7 @@ mkdirSync(dir,{recursive:true});
 const origin='http://127.0.0.1:8865',gate='1'.repeat(64),wait=ms=>new Promise(r=>setTimeout(r,ms));
 const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8865','--config',path.join(here,'wrangler.jsonc'),'--persist-to',dir,
  '--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),'--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),
- '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_HOME_SWIPE_TEST_ONLY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_HOME_SWIPE_SOCIAL_TEST_ONLY'],
+ '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_HOME_SWIPE_ONLY_LOCAL_TEST_KEY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_HOME_SWIPE_ONLY_LOCAL_SOCIAL_KEY'],
  {env:{...process.env,CI:'true',BROWSER:'none',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
 let log='',browser;
 worker.stdout.on('data',b=>log=(log+b).slice(-6000));worker.stderr.on('data',b=>log=(log+b).slice(-6000));
@@ -56,13 +56,15 @@ try{
    browser=engine==='chromium'?await chromium.launch({headless:true,channel:'chrome'}):await webkit.launch({headless:true});
    const suffix=randomUUID().replaceAll('-','').slice(0,12);
    const reg=await fetch(origin+'/api/register',{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':engine==='chromium'?'192.0.2.81':'192.0.2.82','content-type':'application/json'},
-    body:JSON.stringify({email:'home-swipe-'+suffix+'@example.invalid',username:'homeswipe'+suffix,displayName:'Technical Home swipe',password:'Synthetic_Home_Swipe_Only_2026',birthDate:'1974-04-02'})});
+    body:JSON.stringify({email:'home-swipe-'+suffix+'@example.invalid',username:'swipe'+suffix,displayName:'Technical Home swipe',password:'Synthetic_Home_Swipe_Only_2026',birthDate:'1974-04-02'})});
    assert.equal(reg.status,200,(await reg.clone().text()).slice(0,200));const sid=/talera_sid=([a-f0-9]{64})/.exec(reg.headers.get('set-cookie')||'')?.[1];assert.ok(sid);
    const ctx=await browser.newContext({...devices['iPhone 13'],viewport:{width:390,height:844},locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:{'x-talera-f5-key':gate}});
    try{
     await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
     await ctx.addInitScript(()=>{window.__ciHomeInput=[];for(const type of ['touchstart','touchmove','touchend'])document.addEventListener(type,e=>window.__ciHomeInput.push({type,trusted:e.isTrusted,ms:performance.now()}),{capture:true,passive:true})});
     const page=await ctx.newPage();
+    page.on('pageerror',e=>console.log('TALERA_HOME_PAGE_ERROR',engine,String(e.message).slice(0,250)));
+    console.log('TALERA_HOME_SHEET_ACCOUNT_READY',engine);
     await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
     const fixture=await page.evaluate(async()=>{
@@ -82,12 +84,14 @@ try{
      await settled(page,false);
     };
     await openHome();
+    console.log('TALERA_HOME_SHEET_FIXTURE_READY',engine,fixture.ids.length,JSON.stringify(await state(page)));
     const driver=await touchDriver(page,ctx,engine);
     const observed=[];
     // Start on title, year-box heading and actual new-memory link. No
     // navigation on a vertical drag beginning on a real interactive link.
     for(const selector of ['#sheetBody .sheet-title','#v17-timebox .v17-timehead','#sheetBody .main-only .action-start','#sheetHandle']){
      const before=await settled(page,false),p=await point(page,selector);
+     console.log('TALERA_HOME_SHEET_TARGET',engine,selector,JSON.stringify(p));
      await driver.start(p);
      await driver.move(0,-12);
      await page.waitForFunction(y=>window.__taleraSheetProbe.state().drag&&window.__taleraSheetProbe.state().sheetY<y-4,before.sheetY,{timeout:2000});

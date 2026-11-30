@@ -11,8 +11,8 @@ import path from 'node:path';
 // alternate playback path or a substitute for a passing product assertion.
 // Reconstruct once via the same presentation gateway, then compare its File
 // and a byte-preserving full-range Blob view without another IDB read.
-export async function diagnoseLocalNativeOriginal(page,key){
- return page.evaluate(async key=>{
+export async function diagnoseLocalNativeOriginal(page,key,options={}){
+ return page.evaluate(async ({key,options})=>{
   const existing=[...document.querySelectorAll('video')].filter(v=>v.currentSrc&&!v.ended);
   if(existing.length)return {skipped:'active-native-resource',existing:existing.map(v=>({ready:v.readyState,paused:v.paused,network:v.networkState}))};
   const gateway=window.TaleraLibrary||window.TaleraMemories;
@@ -47,12 +47,35 @@ export async function diagnoseLocalNativeOriginal(page,key){
    }finally{video.pause();video.removeAttribute('src');video.load();video.remove();URL.revokeObjectURL(url)}
    return {variant,played,events:events.slice(0,20)};
   }
+  if(options.rawInputId){
+   // Diagnostic only: this File comes from the native browser file input,
+   // never from IndexedDB or the product gateway. Both sources must retain
+   // exactly the same bytes; play sequentially on the same quiet document.
+   const raw=document.getElementById(options.rawInputId)?.files?.[0];
+   if(!(raw instanceof File))return {error:'missing-native-input-file'};
+   const digest=async blob=>{
+    const chunks=[];for(let i=0;i<blob.size;i+=4194304){const h=await crypto.subtle.digest('SHA-256',await blob.slice(i,i+4194304).arrayBuffer());chunks.push(hex(h))}
+    return chunks;
+   };
+   const rawHashes=await digest(raw),storedHashes=await digest(original);
+   const rawExact=raw.size===options.size&&JSON.stringify(rawHashes)===JSON.stringify(options.expectedChunks);
+   const storedExact=original.size===options.size&&JSON.stringify(storedHashes)===JSON.stringify(options.expectedChunks);
+   if(!rawExact||!storedExact)return {error:'raw-or-stored-byte-mismatch',rawExact,storedExact,rawSize:raw.size,storedSize:original.size};
+   // Do not normalize MIME or create a second decoder in parallel. Report
+   // types and the order, so a source-selection result is not overclaimed.
+   const rawProbe=()=>probe(raw,'native-input-file'),storedProbe=()=>probe(original,'exact-gateway-blob');
+   const order=options.rawFirst?['raw','stored']:['stored','raw'];
+   let rawResult,storedResult;
+   if(options.rawFirst){rawResult=await rawProbe();storedResult=await storedProbe()}
+   else{storedResult=await storedProbe();rawResult=await rawProbe()}
+   return {rawExact,storedExact,bytes:raw.size,rawType:raw.type,storedType:original.type,storedIsFile:original instanceof File,order,raw:rawResult,stored:storedResult};
+  }
   const file=await probe(original,'exact-gateway-blob');
   const view=original.slice(0,original.size,original.type);
   const slice=await probe(view,'full-range-blob-view');
   return {size:original.size,type:original.type,isFile:typeof File==='function'&&original instanceof File,
    viewSize:view.size,viewType:view.type,prefix:hex(prefix),suffix:hex(suffix),file,slice};
- },key).catch(error=>({error:error.message.slice(0,150)}));
+ },{key,options}).catch(error=>({error:error.message.slice(0,150)}));
 }
 
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){

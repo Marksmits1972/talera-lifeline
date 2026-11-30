@@ -296,7 +296,7 @@ jobs:
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)
     needs: f5_candidate_package
-    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Reveal direct local video only when its exact active native frame is ready' && needs.f5_candidate_package.result == 'success' }}
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Compare native input File and exact stored 4K original on existing Free route' && needs.f5_candidate_package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

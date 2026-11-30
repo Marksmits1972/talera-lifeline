@@ -694,6 +694,36 @@ try{
       failures.push(Error('Mixed exact-byte diagnostic could not complete: '+error.message));
      }
     }
+    // Final diagnostic after every real product measurement. The native input
+    // is test-only and detached afterwards; no story, product draft or media
+    // row is created by the control. Use the same authenticated photo editor.
+    if(engine==='webkit'&&(videoError||largeError)){
+     const controls=[];
+     if(videoError){
+      const chunks=[],chunk=4194304;
+      for(let i=0;i<bytes.length;i+=chunk)chunks.push(createHash('sha256').update(bytes.subarray(i,i+chunk)).digest('hex'));
+      controls.push({label:'mixed-4k',key:mixed.key,source:filePath,size:mixed.videoBytes,expectedChunks:chunks,rawFirst:true});
+     }
+     if(largeError)controls.push({label:'large-4k',key:largeSaved.key,source:largePath,size:largeSize,expectedChunks,rawFirst:false});
+     for(const c of controls){
+      let result;
+      try{
+       await page.goto(origin+'/tell?edit='+encodeURIComponent(fixture.ids[0]),{waitUntil:'domcontentloaded'});
+       await page.waitForFunction(()=>typeof (window.TaleraLibrary||window.TaleraMemories)?.blob==='function',null,{timeout:10000});
+       await page.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>v.currentSrc&&!v.ended),null,{timeout:12000}).catch(()=>null);
+       const inputId='talera-ci-native-raw-source';
+       await page.evaluate(id=>{
+        const input=document.createElement('input');input.id=id;input.type='file';input.hidden=true;document.body.appendChild(input);
+       },inputId);
+       try{
+        await page.locator('#'+inputId).setInputFiles(c.source);
+        result=await diagnoseLocalNativeOriginal(page,c.key,{rawInputId:inputId,size:c.size,expectedChunks:c.expectedChunks,rawFirst:c.rawFirst});
+       }finally{await page.evaluate(id=>document.getElementById(id)?.remove(),inputId).catch(()=>null)}
+      }catch(error){result={error:error.message.slice(0,250)}}
+      console.log('TALERA_PERFORMANCE_RAW_SOURCE_CONTROL',JSON.stringify({sample,engine,label:c.label,firstProductStartFailed:true,...result}));
+      if(result?.error||result?.rawExact===false||result?.storedExact===false)failures.push(Error('Native raw-vs-stored control not verified: '+c.label+' '+JSON.stringify(result).slice(0,180)));
+     }
+    }
    }
 
   }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}

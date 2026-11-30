@@ -17,6 +17,25 @@ const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','
 let log='',browser;
 worker.stdout.on('data',x=>log=(log+x).slice(-6000));worker.stderr.on('data',x=>log=(log+x).slice(-6000));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// Actual Linux browser process snapshots, not a JS heap proxy or an iPhone
+// estimate. PSS apportions shared mappings; neither value is a peak sample.
+function browserMemory(){
+ try{
+  const rows=execFileSync('ps',['-eo','pid=,ppid=,comm='],{encoding:'utf8',timeout:3000}).trim().split('\n').map(line=>{
+   const m=line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);return m?{pid:Number(m[1]),ppid:Number(m[2]),name:m[3]}:null;
+  }).filter(Boolean);
+  const descendants=new Set([process.pid]);
+  for(let changed=true;changed;){changed=false;for(const row of rows)if(descendants.has(row.ppid)&&!descendants.has(row.pid)){descendants.add(row.pid);changed=true}}
+  const processes=rows.filter(r=>descendants.has(r.pid)&&/chrome|chromium|headless|webkit|minibrowser/i.test(r.name));
+  let pssKiB=0,rssKiB=0,read=0;
+  for(const row of processes)try{
+   const text=readFileSync('/proc/'+row.pid+'/smaps_rollup','utf8');
+   const pss=text.match(/^Pss:\s+(\d+) kB/m),rss=text.match(/^Rss:\s+(\d+) kB/m);
+   if(pss&&rss){pssKiB+=Number(pss[1]);rssKiB+=Number(rss[1]);read++}
+  }catch{}
+  return {processes:processes.length,measured:read,pssKiB:read?pssKiB:null,rssKiB:read?rssKiB:null,physicalIphone:false,peak:false};
+ }catch(error){return {unavailable:error.message.slice(0,150),physicalIphone:false,peak:false}}
+}
 try{
  let started=false;
  for(let i=0;i<140;i++){if(worker.exitCode!==null)break;try{if((await fetch(origin+'/__f5/health',{signal:AbortSignal.timeout(800)})).status===200){started=true;break}}catch{}await wait(280)}
@@ -38,6 +57,8 @@ try{
     URL.revokeObjectURL=url=>{if(live.delete(url))counts.urlsRevoked++;counts.urlsLive=live.size;return revoke(url)};
     for(const name of ['get','getAll']){const original=IDBObjectStore.prototype[name];IDBObjectStore.prototype[name]=function(...args){if(this.name==='stories'&&name==='getAll')counts.catalog++;if(this.name==='files'&&name==='get')counts.media++;return original.apply(this,args)}}
     window.__perfCounts=counts;
+    window.__perfDocument={token:crypto.randomUUID(),pageshow:[]};
+    window.addEventListener('pageshow',event=>window.__perfDocument.pageshow.push({persisted:event.persisted,ms:performance.now()}));
     // Observe actual native resource selection, including transient errors
     // that may remove the player before the polling assertion can see it.
     const trace=[],nodes=new WeakMap();let nextNode=0;
@@ -91,6 +112,7 @@ try{
    // Exercise the same timeline bridge repeatedly in one real product
    // document; URL counters are not a native RAM measurement.
    if(count===120){
+    const nativeBefore=browserMemory();
     const before=await page.evaluate(()=>({...window.__perfCounts}));
     const seq=fixture.ids.filter((_,i)=>i%2===0).slice(0,50);
     await page.evaluate(async ids=>{
@@ -112,7 +134,7 @@ try{
      jsHeapBytes=(await cdp.send('Performance.getMetrics')).metrics.find(x=>x.name==='JSHeapUsedSize')?.value??null;
      await cdp.detach();
     }
-    console.log('TALERA_PERFORMANCE_RAPID',JSON.stringify({sample,engine,count,steps:seq.length,before,after,jsHeapBytes,finalCorrect:true,notNativeMemory:true}));
+    console.log('TALERA_PERFORMANCE_RAPID',JSON.stringify({sample,engine,count,steps:seq.length,before,after,jsHeapBytes,finalCorrect:true,notNativeIosMemory:true,nativeLinuxSnapshots:{before:nativeBefore,after:browserMemory()}}));
     // Return to an early record after the inactivity-retention pass. This
     // verifies recreated temporary media, not merely reduced URL counts.
     const early=seq[0],returnStart=performance.now();
@@ -138,6 +160,31 @@ try{
    await page.waitForFunction(()=>{const img=document.querySelector('.talera-work-tiles .tile img'),save=document.getElementById('publish');return img?.complete&&img.naturalWidth>0&&!!save&&!save.disabled},null,{timeout:30000});
    console.log('TALERA_PERFORMANCE_EDITOR',JSON.stringify({sample,engine,count,readyMs:performance.now()-editStart,counts:await page.evaluate(()=>({...window.__perfCounts}))}));
 
+   if(count===120){
+    // Real browser history, not programmatic pageshow or a new product
+    // route. Whether the engine actually restores from BFCache is recorded.
+    await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(homeReady,selected,{timeout:30000});
+    const beforeHistory=await page.evaluate(()=>window.__perfDocument);
+    await page.goto(origin+'/present?memory='+encodeURIComponent(selected),{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(presentReady,selected,{timeout:30000});
+    const backStart=performance.now();let backMs=null,backError=null,hero=null;
+    try{
+     await page.goBack({waitUntil:'commit',timeout:15000});
+     await page.waitForFunction(homeReady,selected,{timeout:15000});
+     backMs=performance.now()-backStart;
+     hero=await page.evaluate(()=>{
+      const image=document.getElementById('heroImage'),href=document.getElementById('heroCaption').dataset.presentHref;
+      const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');x.drawImage(image,0,0,1,1);
+      return {id:new URL(href,location.origin).searchParams.get('memory'),pixels:[...x.getImageData(0,0,1,1).data].slice(0,3)};
+     });
+     const index=fixture.ids.indexOf(hero.id);
+     assert.ok(index>=0,'Browser back showed a different library');
+     const expected=[(index*37)%255,60,160];assert.ok(hero.pixels.every((v,i)=>Math.abs(v-expected[i])<12),'Browser back showed the wrong story cover');
+    }catch(error){backError=error.message.slice(0,220);failures.push(Error('Existing browser-back Home failed: '+backError))}
+    const afterHistory=await page.evaluate(()=>({document:window.__perfDocument,path:location.pathname,heroReady:!!document.getElementById('heroImage')?.naturalWidth})).catch(()=>null);
+    console.log('TALERA_PERFORMANCE_BROWSER_BACK',JSON.stringify({sample,engine,count,backMs,backError,heroCorrect:!!hero&&!backError,sameDocument:beforeHistory?.token===afterHistory?.document?.token,beforeHistory,afterHistory}));
+   }
    if(count===6){
     // Actual original 4K source, no app-side re-encoding. This test is
     // deliberately after the photo observations so those remain available.
@@ -216,6 +263,7 @@ try{
      const drafts=page.locator('#cards [data-open]');assert.equal(await drafts.count(),1,'Only the existing synthetic editor draft may be opened');await drafts.click();
     }
     await picker.first().waitFor({state:'attached'});
+    const beforeLarge=browserMemory();
     const pickerStart=performance.now();
     await picker.first().setInputFiles(largePath);
     let imported=false;
@@ -240,15 +288,28 @@ try{
      return {id:row.id,key:row.items[0].key,draft,saved:await digest(result),size:result.size};
     },{name:path.basename(largePath),size:largeSize});
     assert.equal(largeSaved.size,largeSize);assert.deepEqual(largeSaved.draft,expectedChunks);assert.deepEqual(largeSaved.saved,expectedChunks);
+    const afterLargeImport=browserMemory();
     const largeStart=performance.now();
     await page.goto(origin+'/present?memory='+encodeURIComponent(largeSaved.id),{waitUntil:'domcontentloaded'});
     let largePlayingMs=null,largeError=null;
     try{await page.waitForFunction(id=>window.__perfNativeVideoTrace?.some(x=>x.storyId===id&&x.event==='playing'&&x.originalBlob&&x.connected&&x.ready>=2&&x.width===3840&&x.height===2160),largeSaved.id,{timeout:45000});largePlayingMs=performance.now()-largeStart}
     catch(e){largeError=e.message.slice(0,160)}
     const largeTrace=await page.evaluate(()=>window.__perfNativeVideoTrace||[]);
-    console.log('TALERA_PERFORMANCE_REAL_LARGE_4K',JSON.stringify({sample,engine,bytes:largeSize,seconds:24,frames:576,importMs,largePlayingMs,largeError,chunkSha256Exact:true,largeTrace}));
+    console.log('TALERA_PERFORMANCE_REAL_LARGE_4K',JSON.stringify({sample,engine,bytes:largeSize,seconds:24,frames:576,importMs,largePlayingMs,largeError,chunkSha256Exact:true,largeTrace,nativeLinuxSnapshots:{beforeImport:beforeLarge,afterImport:afterLargeImport,afterPlaybackAttempt:browserMemory()}}));
     if(largeError){
-     if(engine==='webkit')console.log('TALERA_PERFORMANCE_NATIVE_ORIGINAL_CONTROL',JSON.stringify({sample,engine,result:await diagnoseLocalNativeOriginal(page,largeSaved.key)}));
+     if(engine==='webkit'){
+      console.log('TALERA_PERFORMANCE_NATIVE_ORIGINAL_CONTROL',JSON.stringify({sample,engine,result:await diagnoseLocalNativeOriginal(page,largeSaved.key)}));
+      // Diagnostic only: release the failed document and try the very same
+      // product route/library again, with no extra import, account or worker.
+      await page.goto('about:blank',{waitUntil:'domcontentloaded'});
+      const afterRelease=browserMemory(),reopenStart=performance.now();let reopenMs=null,reopenError=null;
+      try{
+       await page.goto(origin+'/present?memory='+encodeURIComponent(largeSaved.id),{waitUntil:'domcontentloaded'});
+       await page.waitForFunction(id=>window.__perfNativeVideoTrace?.some(x=>x.storyId===id&&x.event==='playing'&&x.originalBlob&&x.connected&&x.ready>=2&&x.width===3840&&x.height===2160),largeSaved.id,{timeout:15000});
+       reopenMs=performance.now()-reopenStart;
+      }catch(error){reopenError=error.message.slice(0,160)}
+      console.log('TALERA_PERFORMANCE_REOPEN_LARGE_DIAGNOSTIC',JSON.stringify({sample,engine,reopenMs,reopenError,afterRelease,afterReopen:browserMemory(),trace:await page.evaluate(()=>window.__perfNativeVideoTrace||[]).catch(()=>[])}));
+     }
      failures.push(Error('Actual large original 4K did not play'));
     }
    }

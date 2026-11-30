@@ -272,7 +272,20 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
   if(!productDecoded){
    largeDecodeFailure='Existing presentation player did not play the saved large original';
-   if(webkit)console.log('TALERA_SAME_PRESENTATION_ORIGINAL_CONTROL',JSON.stringify(await diagnoseLocalNativeOriginal(page,hashes.key)));
+   if(webkit){
+    console.log('TALERA_SAME_PRESENTATION_ORIGINAL_CONTROL',JSON.stringify(await diagnoseLocalNativeOriginal(page,hashes.key)));
+    // Diagnostic reopening on the same browser account and stored original.
+    // The failed initial product playback still fails the regression even
+    // if a later document succeeds; no retry can mask that original result.
+    await page.goto('about:blank',{waitUntil:'domcontentloaded'});
+    const start=performance.now();let reopenMs=null,reopenError=null;
+    try{
+     await page.goto(origin+'/present?memory='+encodeURIComponent(hashes.storyId),{waitUntil:'domcontentloaded'});
+     await page.waitForFunction(id=>window.__taleraLargeNativeTrace?.some(x=>x.event==='playing'&&x.storyId===id&&x.originalBlob&&x.connected&&x.ready>=2&&x.width>0&&x.height>0),hashes.storyId,{timeout:15000});
+     reopenMs=performance.now()-start;
+    }catch(error){reopenError=error.message.slice(0,160)}
+    console.log('TALERA_187500000_REOPEN_PRODUCT_DIAGNOSTIC',JSON.stringify({webkit,reopenMs,reopenError,trace:await page.evaluate(()=>window.__taleraLargeNativeTrace||[]).catch(()=>[])}));
+   }
   }
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await openRestoredDraft();

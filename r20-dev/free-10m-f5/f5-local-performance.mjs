@@ -433,14 +433,7 @@ export function optimizeExistingPresentation(html){
             video.pause();video.removeAttribute('src');video.load();
             const previous=url;url=null;ordinaryVideoUrl=null;
             if(previous)URL.revokeObjectURL(previous);
-            // WebKit QuickTime control: a reconstructed MOV File failed native
-            // selection while its full-range Blob view played. The MP4 control
-            // gave the reverse result, so retain its original recovery route.
-            // Only the exceptional QuickTime retry uses the byte-identical view;
-            // no storage reread, re-encoding, or canonical metadata/ID change.
-            const recoveryBlob=original.type==='video/quicktime'?original.slice(0,original.size,original.type):original;
-            if(recoveryBlob.size!==original.size||recoveryBlob.type!==original.type)throw Error('Original recovery view mismatch');
-            url=URL.createObjectURL(recoveryBlob);ordinaryVideoUrl=url;
+            url=URL.createObjectURL(original);ordinaryVideoUrl=url;
             playPending=false;
             video.onerror=onNativeError;video.onloadedmetadata=start;video.onloadeddata=startup.ready;
             // Recovery must not repeat the stalled play-while-selecting

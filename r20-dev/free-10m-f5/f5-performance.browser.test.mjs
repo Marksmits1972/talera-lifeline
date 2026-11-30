@@ -556,6 +556,24 @@ try{
     },readFileSync(smallPath).toString('base64'));
     for(const item of heavy){
      assert.equal(item.keys.length,item.type==='voice'?7:6,'No change in approved six visual-media test envelope');
+     if(item.type==='video')await page.addInitScript(id=>{
+      if(new URLSearchParams(location.search).get('memory')!==id||location.pathname!=='/present')return;
+      const trace=window.__perfHeavyVisibility=[];
+      const state=e=>{
+       const v=e.target;if(!v?.matches?.('video.talera-v61-inline-video'))return;
+       const describe=el=>{
+        if(!el)return null;const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+        return {tag:el.tagName,id:el.id,classes:el.className,rect:[rect.x,rect.y,rect.width,rect.height],display:style.display,visibility:style.visibility,opacity:style.opacity};
+       };
+       const snap=event=>{
+        const active=window.__taleraTimelineRuntime?.currentMemory?.();
+        trace.push({event,ms:Math.round(performance.now()),storyId:active?.storyId,frame:active?._photoIndex,ready:v.readyState,connected:v.isConnected,currentTime:v.currentTime,width:v.videoWidth,height:v.videoHeight,originalBlob:v.currentSrc.startsWith('blob:'),video:describe(v),stage:describe(document.getElementById('photoStage')),parent:describe(v.parentElement),bridge:describe(document.querySelector('.talera-v61-first-frame-bridge'))});
+       };
+       snap(e.type);if(trace.length>80)trace.shift();
+       if(e.type==='playing')for(const ms of [100,300,700,1200])setTimeout(()=>snap('playing+'+ms),ms);
+      };
+      for(const e of ['loadedmetadata','loadeddata','playing','ended','stalled','error'])document.addEventListener(e,state,true);
+     },item.id);
      const start=performance.now();await page.goto(origin+'/present?memory='+encodeURIComponent(item.id),{waitUntil:'domcontentloaded'});
      const results={};
      const measure=async(label,ready)=>{try{await page.waitForFunction(ready,item.id,{timeout:25000});results[label]={ms:Math.round(performance.now()-start),counts:await page.evaluate(()=>({...window.__perfCounts}))}}catch(e){results[label]={ms:null,error:e.message.slice(0,150)}}};
@@ -588,7 +606,7 @@ try{
      },item);
      assert.deepEqual(integrity.keys,item.keys);assert.deepEqual(integrity.hashes,item.originalHashes);
      if(item.type==='voice')assert.deepEqual(integrity.cues.map(x=>({t:x.t,index:x.index,mediaId:x.mediaId})),item.cues);
-     console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,readOrder,nativeTrace:item.type==='video'?await page.evaluate(()=>window.__perfNativeVideoTrace||[]):null,originalHashesAndIdsExact:true,cuesExact:true}));
+     console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,readOrder,nativeTrace:item.type==='video'?await page.evaluate(()=>window.__perfNativeVideoTrace||[]):null,visibilityTrace:item.type==='video'?await page.evaluate(()=>window.__perfHeavyVisibility||[]):null,originalHashesAndIdsExact:true,cuesExact:true}));
      if(Object.values(results).some(v=>v.error))failures.push(Error('Heavy six-visual-media fixture not fully usable: '+item.type));
     }
     // Diagnostic only, AFTER the comparable timings. The existing mixed
@@ -644,6 +662,13 @@ try{
       // Final read+save must not depend on a transient earlier draft row.
       await page.reload({waitUntil:'domcontentloaded'});
       await page.waitForFunction(()=>typeof window.TaleraMemories?.draftReadPayload==='function');
+      // Mirror the actual large-picker suite: after reload, the editor may
+      // display its saved draft card rather than the open draft form.
+      await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
+      if(!await page.locator('#taleraV9AddMediaInput').count()){
+       const cards=page.locator('#cards [data-open]');assert.equal(await cards.count(),1,'Exactly one existing diagnostic synthetic draft');await cards.click();
+      }
+      await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
       let picked=null;const pickerDeadline=Date.now()+30000;
       while(!picked&&Date.now()<pickerDeadline){
        picked=await page.evaluate(async({name,size})=>{

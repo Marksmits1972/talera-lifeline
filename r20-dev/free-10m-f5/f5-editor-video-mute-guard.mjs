@@ -35,6 +35,17 @@ export function restoreEditorVideoCover(html){
 const taleraV61CoverRetries=new Map(),taleraV61CoverCaptures=new WeakMap();
 const taleraV61ActiveCovers=new Set(),taleraV61RetiredCovers=new WeakSet();
 let taleraV61CoverObserver=null;
+// tileHtml runs once per tile, but all those requests need the same
+// post-render DOM scan. Keep the direct workbench/overview calls intact.
+let taleraV61CoverFramePending=false;
+function taleraV61ScheduleNativeCovers(){
+  if(taleraV61CoverFramePending)return;
+  taleraV61CoverFramePending=true;
+  requestAnimationFrame(()=>{
+    taleraV61CoverFramePending=false;
+    taleraV61AttachNativeCovers();
+  });
+}
 // A removed tile no longer owns a native decoder. Explicitly reset only
 // that retired element; its original URL can still belong to the editor.
 function taleraV61RetireCover(v){
@@ -115,6 +126,8 @@ window.addEventListener('focus',()=>taleraV61ResumeCoverRetries());
 `;
  const anchors=[
   ["function taleraV61AttachNativeCovers(){",recovery+"function taleraV61AttachNativeCovers(){"],
+  ["if(k==='video'&&!previewBlobs.has(id))requestAnimationFrame(taleraV61AttachNativeCovers);",
+   "if(k==='video'&&!previewBlobs.has(id))taleraV61ScheduleNativeCovers();"],
   [" tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);",
    " tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);taleraV61AttachNativeCovers();"],
   ["main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=",

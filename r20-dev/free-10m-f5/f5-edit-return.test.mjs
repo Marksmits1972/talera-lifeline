@@ -300,6 +300,7 @@ test('video native-cover correction is scoped to the existing editor anchors and
  const source=`function taleraV61AttachNativeCovers(){
  tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
 main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=
+if(k==='video'&&!previewBlobs.has(id))requestAnimationFrame(taleraV61AttachNativeCovers);
 void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});
 if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
       pending=true;v.style.opacity='1';v.pause();
@@ -312,7 +313,21 @@ try{await writeFiles([['preview:'+id,image]])}catch(e){console.warn('TALERA vide
 v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen')},{once:true});
     tile.appendChild(v);v.src=originalUrl(id);v.load();`;
  const changed=restoreEditorVideoCover(source);
- assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,4);
+ assert.equal(changed.split('taleraV61AttachNativeCovers()').length-1,5);
+ assert.ok(changed.includes("if(k==='video'&&!previewBlobs.has(id))taleraV61ScheduleNativeCovers();"));
+ assert.ok(!changed.includes('requestAnimationFrame(taleraV61AttachNativeCovers)'));
+ // Real emitted scheduler: even a large render requests one post-render
+ // pass, and subsequent renders and direct recovery remain independent.
+ const first=changed.indexOf('let taleraV61CoverFramePending=false;');
+ const last=changed.indexOf('// A removed tile no longer owns',first);
+ const frames=[];let scans=0;
+ const schedule=new Function('requestAnimationFrame','taleraV61AttachNativeCovers',changed.slice(first,last)+';return taleraV61ScheduleNativeCovers;')(f=>frames.push(f),()=>scans++);
+ for(let i=0;i<120;i++)schedule();
+ assert.equal(frames.length,1);assert.equal(scans,0);
+ frames.shift()();assert.equal(scans,1);
+ for(let i=0;i<12;i++)schedule();
+ assert.equal(frames.length,1);frames.shift()();assert.equal(scans,2);
+ assert.throws(()=>restoreEditorVideoCover(source.replace('requestAnimationFrame(taleraV61AttachNativeCovers)','queueOther(taleraV61AttachNativeCovers)')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);
  assert.match(changed,/mem\.captureVideoPosterFrame/);
  assert.match(changed,/await mem\.cacheVideoPoster/);
  assert.match(changed,/retry.attempts>=3/);

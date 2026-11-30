@@ -305,6 +305,8 @@ if(pending||!v.isConnected||!assets.has(id)||previewBlobs.has(id)||v.readyState<
       pending=true;v.style.opacity='1';v.pause();
       try{
         const image=await drawnPreview(v,v.videoWidth,v.videoHeight);
+if(image?.size&&assets.has(id)&&!previewBlobs.has(id)){
+if(native){native.pause();native.removeAttribute('src');native.remove()}
 try{await writeFiles([['preview:'+id,image]])}catch(e){console.warn('TALERA videominiatuurcache',e)}
     for(const e of ['loadeddata','seeked','canplay','timeupdate'])v.addEventListener(e,()=>void capture());
 v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de video niet voorvertonen')},{once:true});
@@ -315,7 +317,19 @@ v.addEventListener('error',()=>{v.remove();console.warn('TALERA: Safari kon de v
  assert.match(changed,/await mem\.cacheVideoPoster/);
  assert.match(changed,/retry.attempts>=3/);
  assert.ok(changed.includes("document.addEventListener('visibilitychange'")&&changed.includes("window.addEventListener('pageshow'"));
- assert.ok(changed.includes("tile.appendChild(v);void capture();v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"));
+ assert.ok(changed.includes("tile.appendChild(v);taleraV61TrackCover(v);void capture();v.src=originalUrl(id);v.load();\n    taleraV61RetryCover(id);"));
+ assert.ok(changed.includes('if(native)taleraV61RetireCover(native)'));
+ assert.ok(changed.includes('image?.size&&v.isConnected&&!taleraV61RetiredCovers.has(v)'));
+ // Execute the emitted lifecycle helper with the actual source, not a
+ // parallel thumbnail implementation. Retired objects are reset once.
+ const start=changed.indexOf('const taleraV61CoverRetries='),end=changed.indexOf('let taleraV61CoverBackgrounded=',start);
+ assert.ok(start>=0&&end>start);let observer=null,disconnects=0;
+ class Observer{constructor(fn){observer=fn}observe(){}disconnect(){disconnects++}}
+ const api=new Function('document','MutationObserver',changed.slice(start,end)+';return {track:taleraV61TrackCover,retire:taleraV61RetireCover} ')({getElementById:()=>({})},Observer);
+ const calls=[],media={isConnected:true,pause(){calls.push('pause')},removeAttribute(x){calls.push('remove:'+x)},load(){calls.push('load')},remove(){this.isConnected=false;calls.push('detach')}};
+ api.track(media);media.isConnected=false;observer();
+ assert.deepEqual(calls,['pause','remove:src','load','detach']);assert.equal(disconnects,1);
+ api.retire(media);assert.equal(calls.length,4,'Reset only once');
  assert.throws(()=>restoreEditorVideoCover(source.replace('v.play()','v.other()')));
  assert.throws(()=>restoreEditorVideoCover(source.replace('v.src=originalUrl(id)','v.src=otherUrl(id)')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);
  assert.throws(()=>restoreEditorVideoCover(source.replace('function taleraV61AttachNativeCovers(){','function renamedCover(){')),/F5_EDITOR_VIDEO_COVER_SOURCE_CHANGED/);

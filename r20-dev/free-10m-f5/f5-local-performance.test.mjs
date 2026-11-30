@@ -258,6 +258,14 @@ function startupFixture(){
  f.plays[0].reject(Object.assign(Error('late error'),{name:'NotSupportedError'}));await f.micro();
  assert.equal(f.events.filter(x=>x.startsWith('create:')).length,1);assert.ok(!f.events.includes('fallback'));
 }
+{
+ const f=startupFixture();f.api.play(f.memory,0);await f.micro();
+ const original=f.video.src;f.api.close();
+ assert.ok(f.events.indexOf('remove:'+original)<f.events.indexOf('load:'));
+ assert.ok(f.events.indexOf('load:')<f.events.indexOf('detach'));
+ assert.ok(f.events.indexOf('detach')<f.events.indexOf('revoke:'+original));
+ assert.equal(f.timers.size,0);
+}
 console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
 
 // Exact optional-poster functions serialized into the authenticated app.

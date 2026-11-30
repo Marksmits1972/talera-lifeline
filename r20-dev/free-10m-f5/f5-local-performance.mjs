@@ -457,6 +457,11 @@ export function optimizeExistingPresentation(html){
   function closeOrdinaryVideo(keepElement=false){
     if(f5OrdinaryStartupCancel){f5OrdinaryStartupCancel();f5OrdinaryStartupCancel=null}
 `,'RECOVER_ONLY_BEFORE_FIRST_FRAME');
+ // Only when the ordinary element is permanently abandoned, reset the
+ // native source before the existing URL revocation. Retained elements
+ // keep the same Safari playback gesture/session path.
+ one('else {ordinaryVideo.remove();ordinaryVideo=null}',
+     'else {try{ordinaryVideo.load()}catch(e){}ordinaryVideo.remove();ordinaryVideo=null}','RELEASE_ABANDONED_NATIVE_PLAYER');
  one('ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=null;',
      'ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=ordinaryVideo.onloadeddata=null;','CLEAR_STARTUP_HANDLER');
  one('const original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);',

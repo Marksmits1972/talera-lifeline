@@ -354,11 +354,14 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
      if(location.pathname!=='/tell'||new URLSearchParams(location.search).get('edit')!==id)return;
      let visibility='visible';
      Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
-     const state={blocked:true,failed:0,visible(value){
+     const state={blocked:true,failed:0,retired:[],visible(value){
       visibility=value?'visible':'hidden';document.dispatchEvent(new Event('visibilitychange'));
      }};
      const load=HTMLMediaElement.prototype.load;
      HTMLMediaElement.prototype.load=function(){
+      if(this.classList.contains('talera-v61-native-cover')&&!this.hasAttribute('src')){
+       state.retired.push({paused:this.paused,connected:this.isConnected});
+      }
       if(state.blocked&&this.classList.contains('talera-v61-native-cover')&&this.hasAttribute('src')){
        state.failed++;this.removeAttribute('src');this.dispatchEvent(new Event('error'));return;
       }
@@ -384,6 +387,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice}){
      const c=canvas.getContext('2d');c.drawImage(img,0,0,1,1);const [r,g,b]=c.getImageData(0,0,1,1).data;
      return b>100&&b>r+50&&b>g+50;
     },null,{timeout:20000});
+    const retirement=await page.evaluate(()=>window.__taleraCIEditorCoverFault.retired);
+    assert.ok(retirement.length>=2&&retirement.every(x=>x.paused),'Both retired native cover sources must be explicitly reset without disturbing the recovered image');
+    console.log('TALERA_EDITOR_RETIRED_NATIVE_COVERS_RESET_PASS',JSON.stringify({browser:browser.browserType().name(),count:retirement.length,allPaused:true,actualRecoveredBluePoster:true}));
     console.log('TALERA_EDITOR_FIRST_VIDEO_REAL_JPEG_AFTER_TWO_CAMERA_RESUMES_PASS',browser.browserType().name());
    }
    await page.waitForFunction(({cached})=>{

@@ -72,6 +72,15 @@ try{
     // that may remove the player before the polling assertion can see it.
     const trace=[],nodes=new WeakMap();let nextNode=0;
     window.__perfNativeVideoTrace=trace;
+    // Test-only observer of the same native player retirement. Record a
+    // source-less reset across the next real navigation, never alter play.
+    const nativeLoad=HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load=function(...args){
+     if(this.matches('video.talera-v61-inline-video')&&!this.hasAttribute('src')){
+      try{sessionStorage.setItem('talera-ci-retired-native-video',JSON.stringify({paused:this.paused,connected:this.isConnected,sourceRemoved:true,storyId:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId||null}))}catch(_){}
+     }
+     return nativeLoad.apply(this,args);
+    };
     for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','abort','error'])document.addEventListener(name,e=>{
      const v=e.target;if(!v?.matches?.('video.talera-v61-inline-video'))return;
      if(!nodes.has(v))nodes.set(v,++nextNode);
@@ -377,6 +386,11 @@ try{
      }).catch(()=>null);
     }
     const nativeEvents=await page.evaluate(()=>window.__perfNativeVideoTrace||[]);
+    const leavingNative=await page.evaluate(()=>{
+     sessionStorage.removeItem('talera-ci-retired-native-video');
+     const v=document.querySelector('video.talera-v61-inline-video');
+     return !!(v?.isConnected&&v.hasAttribute('src')&&v.src.startsWith('blob:'));
+    });
     const voiceStart=performance.now();
     await page.goto(origin+'/present?memory='+encodeURIComponent(mixed.voiceId),{waitUntil:'domcontentloaded'});
     let voiceReadyMs=null,voiceError=null;
@@ -384,6 +398,10 @@ try{
      await page.waitForFunction(id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a&&a.readyState>=2&&a.src.startsWith('blob:')},mixed.voiceId,{timeout:25000});
      voiceReadyMs=performance.now()-voiceStart;
     }catch(e){voiceError=e.message.slice(0,160)}
+    const nativeRelease=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('talera-ci-retired-native-video')||'null'));
+    console.log('TALERA_PERFORMANCE_NATIVE_PLAYER_RETIREMENT',JSON.stringify({sample,engine,leavingNative,actualNativeReset:nativeRelease,activeVideoPreviouslyDecoded:!videoError,voiceReady:!voiceError}));
+    if(sample==='candidate'&&leavingNative&&(!nativeRelease?.sourceRemoved||!nativeRelease?.paused||nativeRelease.storyId!==mixed.id))
+     failures.push(Error('The actual abandoned ordinary video did not reset its native source before navigation'));
     console.log('TALERA_PERFORMANCE_MIXED',JSON.stringify({sample,engine,videoBytes:mixed.videoBytes,originalReadMs:mixed.readMs,originalShaMatches:true,videoReadyMs,voiceReadyMs,codecStatus:mixed.codecStatus,videoError,videoTrace,nativeEvents,voiceError}));
     if(videoError||voiceError)failures.push(Error('Could not measure actual decoded active video/voice; see TALERA_PERFORMANCE_MIXED'));
 

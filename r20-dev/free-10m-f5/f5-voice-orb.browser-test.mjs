@@ -250,14 +250,14 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
       draw.fillRect(0,0,80,80);return c.toDataURL('image/png').split(',')[1];
     }));
     await page.locator('#photoInput').setInputFiles(images.map((image,i)=>({name:'rec-action-'+i+'.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})));
-    const snapshot=(target=page)=>target.evaluate(async()=>{
+    const snapshot=(target=page,groupId=null)=>target.evaluate(async groupId=>{
       const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-      const g=d.catalog.find(g=>g.media.length===5);
+      const g=d.catalog.find(g=>groupId?g.id===groupId:g.media.length===5);
       if(!g)return null;
       const original=key=>d.originals.find(([k])=>k===key)?.[1];
       const digest=async key=>{const b=original(key);if(!(b instanceof Blob))throw Error('Missing original');return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')};
       return {id:g.id,media:g.media,photos:await Promise.all(g.media.map(digest)),voice:g.voice||null,voiceHash:g.voice?await digest(g.voice):null,voiceCues:g.voiceCues||[],voiceDurationMs:g.voiceDurationMs||0,voiceWave:g.voiceWave||[]};
-    });
+    },groupId);
     // waitForFunction treats a Promise itself as truthy in some browser
     // runners. Poll the real asynchronous IndexedDB result on the test side,
     // and assert the exact original bytes only after import commits.
@@ -322,5 +322,74 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     console.log('TALERA_ABRUPT_CAPTURE_CLOSE_DRAFT_READBACK_PASS',JSON.stringify({sameOrigin:true,sameStorageContext:true,
       originalPhotoIdsAndBytes:true,priorVoiceIdAndBytes:true,priorCuesAndDuration:true,unfinishedReplacementNeverCommitted:true,
       physicalIphoneAccepted:false}));
+    // Force a deterministic interruption during the real picker copy, before
+    // encodeInline returns and the atomic IndexedDB draft write starts.
+    // The test pauses a genuine native chunk read; the APP and store are not
+    // replaced, and no artificial save completion or quota response is used.
+    const pendingPhoto=await recoveredPage.evaluate(async()=>{
+      const c=document.createElement('canvas');c.width=96;c.height=96;
+      const draw=c.getContext('2d');draw.fillStyle='#f03a8b';draw.fillRect(0,0,96,96);
+      draw.fillStyle='#18a58d';draw.fillRect(15,7,29,50);
+      const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+      const bytes=await blob.arrayBuffer();
+      const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+      return {bytes:[...new Uint8Array(bytes)],hash};
+    });
+    const interruptedName='talera-abrupt-copy-fixture.png';
+    await recoveredPage.evaluate(name=>{
+      const slice=Blob.prototype.slice;
+      Blob.prototype.slice=function(...args){
+        const part=slice.apply(this,args);
+        if(this instanceof File&&this.name===name&&String(new Error().stack||'').includes('encodeInline')){
+          const nativeRead=part.arrayBuffer.bind(part);
+          Object.defineProperty(part,'arrayBuffer',{value:async()=>{
+            const bytes=await nativeRead();
+            window.__taleraInterruptedCopy={size:bytes.byteLength,actualNativeRead:true};
+            return new Promise(()=>{}); // Only this test page is interrupted.
+          }});
+        }
+        return part;
+      };
+    },interruptedName);
+    const input={name:interruptedName,mimeType:'image/png',buffer:Buffer.from(pendingPhoto.bytes)};
+    await recoveredPage.locator('#taleraV9AddMediaInput').setInputFiles(input);
+    await recoveredPage.waitForFunction(()=>{
+      const progress=document.querySelector('.talera-batch-progress [role="progressbar"]');
+      return window.__taleraInterruptedCopy?.actualNativeRead&&progress&&
+        Number(progress.getAttribute('aria-valuenow'))<100;
+    },null,{timeout:20000});
+    assert.equal(await recoveredPage.evaluate(()=>window.__taleraInterruptedCopy.size),pendingPhoto.bytes.length);
+    assert.deepEqual(await snapshot(recoveredPage,beforeInterruption.id),beforeInterruption,
+      'Interrupted import must not publish a partial draft before the atomic commit');
+    await recoveredPage.close({runBeforeUnload:false});
+    const retriedPage=await ctx.newPage();
+    await retriedPage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await retriedPage.waitForFunction(id=>typeof window.TaleraMemories?.draftReadPayload==='function'&&
+      (Array.from(document.querySelectorAll('[data-open]')).some(el=>el.getAttribute('data-open')===id)||
+       document.querySelectorAll('.talera-work-tiles .talera-v9-remove-media').length===5),beforeInterruption.id,{timeout:25000});
+    assert.deepEqual(await snapshot(retriedPage,beforeInterruption.id),beforeInterruption,
+      'Reopening after interrupted native copy must retain the prior complete draft');
+    const retryOpen=retriedPage.locator('[data-open="'+beforeInterruption.id+'"]');
+    if(await retryOpen.isVisible())await retryOpen.click();
+    await retriedPage.waitForFunction(()=>document.querySelectorAll('.talera-work-tiles .talera-v9-remove-media').length===5,null,{timeout:25000});
+    await retriedPage.locator('#taleraV9AddMediaInput').setInputFiles(input);
+    let appended=null;
+    const retryDeadline=Date.now()+25000;
+    while(Date.now()<retryDeadline){
+      appended=await snapshot(retriedPage,beforeInterruption.id);
+      if(appended?.media.length===6)break;
+      await retriedPage.waitForTimeout(100);
+    }
+    await retriedPage.locator('.talera-batch-progress').waitFor({state:'detached',timeout:25000});
+    assert.equal(appended?.media.length,6,'Selecting the interrupted original again commits once');
+    assert.deepEqual(appended.media.slice(0,5),beforeInterruption.media);
+    assert.deepEqual(appended.photos.slice(0,5),beforeInterruption.photos);
+    assert.ok(!beforeInterruption.media.includes(appended.media[5]));
+    assert.equal(appended.photos[5],pendingPhoto.hash);
+    for(const field of ['id','voice','voiceHash','voiceCues','voiceDurationMs','voiceWave'])
+      assert.deepEqual(appended[field],beforeInterruption[field],field+' must survive interrupted copy and retry');
+    console.log('TALERA_ABRUPT_PICKER_COPY_CLOSE_AND_RESELECT_PASS',JSON.stringify({
+      realPicker:true,realNativeChunkRead:true,closedBeforeCommit:true,sameOrigin:true,oldMediaAndVoiceExact:true,
+      newOriginalExact:true,newMediaIdOnce:true,physicalIphoneAccepted:false}));
   }finally{await ctx.close()}
 }

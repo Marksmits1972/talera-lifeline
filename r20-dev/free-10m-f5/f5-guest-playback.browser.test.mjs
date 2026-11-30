@@ -6,9 +6,11 @@ import {spawn} from 'node:child_process';
 import {mkdirSync,rmSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium,webkit,devices} from 'playwright';
+import {chromium,webkit,devices,request} from 'playwright';
 const here=path.dirname(fileURLToPath(import.meta.url));
-const origin='http://127.0.0.1:8829',gate='1'.repeat(64);
+// The production guest capability is a Secure/HttpOnly __Host- cookie.
+// Use real local TLS for both engines; HTTP loopback cookie exceptions differ.
+const origin='https://127.0.0.1:8829',gate='1'.repeat(64);
 const engineName=process.env.TALERA_GUEST_PLAYBACK_BROWSER||'chromium';
 assert.ok(['chromium','webkit'].includes(engineName));
 const engine=engineName==='webkit'?webkit:chromium;
@@ -17,30 +19,33 @@ const persist=path.join(here,'generated','guest-playback-test-'+nonce);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 mkdirSync(persist,{recursive:true});
-let worker,browser,logs='';
+let worker,browser,fixtureApi,logs='';
 try{
  worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8829',
-  '--config',path.join(here,'wrangler.jsonc'),'--persist-to',persist,
+  '--config',path.join(here,'wrangler.jsonc'),'--persist-to',persist,'--local-protocol','https',
   '--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),
   '--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),
   '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_ONLY_LOCAL_TEST_KEY',
   '--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_ONLY_LOCAL_SOCIAL_KEY','--log-level','error'],
   {env:{...process.env,CI:'true',BROWSER:'none',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
  for(const channel of [worker.stdout,worker.stderr])channel.on('data',d=>logs=(logs+d.toString()).slice(-7000));
+ // Accept only the local Wrangler dev certificate in these test contexts.
+ // Never change production TLS, browser-claim policy or cookie attributes.
+ fixtureApi=await request.newContext({ignoreHTTPSErrors:true,timeout:25000});
  let ready=false;
  for(let i=0;i<100;i++){
   if(worker.exitCode!==null)throw Error('Local Worker exited '+logs);
-  try {if((await fetch(origin+'/__f5/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break}}catch{}
+  try {if((await fixtureApi.get(origin+'/__f5/health',{timeout:1000})).ok()){ready=true;break}}catch{}
   await delay(350);
  }
  assert.ok(ready,'Same local Worker not reachable '+logs);
- const reg=await fetch(origin+'/api/register',{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.87','content-type':'application/json'},body:JSON.stringify({email:'guest-playback-'+nonce+'@example.invalid',username:'guestplay'+nonce,displayName:'Synthetic guest playback',password:'Synthetic_Guest_Only_123456!',birthDate:'1974-04-02'})});
- assert.equal(reg.status,200,(await reg.clone().text()).slice(0,250));
- const cookie=/talera_sid=[a-f0-9]{64}/.exec(reg.headers.get('set-cookie')||'')?.[0];
+ const reg=await fixtureApi.post(origin+'/api/register',{headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.87','content-type':'application/json'},data:{email:'guest-playback-'+nonce+'@example.invalid',username:'guestplay'+nonce,displayName:'Synthetic guest playback',password:'Synthetic_Guest_Only_123456!',birthDate:'1974-04-02'}});
+ assert.equal(reg.status(),200,(await reg.text()).slice(0,250));
+ const cookie=/talera_sid=[a-f0-9]{64}/.exec(reg.headers()['set-cookie']||'')?.[0];
  assert.ok(cookie,'Synthetic owner login required');
  const ownerPost=async(route,payload,mime='application/json')=>{
-  const r=await fetch(origin+route,{method:'POST',headers:{origin,cookie,'x-talera-f5-key':gate,'content-type':mime},body:mime==='application/json'?JSON.stringify(payload):payload,signal:AbortSignal.timeout(25000)});
-  assert.equal(r.status,200,route.replace(/[a-f0-9]{64}/g,'[id]')+' '+(await r.clone().text()).slice(0,250));
+  const r=await fixtureApi.post(origin+route,{headers:{origin,cookie,'x-talera-f5-key':gate,'content-type':mime},data:mime==='application/json'?JSON.stringify(payload):payload});
+  assert.equal(r.status(),200,route.replace(/[a-f0-9]{64}/g,'[id]')+' '+(await r.text()).slice(0,250));
   return r.json();
  };
  browser=await engine.launch({headless:true,...engine===chromium&&existsSync('/usr/bin/google-chrome')?{channel:'chrome'}:{}});
@@ -76,9 +81,9 @@ try{
   assert.ok(issued.link.startsWith(origin+'/s/'));
   return issued;
  };
- const crawler=await browser.newContext({extraHTTPHeaders:{'x-talera-f5-key':gate}});
+ const crawler=await browser.newContext({ignoreHTTPSErrors:true,extraHTTPHeaders:{'x-talera-f5-key':gate}});
  const run=async voiced=>{
-  const issued=await issue(voiced),cx=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',
+  const issued=await issue(voiced),cx=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',ignoreHTTPSErrors:true,
    extraHTTPHeaders:{'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.88'}});
   try{
    const before=await crawler.request.get(issued.link);
@@ -89,10 +94,32 @@ try{
     window.__guestReadyAt=0;
     window.addEventListener('talera:guest-first-frame-ready',()=>window.__guestReadyAt=performance.now());
    });
+   // A trace of statuses/booleans only, no capability tokens or cookie values.
+   const claimTrace=[];
+   page.on('response',r=>{
+    const route=r.url()===issued.link?'entry':r.url()===issued.link+'/claim'?'claim':null;
+    if(route)claimTrace.push({route,method:r.request().method(),status:r.status(),
+     presenter:r.headers()['x-talera-free-f5']==='original-presentation-one-memory-capability'});
+   });
+   page.on('requestfailed',r=>{
+    const route=r.url()===issued.link?'entry':r.url()===issued.link+'/claim'?'claim':null;
+    if(route)claimTrace.push({route,method:r.method(),failed:true});
+   });
    const accepted=page.waitForResponse(r=>r.url()===issued.link&&r.status()===200&&
     r.headers()['x-talera-free-f5']==='original-presentation-one-memory-capability',{timeout:30000});
-   await page.goto(issued.link,{waitUntil:'domcontentloaded'}).catch(e=>{if(!/navigation|aborted|interrupted/i.test(String(e)))throw e});
-   const actual=await accepted;
+   let actual;
+   try{
+    [actual]=await Promise.all([accepted,page.goto(issued.link,{waitUntil:'domcontentloaded'}).catch(e=>{if(!/navigation|aborted|interrupted/i.test(String(e)))throw e})]);
+   }catch(e){
+    const cookies=(await cx.cookies(origin)).filter(c=>c.name.startsWith('__Host-talera_g_')).map(c=>({secure:c.secure,httpOnly:c.httpOnly,path:c.path,sameSite:c.sameSite}));
+    console.error('TALERA_GUEST_TLS_CLAIM_DIAGNOSTIC',engineName,JSON.stringify({voiced,claimTrace,cookies}));
+    throw e;
+   }
+   const cookies=(await cx.cookies(origin)).filter(c=>c.name.startsWith('__Host-talera_g_'));
+   assert.equal(cookies.length,1,'A real browser must store its first-opener cookie');
+   assert.ok(cookies[0].secure&&cookies[0].httpOnly&&cookies[0].path==='/'&&cookies[0].sameSite==='Lax','Production guest cookie attributes must remain protected');
+   assert.ok(claimTrace.some(r=>r.route==='claim'&&r.method==='POST'&&r.status===200),'Visible document must perform a successful actual claim POST');
+   console.log('TALERA_GUEST_TLS_FIRST_BROWSER_CLAIM_PASS',engineName,JSON.stringify({voiced,claimTrace,secure:true,httpOnly:true,sameSite:'Lax'}));
    const html=await actual.text();
    assert.ok(html.includes('<div id="taleraGuestEntryCover" aria-hidden="true"></div>'),
     'No zoomed preview or duplicate first photo in native guest entry');
@@ -168,6 +195,7 @@ try{
  console.log('TALERA_GUEST_ACTUAL_PLAYBACK_PRIVACY_PASS',engineName);
 }finally{
  await browser?.close();
+ await fixtureApi?.dispose();
  if(worker){worker.kill('SIGTERM');await delay(350)}
  rmSync(persist,{recursive:true,force:true});
 }

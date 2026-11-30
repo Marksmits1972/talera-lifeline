@@ -23,9 +23,9 @@ try{
   '--config',path.join(here,'wrangler.jsonc'),'--persist-to',persist,
   '--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),
   '--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),
-  '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_ONLY',
-  '--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_SOCIAL_ONLY','--log-level','error'],
-  {env:{...process.env,CI:'true',BROWSER:'none'},stdio:['ignore','pipe','pipe']});
+  '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_ONLY_LOCAL_TEST_KEY',
+  '--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_GUEST_PLAYBACK_ONLY_LOCAL_SOCIAL_KEY','--log-level','error'],
+  {env:{...process.env,CI:'true',BROWSER:'none',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
  for(const channel of [worker.stdout,worker.stderr])channel.on('data',d=>logs=(logs+d.toString()).slice(-7000));
  let ready=false;
  for(let i=0;i<100;i++){

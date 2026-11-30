@@ -471,6 +471,67 @@ try{
      }
      failures.push(Error('Actual large original 4K did not play'));
     }
+    // A large individual memory stays within the existing six visual-media
+    // envelope. Use actual independently hashed high-resolution originals,
+    // not hundreds of photos in one unsupported user memory.
+    const smallPath=path.join(dir,'technical-blue-original.mp4');
+    execFileSync(ffmpeg,['-y','-f','lavfi','-i','color=c=blue:s=128x96:r=12','-t','2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-movflags','+faststart',smallPath],{timeout:20000,stdio:'ignore'});
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
+    const heavy=await page.evaluate(async encoded=>{
+     const mem=window.TaleraMemories,files=[];
+     const digest=async f=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+     for(let j=0;j<6;j++){
+      const canvas=document.createElement('canvas');canvas.width=2560;canvas.height=1920;
+      const c=canvas.getContext('2d'),pixels=c.createImageData(canvas.width,canvas.height),words=new Uint32Array(pixels.data.buffer);let rng=3719+j*811;
+      for(let i=0;i<words.length;i++){rng^=rng<<13;rng^=rng>>>17;rng^=rng<<5;words[i]=(rng&0xffffff)|0xff000000}
+      c.putImageData(pixels,0,0);c.fillStyle=j===0?'rgb(215,30,35)':'rgb(30,215,35)';c.fillRect(0,0,canvas.width,canvas.height/2);
+      const blob=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.94));
+      files.push(new File([blob],'heavy-'+j+'.jpg',{type:'image/jpeg',lastModified:1764547200000+j}));canvas.width=canvas.height=0;
+     }
+     const video=new File([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))],'heavy-first-blue.mp4',{type:'video/mp4'});
+     const hz=22050,n=hz*4,b=new ArrayBuffer(44+2*n),v=new DataView(b);
+     for(const [offset,value] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])for(let i=0;i<value.length;i++)v.setUint8(offset+i,value.charCodeAt(i));
+     v.setUint32(4,36+2*n,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,hz,true);
+     v.setUint32(28,hz*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);v.setUint32(40,n*2,true);
+     for(let i=0;i<n;i++)v.setInt16(44+2*i,Math.round(1500*Math.sin(2*Math.PI*330*i/hz)),true);
+     const voice=new File([b],'heavy-narration.wav',{type:'audio/wav'});
+     const result=[];
+     for(const [type,input] of [['video',[video,...files.slice(0,5)]],['voice',[...files,voice]]]){
+      const originalHashes=[];for(const file of input)originalHashes.push(await digest(file));
+      const row=await mem.save({title:'Technical heavy six '+type,date:'2025-01-04',text:'Synthetic only',...(type==='voice'?{narrationDurationMs:4000}:{})},input);
+      const cues=type==='voice'?row.items.filter(x=>x.kind==='photo').map((x,i)=>({t:i*650,index:i,mediaId:x.key})):[];
+      if(cues.length)await mem.updateCues(row.id,cues);
+      result.push({type,id:row.id,keys:row.items.map(x=>x.key),bytes:input.reduce((n,x)=>n+x.size,0),originalHashes,cues});
+     }
+     return result;
+    },readFileSync(smallPath).toString('base64'));
+    for(const item of heavy){
+     assert.equal(item.keys.length,item.type==='voice'?7:6,'No change in approved six visual-media test envelope');
+     const start=performance.now();await page.goto(origin+'/present?memory='+encodeURIComponent(item.id),{waitUntil:'domcontentloaded'});
+     const results={};
+     const measure=async(label,ready)=>{try{await page.waitForFunction(ready,item.id,{timeout:25000});results[label]={ms:Math.round(performance.now()-start),counts:await page.evaluate(()=>({...window.__perfCounts}))}}catch(e){results[label]={ms:null,error:e.message.slice(0,150)}}};
+     const decodedVideo=id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&Array.from(document.querySelectorAll('video.talera-v61-inline-video')).some(v=>v.isConnected&&v.currentSrc.startsWith('blob:')&&v.readyState>=2&&v.videoWidth===128&&v.videoHeight===96&&v.getBoundingClientRect().width>0&&getComputedStyle(v).visibility!=='hidden');
+     const decodedVoice=id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a?.readyState>=2&&a.src.startsWith('blob:')};
+     const firstPhoto=id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();if(m?.storyId!==id)return false;
+      return [...document.querySelectorAll('#photoStage img, .talera-independent-narrator-layer img')].some(img=>{
+       const bounds=img.getBoundingClientRect(),style=getComputedStyle(img);
+       if(!img.complete||!img.naturalWidth||!img.currentSrc.startsWith('blob:')||!bounds.width||!bounds.height||style.visibility==='hidden'||Number(style.opacity)===0)return false;
+       const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');
+       try{x.drawImage(img,Math.floor(img.naturalWidth/2),Math.floor(img.naturalHeight/4),1,1,0,0,1,1);const [r,g,b]=x.getImageData(0,0,1,1).data;return r>130&&r>g+60&&r>b+60}catch(_){return false}
+      })};
+     const gateReady=id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();return m?.storyId===id&&!m._photoLoading&&m._zeroFrames?.length===6};
+     await Promise.all([measure('firstVisual',item.type==='video'?decodedVideo:firstPhoto),measure('activationGate',gateReady),measure('activePlayer',item.type==='video'?decodedVideo:decodedVoice)]);
+     const integrity=await page.evaluate(async ({id,keys})=>{
+      const mem=window.TaleraMemories,row=await mem.get(id),hashes=[];
+      for(const key of keys){const blob=await mem.blob(key);hashes.push([...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join(''))}
+      return {keys:row.items.map(x=>x.key),hashes,cues:row.narrationCues??[]};
+     },item);
+     assert.deepEqual(integrity.keys,item.keys);assert.deepEqual(integrity.hashes,item.originalHashes);
+     if(item.type==='voice')assert.deepEqual(integrity.cues.map(x=>({t:x.t,index:x.index,mediaId:x.mediaId})),item.cues);
+     console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,originalHashesAndIdsExact:true,cuesExact:true}));
+     if(Object.values(results).some(v=>v.error))failures.push(Error('Heavy six-visual-media fixture not fully usable: '+item.type));
+    }
    }
 
   }catch(e){failures.push(e);console.error('TALERA_PERFORMANCE_FIXTURE_FAILED',sample,engine,count,e.stack||e.message)}finally{await ctx.close()}

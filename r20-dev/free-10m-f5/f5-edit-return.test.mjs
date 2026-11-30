@@ -301,6 +301,8 @@ test('video native-cover correction is scoped to the existing editor anchors and
  tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);
 main.querySelectorAll('.tile').forEach(enableDrag);$('addMore').onclick=
 if(k==='video'&&!previewBlobs.has(id))requestAnimationFrame(taleraV61AttachNativeCovers);
+  // Visible native Safari video fallback. Original video stays under one media ID.
+  document.querySelectorAll('.tile[data-id]').forEach(tile=>{
 if(!file||kind(file)!=='video'||previewBlobs.has(id)||tile.querySelector('video.talera-v61-native-cover'))return;
 void v.play().then(()=>setTimeout(()=>{if(v.isConnected){v.pause();void capture()}},250)).catch(()=>{});
 const capture=async()=>{

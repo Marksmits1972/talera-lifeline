@@ -132,6 +132,14 @@ window.addEventListener('focus',()=>taleraV61ResumeCoverRetries());
   ["function taleraV61AttachNativeCovers(){",recovery+"function taleraV61AttachNativeCovers(){\n  if(taleraV61CoverClosing||document.visibilityState==='hidden')return;"],
   ["if(k==='video'&&!previewBlobs.has(id))requestAnimationFrame(taleraV61AttachNativeCovers);",
    "if(k==='video'&&!previewBlobs.has(id))taleraV61ScheduleNativeCovers();"],
+  ["  // Visible native Safari video fallback. Original video stays under one media ID.\n  document.querySelectorAll('.tile[data-id]').forEach(tile=>{",
+   String.raw`  // Visible native Safari video fallback. Original video stays under one media ID.
+  // An already visible native fallback must not consume a new slot ahead
+  // of tiles that still have no native picture. Preserve DOM order in each.
+  const missing=[],mounted=[];
+  for(const tile of document.querySelectorAll('.tile[data-id]'))
+    (tile.querySelector('video.talera-v61-native-cover')?mounted:missing).push(tile);
+  [...missing,...mounted].forEach(tile=>{`],
   ["if(!file||kind(file)!=='video'||previewBlobs.has(id)||tile.querySelector('video.talera-v61-native-cover'))return;",
    String.raw`if(!file||kind(file)!=='video'||previewBlobs.has(id))return;
     const previous=tile.querySelector('video.talera-v61-native-cover'),retry=taleraV61CoverRetries.get(id);

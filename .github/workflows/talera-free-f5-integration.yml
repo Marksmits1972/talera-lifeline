@@ -211,6 +211,7 @@ jobs:
           node r20-dev/free-10m-delivery/build.mjs
           node r20-dev/free-10m-f5/f5-public-assets.mjs
           node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/f5-memory-location.test.mjs r20-dev/free-10m-f5/f5-offline-locality.test.mjs r20-dev/free-10m-f5/f5-video-quality.test.mjs
+          node r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs
       - name: Archive allowlisted anonymous software outputs and bind to exact commit
         id: package
         run: |
@@ -292,6 +293,44 @@ jobs:
             'chromium.launch({channel:"chrome",headless:true})'));
           NODE
           node r20-dev/free-10m-f5/f5-browser-account-isolation.mjs
+
+  f5_home_sheet_gesture:
+    name: Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)
+    needs: f5_candidate_package
+    if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && needs.f5_candidate_package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps webkit
+      - uses: actions/download-artifact@v4
+        with:
+          name: talera-free-f5-candidate-package
+          path: ${{ runner.temp }}/talera-candidate-package
+      - name: Verify the exact built archive before actual same-origin Home gestures
+        env:
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.f5_candidate_package.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/talera-candidate-package"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(cat "$out/source.sha")" = "$GITHUB_SHA"
+          test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA256"
+          (cd "$out" && sha256sum -c archive.sha256)
+          tar -xzf "$out/candidate.tar.gz"
+          echo "TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256=$EXPECTED_ARCHIVE_SHA256 SOURCE=$GITHUB_SHA"
+          node r20-dev/free-10m-f5/f5-home-sheet-gesture.browser.test.mjs
 
   f5_performance_comparison:
     name: Compare exact existing Free packages (local Chromium and WebKit, no publish)

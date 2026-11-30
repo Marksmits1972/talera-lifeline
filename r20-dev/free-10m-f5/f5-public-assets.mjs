@@ -1,4 +1,5 @@
 import {optimizeExistingLocalReads,optimizeExistingHome,optimizeExistingPresentation} from './f5-local-performance.mjs';
+import {improveExistingHomeSheet} from './f5-home-sheet-gesture.mjs';
 import {installLibraryVideoPosters} from './f5-library-video-posters.mjs';
 import {publicGuestUrl,rewriteWelcomeLink,stripLegacyDesignOpenGraph} from './f5-domain-links.mjs';
 import {installVideoQualityLimits,installVideoQualityEditor,installVideoQualityMenu} from './f5-video-quality-build.mjs';
@@ -2296,6 +2297,7 @@ for(const [route,filename] of Object.entries(routes)){
  guest=installDesktopMemoryTransition(installDesktopPresentationLayout(installDesktopHomeLayout(guest,route),route),route);
  guest=alignHomePhotoEdge(guest,route);
  guest=localizeCore(guest,route);
+ guest=improveExistingHomeSheet(guest,route);
  if(route==='/tell')guest=installMemoryFirstEditor(guest,{authenticated:false});
  const guestFile=sha(guest)+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',guestFile),guest,'utf8');
@@ -2370,6 +2372,7 @@ for(const [route,filename] of Object.entries(routes)){
  }
  if(['/mijn-leven','/present','/tell'].includes(route))html=optimizeExistingLocalReads(html,route);
  if(route==='/mijn-leven')html=optimizeExistingHome(html);
+ html=improveExistingHomeSheet(html,route);
  if(route==='/present')html=optimizeExistingPresentation(html);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');

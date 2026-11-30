@@ -1,0 +1,151 @@
+// Actual generated TALERA Home on the same local integration Worker; technical
+// accounts only. Chromium trusted CDP swipes; WebKit controlled DOM touch
+// events (not claimed as physical/native finger input) + real scroll/tap.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {rmSync,mkdirSync} from 'node:fs';
+import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+import path from 'node:path';
+import {chromium,webkit,devices} from 'playwright';
+const here=path.resolve('r20-dev/free-10m-f5'),dir=path.join(here,'generated','home-swipe-'+randomUUID());
+mkdirSync(dir,{recursive:true});
+const origin='http://127.0.0.1:8865',gate='1'.repeat(64),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const worker=spawn(path.resolve('node_modules/.bin/wrangler'),['dev','--local','--ip','127.0.0.1','--port','8865','--config',path.join(here,'wrangler.jsonc'),'--persist-to',dir,
+ '--var','STAGING_F5_KEY:'+gate,'--var','STAGING_ACCESS_KEY:'+'2'.repeat(64),'--var','STAGING_SOCIAL_KEY:'+'3'.repeat(64),
+ '--var','AUTH_NAMESPACE_KEY:SYNTHETIC_F5_HOME_SWIPE_TEST_ONLY','--var','DEMO_IDENTITY_KEY:SYNTHETIC_F5_HOME_SWIPE_SOCIAL_TEST_ONLY'],
+ {env:{...process.env,CI:'true',BROWSER:'none',WRANGLER_SEND_METRICS:'false'},stdio:['ignore','pipe','pipe']});
+let log='',browser;
+worker.stdout.on('data',b=>log=(log+b).slice(-6000));worker.stderr.on('data',b=>log=(log+b).slice(-6000));
+async function state(page){return page.evaluate(()=>window.__taleraSheetProbe.state())}
+async function settled(page,open){await page.waitForFunction(open=>{const p=window.__taleraSheetProbe?.state();return p?.expanded===open&&!p.drag&&!p.settling&&document.getElementById('sheetHandle').getAttribute('aria-expanded')===String(open)},open,{timeout:4000});return state(page)}
+async function point(page,selector){
+ return page.evaluate(selector=>{
+  const el=document.querySelector(selector);if(!el)throw Error('Missing real Mine target '+selector);
+  const r=el.getBoundingClientRect(),xs=[.5,.3,.7],ys=[.5,.25,.75];
+  for(const a of xs)for(const b of ys){
+    const x=Math.round(r.left+r.width*a),y=Math.round(r.top+r.height*b);
+    if(x>5&&x<innerWidth-5&&y>25&&y<innerHeight-25&&document.elementFromPoint(x,y)?.closest(selector))return {x,y,selector};
+  }
+  throw Error('Target not touchable '+selector+' '+JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height}));
+ },selector)
+}
+async function touchDriver(page,ctx,engine){
+ const cdp=engine==='chromium'?await ctx.newCDPSession(page):null;
+ // In WebKit Playwright exposes tap but no native swipe API. Use real
+ // browser event dispatch at the actual hit-tested node, explicitly synthetic.
+ let p=null;
+ return {
+  async start(q){p=q;if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:q.x,y:q.y}]});
+   else await page.evaluate(q=>{const el=document.elementFromPoint(q.x,q.y);if(!el)throw Error('No target');window.__ciHomeTouch={el,id:1};
+    const t={identifier:1,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchstart',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[t]},changedTouches:{value:[t]}});el.dispatchEvent(e)},q)},
+  async move(dx,dy){const q={x:p.x+dx,y:p.y+dy};if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[q]});
+   else await page.evaluate(q=>{const {el,id}=window.__ciHomeTouch,t={identifier:id,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchmove',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[t]},changedTouches:{value:[t]}});el.dispatchEvent(e)},q)},
+  async end(dx,dy){const q={x:p.x+dx,y:p.y+dy};if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   else await page.evaluate(q=>{const {el,id}=window.__ciHomeTouch,t={identifier:id,clientX:q.x,clientY:q.y,target:el};const e=new Event('touchend',{bubbles:true,cancelable:true});Object.defineProperties(e,{touches:{value:[]},changedTouches:{value:[t]}});el.dispatchEvent(e);delete window.__ciHomeTouch},q)},
+  close:async()=>cdp?.detach()
+ }
+}
+try{
+ let ready=false;
+ for(let i=0;i<140;i++){if(worker.exitCode!==null)break;try{if((await fetch(origin+'/__f5/health',{signal:AbortSignal.timeout(800)})).status===200){ready=true;break}}catch{}await wait(250)}
+ assert.ok(ready,'Existing local Worker did not start: '+log.slice(-1500));
+ const failures=[];
+ for(const engine of ['chromium','webkit']){
+  try{
+   browser=engine==='chromium'?await chromium.launch({headless:true,channel:'chrome'}):await webkit.launch({headless:true});
+   const suffix=randomUUID().replaceAll('-','').slice(0,12);
+   const reg=await fetch(origin+'/api/register',{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':engine==='chromium'?'192.0.2.81':'192.0.2.82','content-type':'application/json'},
+    body:JSON.stringify({email:'home-swipe-'+suffix+'@example.invalid',username:'homeswipe'+suffix,displayName:'Technical Home swipe',password:'Synthetic_Home_Swipe_Only_2026',birthDate:'1974-04-02'})});
+   assert.equal(reg.status,200,(await reg.clone().text()).slice(0,200));const sid=/talera_sid=([a-f0-9]{64})/.exec(reg.headers.get('set-cookie')||'')?.[1];assert.ok(sid);
+   const ctx=await browser.newContext({...devices['iPhone 13'],viewport:{width:390,height:844},locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:{'x-talera-f5-key':gate}});
+   try{
+    await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
+    await ctx.addInitScript(()=>{window.__ciHomeInput=[];for(const type of ['touchstart','touchmove','touchend'])document.addEventListener(type,e=>window.__ciHomeInput.push({type,trusted:e.isTrusted,ms:performance.now()}),{capture:true,passive:true})});
+    const page=await ctx.newPage();
+    await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
+    const fixture=await page.evaluate(async()=>{
+     const year=new Date().getFullYear(),ids=[];
+     const c=document.createElement('canvas');c.width=c.height=96;c.getContext('2d').fillStyle='#2674ae';c.getContext('2d').fillRect(0,0,96,96);
+     const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+     for(let i=0;i<16;i++){
+      const row=await window.TaleraMemories.save({title:'Technical swipe '+i,date:year+'-01-'+String(i+1).padStart(2,'0'),text:'Synthetic',tags:['Topic '+i]},[new File([blob],'swipe-'+i+'.png',{type:'image/png'})]);
+      if(!row?.id)throw Error('Real synthetic storage failed');ids.push(row.id);
+     }
+     return {ids,year};
+    });
+    const openHome=async()=>{
+     await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
+     await page.waitForFunction(()=>!!window.__taleraSheetProbe&&document.body.dataset.tab==='mine'&&!!document.querySelector('#demoCards.talera-own-topics-ready'),null,{timeout:20000});
+     assert.ok((await page.locator('#talera-v18-home-fixed').textContent()).includes('const protectedControls='),'Exact integrated gesture source not loaded');
+     await settled(page,false);
+    };
+    await openHome();
+    const driver=await touchDriver(page,ctx,engine);
+    const observed=[];
+    // Start on title, year-box heading and actual new-memory link. No
+    // navigation on a vertical drag beginning on a real interactive link.
+    for(const selector of ['#sheetBody .sheet-title','#v17-timebox .v17-timehead','#sheetBody .main-only .action-start','#sheetHandle']){
+     const before=await settled(page,false),p=await point(page,selector);
+     await driver.start(p);
+     await driver.move(0,-12);
+     await page.waitForFunction(y=>window.__taleraSheetProbe.state().drag&&window.__taleraSheetProbe.state().sheetY<y-4,before.sheetY,{timeout:2000});
+     const first=await state(page);
+     assert.equal(first.drag,true,selector+' first movement ignored: '+JSON.stringify(first));
+     assert.ok(first.sheetY<before.sheetY-4,selector+' did not visually follow 12px movement');
+     await driver.move(0,-24);await driver.end(0,-24);
+     const after=await settled(page,true);
+     assert.ok(after.sheetY<before.sheetY-100,'Short swipe failed to reach existing expanded position');
+     assert.equal(new URL(page.url()).pathname,'/mijn-leven','Vertical drag accidentally navigated');
+     const trust=await page.evaluate(()=>window.__ciHomeInput.filter(e=>e.type==='touchmove').at(-1)?.trusted);
+     assert.equal(trust,engine==='chromium','Gesture input provenance mismatch');
+     observed.push({selector,firstDelta:before.sheetY-first.sheetY,openY:after.sheetY,collapsedY:before.sheetY,trusted:trust});
+     await page.locator('#sheetHandle').tap();await settled(page,false);
+    }
+    // Horizontal range input remains separate; unchanged native control.
+    const p=await point(page,'#v17-year-slider');
+    const slider=page.locator('#v17-year-slider');
+    const initialYear=Number(await slider.inputValue());
+    await driver.start(p);await driver.move(-55,0);await driver.end(-55,0);
+    await settled(page,false);
+    const inputBefore=Number(await slider.inputValue());
+    console.log('TALERA_HOME_RANGE_SWIPE',JSON.stringify({engine,initialYear,afterSwipe:inputBefore}));
+    const lo=Number(await slider.getAttribute('min')),hi=Number(await slider.getAttribute('max'));
+    const want=inputBefore===lo?hi:lo;
+    await slider.fill(String(want));await page.waitForFunction(v=>Number(document.getElementById('v17-year-slider').value)===v,want);
+    assert.equal((await state(page)).expanded,false);
+    // Interrupt an in-progress transition with another deliberate touch.
+    await driver.start(await point(page,'#sheetHandle'));await driver.move(0,-24);await driver.end(0,-24);
+    assert.equal((await state(page)).settling,true);
+    await driver.start(await point(page,'#sheetHandle'));await driver.move(0,25);await driver.end(0,25);
+    await settled(page,false);
+    // Genuine tap still opens the original grip. Expanded content retains
+    // native scrolling: real wheel in WebKit, real touch gesture in Chromium.
+    await page.locator('#sheetHandle').tap();await settled(page,true);
+    const scrollInfo=await page.locator('#sheetBody').evaluate(el=>({scrollHeight:el.scrollHeight,clientHeight:el.clientHeight}));
+    assert.ok(scrollInfo.scrollHeight>scrollInfo.clientHeight+60,'Synthetic real memories do not make a scrollable Home');
+    const q=await point(page,'#v17-timebox .v17-timehead');
+    if(engine==='chromium'){await driver.start(q);await driver.move(0,-25);await driver.move(0,-90);await driver.end(0,-90)}
+    else{await page.mouse.move(q.x,q.y);await page.mouse.wheel(0,150)}
+    await page.waitForFunction(()=>document.getElementById('sheetBody').scrollTop>10,null,{timeout:4000});
+    assert.equal((await state(page)).expanded,true,'Normal content scroll collapsed sheet');
+    await page.locator('#sheetHandle').tap();await settled(page,false);
+    // On an ordinary tap the actual link still opens the existing editor.
+    const actionPoint=await point(page,'#sheetBody .main-only .action-start');
+    await Promise.all([page.waitForURL('**/tell**',{timeout:10000}),page.touchscreen.tap(actionPoint.x,actionPoint.y)]);
+    await page.waitForFunction(()=>typeof window.TaleraMemories?.list==='function');
+    const ids=await page.evaluate(async()=> (await window.TaleraMemories.list()).map(x=>x.id));
+    assert.deepEqual(ids.slice().sort(),fixture.ids.slice().sort(),'Gesture/navigation altered original story identities');
+    await driver.close();
+    console.log('TALERA_HOME_SHEET_BROWSER_PASS',JSON.stringify({engine,trustedSwipes:engine==='chromium',controlledDomSwipes:engine==='webkit',observed,nativeContentScroll:true,rangeIndependent:true,tapNavigation:true,interruptible:true,originalIdsIntact:true,physicalIphone:false}));
+   }finally{await ctx.close()}
+  }catch(error){failures.push(error);console.error('TALERA_HOME_SHEET_BROWSER_FAIL',engine,error.stack||error.message)}
+  finally{await browser?.close();browser=null}
+ }
+ if(failures.length)throw new AggregateError(failures,'Home sheet browser checks failed');
+}finally{
+ await browser?.close();
+ if(worker.exitCode===null){const done=once(worker,'exit');worker.kill('SIGTERM');await Promise.race([done,wait(2500)])}
+ rmSync(dir,{recursive:true,force:true});
+}

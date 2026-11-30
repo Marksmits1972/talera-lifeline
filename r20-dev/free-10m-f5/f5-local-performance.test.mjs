@@ -256,10 +256,11 @@ const ordinaryStartup=slice(present,'  let f5OrdinaryStartupCancel=null;','  fun
 function startupFixture(){
  const original=new Blob(['original bytes'],{type:'video/mp4'}),timers=new Map(),events=[],plays=[];
  let next=0,reads=0,created=0,current;
- const memory={id:'one',_photoIndex:0,_zeroFrames:[{kind:'video',key:'original-id'}],photos:['placeholder']};
+ const memory={id:'one',_taleraLocal:true,_photoIndex:0,_zeroFrames:[{kind:'video',key:'original-id'}],photos:['placeholder']};
  current=memory;
  const stage={appendChild(v){v.parentElement=this;events.push('attach')}};
- const video={style:{},paused:true,readyState:0,videoWidth:0,ended:false,parentElement:null,
+ const video={style:{},paused:true,readyState:0,videoWidth:0,videoHeight:0,ended:false,parentElement:null,
+  get isConnected(){return !!this.parentElement},get currentSrc(){return this.src||''},
   setAttribute(){},pause(){this.paused=true;events.push('pause')},
   removeAttribute(n){if(n==='src'){events.push('remove:'+this.src);this.src=''}},
   load(){this.readyState=0;this.videoWidth=0;this.error=null;events.push('load:'+this.src)},
@@ -279,8 +280,8 @@ function startupFixture(){
  },fn=>{const id=++next;timers.set(id,fn);return id},id=>timers.delete(id),{currentMemory:()=>current},{},Blob);
  const tick=()=>{const first=timers.entries().next().value;assert.ok(first,'Expected one bounded startup timer');timers.delete(first[0]);first[1]()};
  const micro=()=>new Promise(r=>setImmediate(r));
- return {api,memory,video,plays,events,timers,tick,micro,metrics:()=>({reads,created}),
-  switchAway:()=>{current={id:'other'}},ready:()=>{video.readyState=4;video.videoWidth=96;video.onloadeddata?.()}};
+ return {api,memory,video,plays,events,timers,tick,micro,frameReady:m=>window.__taleraF5DirectOrdinaryFrameReady(m),metrics:()=>({reads,created}),
+  switchAway:()=>{current={id:'other'}},ready:()=>{video.readyState=4;video.videoWidth=96;video.videoHeight=96;video.onloadeddata?.()}};
 }
 {
  const f=startupFixture();f.api.play(f.memory,0);await f.micro();
@@ -319,6 +320,45 @@ function startupFixture(){
  assert.equal(f.timers.size,0);
 }
 console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
+
+// Use the actual emitted ordinary-player predicate, not a generic DOM
+// readiness check. It must only reveal the current native original.
+{
+ const f=startupFixture();f.api.play(f.memory,0);await f.micro();
+ assert.equal(f.frameReady(f.memory),false,'Undecoded original must not release direct entry');
+ f.ready();assert.equal(f.frameReady(f.memory),true,'Decoded exact attached original should release direct entry');
+ f.memory._zeroFrames[0].key='wrong';assert.equal(f.frameReady(f.memory),false,'Wrong media identity cannot reveal');
+ f.memory._zeroFrames[0].key='original-id';f.video.ended=true;assert.equal(f.frameReady(f.memory),false,'Ended clip cannot reveal');
+ f.video.ended=false;f.video.error={code:4};assert.equal(f.frameReady(f.memory),false);
+ f.video.error=null;f.video.style.display='none';assert.equal(f.frameReady(f.memory),false,'Retired player cannot reveal');
+ f.video.style.display='';f.switchAway();assert.equal(f.frameReady(f.memory),false,'Superseded story cannot reveal');
+ f.api.close();assert.equal(f.frameReady(f.memory),false,'Detached player cannot reveal');
+}
+// Execute the existing Worker-generated direct-entry guard with controlled
+// actual readiness. Preserve its photo/text paths, protected requested ID
+// and two-frame anti-flash handoff; video readiness is additive only.
+{
+ const worker=readFileSync(new URL('./f5-worker.mjs',import.meta.url),'utf8');
+ const target='local-test123';
+ const guardSource=slice(worker,'function hideUnselectedEntryPhoto(html,requestUrl){','const AUTH_PATHS=');
+ const guard=guardSource.slice(guardSource.indexOf('const js=String.raw`')+'const js=String.raw`'.length,guardSource.indexOf('`;',guardSource.indexOf('const js=String.raw`'))).replace('${JSON.stringify(id)}',JSON.stringify(target));
+ function entry(kind='video'){
+  const memory={id:'pwa:'+target,storyId:target,_taleraLocal:true,_photoLoading:false,_zeroItems:kind==='text'?[]:[{kind}],image:'blob:expected'};
+  let selected=memory,hidden=false,poll=null,ready=false,cleared=false;const raf=[],timeouts=[];
+  const front={getAttribute:()=>front.src,src:null,complete:false,naturalWidth:0};
+  const window={__taleraTimelineRuntime:{currentMemory:()=>selected},__taleraF5DirectOrdinaryFrameReady:m=>ready&&m===memory,addEventListener(){}};
+  const document={documentElement:{classList:{add:()=>{hidden=true},remove:()=>{hidden=false}}},getElementById:id=>id==='memoryPhotoA'?front:null};
+  new Function('window','document','setInterval','clearInterval','requestAnimationFrame','setTimeout',guard)(window,document,fn=>{poll=fn;return 1},()=>{cleared=true},fn=>raf.push(fn),fn=>timeouts.push(fn));
+  return {memory,front,hidden:()=>hidden,cleared:()=>cleared,poll:()=>poll(),settle:()=>{while(raf.length)raf.shift()()},ready:()=>{ready=true},away:()=>{selected={id:'other',storyId:'other',_photoLoading:false,_zeroItems:[{kind:'video'}]}}};
+ }
+ let e=entry();assert.equal(e.hidden(),true);e.poll();assert.equal(e.hidden(),true);
+ e.ready();e.poll();assert.equal(e.hidden(),true);e.settle();assert.equal(e.hidden(),false);assert.equal(e.cleared(),true);
+ e=entry();e.ready();e.memory._photoLoading=true;e.poll();e.settle();assert.equal(e.hidden(),true);e.memory._photoLoading=false;e.poll();e.away();e.settle();assert.equal(e.hidden(),true);
+ e=entry('photo');e.front.src='blob:other';e.front.complete=true;e.front.naturalWidth=96;e.poll();e.settle();assert.equal(e.hidden(),true);e.front.src=e.memory.image;e.poll();e.settle();assert.equal(e.hidden(),false);
+ e=entry('text');e.settle();assert.equal(e.hidden(),false);
+}
+console.log('TALERA_DIRECT_ENTRY_OWNED_NATIVE_FRAME_PASS: only current exact attached decoded original reveals; existing photo and text entry preserved');
+
 
 // Exact optional-poster functions serialized into the authenticated app.
 // A native file read may be canceled by pagehide while a real video starts.

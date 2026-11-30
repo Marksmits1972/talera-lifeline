@@ -226,6 +226,10 @@ function hideUnselectedEntryPhoto(html,requestUrl){
      const items=m._zeroItems||[];
      const isTextOnly=!!m._taleraLocal&&!items.some(x=>x.kind==='photo'||x.kind==='video');
      if(isTextOnly)return true;
+     // A direct local video may decode before an optional JPEG exists.
+     // Only the product player's exact active-original ownership predicate
+     // can release the existing anti-flash gate; never a hidden decoder.
+     if(window.__taleraF5DirectOrdinaryFrameReady?.(m)===true)return true;
      const front=document.getElementById('memoryPhotoA');
      if(!front||!m.image)return false;
      return front.getAttribute('src')===m.image &&front.complete&&front.naturalWidth>0;
@@ -243,7 +247,7 @@ function hideUnselectedEntryPhoto(html,requestUrl){
      // Retain the original two-frame anti-flash handoff. On WebKit, a
      // first local video may start while the nested rAF callback is delayed
      // or suppressed, leaving a fully loaded own image/video HIDDEN.
-     // Fallback only after isTarget + decoded photoReady have succeeded.
+     // Fallback only after isTarget + decoded original visual readiness.
      const finish=()=>{
        settling=false;
        reveal();

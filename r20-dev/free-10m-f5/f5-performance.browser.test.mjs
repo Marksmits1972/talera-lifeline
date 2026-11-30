@@ -577,7 +577,7 @@ try{
      const start=performance.now();await page.goto(origin+'/present?memory='+encodeURIComponent(item.id),{waitUntil:'domcontentloaded'});
      const results={};
      const measure=async(label,ready)=>{try{await page.waitForFunction(ready,item.id,{timeout:25000});results[label]={ms:Math.round(performance.now()-start),counts:await page.evaluate(()=>({...window.__perfCounts}))}}catch(e){results[label]={ms:null,error:e.message.slice(0,150)}}};
-     const decodedVideo=id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&Array.from(document.querySelectorAll('video.talera-v61-inline-video')).some(v=>v.isConnected&&v.currentSrc.startsWith('blob:')&&v.readyState>=2&&v.videoWidth===128&&v.videoHeight===96&&v.getBoundingClientRect().width>0&&getComputedStyle(v).visibility!=='hidden');
+     const decodedVideo=id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&Array.from(document.querySelectorAll('video.talera-v61-inline-video')).some(v=>v.isConnected&&v.currentSrc.startsWith('blob:')&&v.readyState>=2&&v.videoWidth===128&&v.videoHeight===96&&!v.ended&&v.currentTime<v.duration&&v.getBoundingClientRect().width>0&&v.getBoundingClientRect().height>0&&getComputedStyle(v).display!=='none'&&getComputedStyle(v).visibility!=='hidden');
      const decodedVoice=id=>{const a=document.querySelector('.talera-independent-narrator-layer audio');return window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&a?.readyState>=2&&a.src.startsWith('blob:')};
      const firstPhoto=id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();if(m?.storyId!==id)return false;
       return [...document.querySelectorAll('#photoStage img, .talera-independent-narrator-layer img')].some(img=>{

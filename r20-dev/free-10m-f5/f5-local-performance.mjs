@@ -467,6 +467,19 @@ export function optimizeExistingPresentation(html){
  // startup, once, on the SAME attached element and SAME original Blob.
  // No seek/restart after a decoded frame, no second decoder or storage read.
  one('  function closeOrdinaryVideo(keepElement=false){',String.raw`  let f5OrdinaryStartupCancel=null;
+  // Direct-entry anti-flash may reveal the genuine active decoded original
+  // even when its optional cover does not exist yet. Never accept a hidden
+  // poster decoder, old owner/frame, revoked source or received/narrated item.
+  window.__taleraF5DirectOrdinaryFrameReady=memory=>{
+    const frame=memory?._zeroFrames?.[memory._photoIndex],video=ordinaryVideo;
+    return Boolean(memory?._taleraLocal&&!memory._taleraReceived&&ordinaryMemory(memory)&&
+      !window.__taleraSharePauseActive&&runtime.currentMemory()?.id===memory.id&&
+      ordinaryVideoOwner===memory.id&&frame?.kind==='video'&&frame.key===ordinaryVideoKey&&
+      video?.isConnected&&video.parentElement===document.getElementById('photoStage')&&
+      video.style.display!=='none'&&ordinaryVideoUrl?.startsWith('blob:')&&
+      video.currentSrc===ordinaryVideoUrl&&!video.error&&!video.ended&&
+      video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0);
+  };
   function f5OrdinaryStartupRetry({current,hasFrame,retry,fallback,releaseOriginal}){
     let timer=null,attempt=0,decoded=false,closed=false;
     function clear(){if(timer!==null){clearTimeout(timer);timer=null}}

@@ -19,21 +19,29 @@ worker.stdout.on('data',x=>log=(log+x).slice(-6000));worker.stderr.on('data',x=>
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Actual Linux browser process snapshots, not a JS heap proxy or an iPhone
 // estimate. PSS apportions shared mappings; neither value is a peak sample.
+function processRows(){
+ return execFileSync('ps',['-eo','pid=,ppid=,comm='],{encoding:'utf8',timeout:3000}).trim().split('\n').map(line=>{
+  const m=line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);return m?{pid:Number(m[1]),ppid:Number(m[2]),name:m[3]}:null;
+ }).filter(Boolean);
+}
+// WebKit's sandbox can launch/reparent process helpers outside the direct
+// Playwright descendant tree. On this dedicated CI runner also include
+// newly created browser-named processes, never preexisting foreign ones.
+let browserProcessBaseline=new Set();
 function browserMemory(){
  try{
-  const rows=execFileSync('ps',['-eo','pid=,ppid=,comm='],{encoding:'utf8',timeout:3000}).trim().split('\n').map(line=>{
-   const m=line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);return m?{pid:Number(m[1]),ppid:Number(m[2]),name:m[3]}:null;
-  }).filter(Boolean);
+  const rows=processRows();
   const descendants=new Set([process.pid]);
   for(let changed=true;changed;){changed=false;for(const row of rows)if(descendants.has(row.ppid)&&!descendants.has(row.pid)){descendants.add(row.pid);changed=true}}
-  const processes=rows.filter(r=>descendants.has(r.pid)&&/chrome|chromium|headless|webkit|minibrowser/i.test(r.name));
+  const processes=rows.filter(r=>(descendants.has(r.pid)||!browserProcessBaseline.has(r.pid))&&/chrome|chromium|headless|webkit|minibrowser|wpewebprocess/i.test(r.name));
   let pssKiB=0,rssKiB=0,read=0;
   for(const row of processes)try{
    const text=readFileSync('/proc/'+row.pid+'/smaps_rollup','utf8');
    const pss=text.match(/^Pss:\s+(\d+) kB/m),rss=text.match(/^Rss:\s+(\d+) kB/m);
    if(pss&&rss){pssKiB+=Number(pss[1]);rssKiB+=Number(rss[1]);read++}
   }catch{}
-  return {processes:processes.length,measured:read,pssKiB:read?pssKiB:null,rssKiB:read?rssKiB:null,physicalIphone:false,peak:false};
+  const names={};for(const row of processes)names[row.name]=(names[row.name]||0)+1;
+  return {processes:processes.length,measured:read,names,scope:'descendants-or-new-browser-named-process',pssKiB:read?pssKiB:null,rssKiB:read?rssKiB:null,physicalIphone:false,peak:false};
  }catch(error){return {unavailable:error.message.slice(0,150),physicalIphone:false,peak:false}}
 }
 try{
@@ -41,6 +49,7 @@ try{
  for(let i=0;i<140;i++){if(worker.exitCode!==null)break;try{if((await fetch(origin+'/__f5/health',{signal:AbortSignal.timeout(800)})).status===200){started=true;break}}catch{}await wait(280)}
  assert.ok(started,'Local worker failed: '+log.slice(-3000));
  const engine=process.env.TALERA_PERFORMANCE_BROWSER==='webkit'?'webkit':'chromium';
+ try{browserProcessBaseline=new Set(processRows().map(x=>x.pid))}catch{}
  browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CI?{channel:'chrome'}:{})});
  const failures=[];
  for(const count of [6,120]){
@@ -184,6 +193,63 @@ try{
     }catch(error){backError=error.message.slice(0,220);failures.push(Error('Existing browser-back Home failed: '+backError))}
     const afterHistory=await page.evaluate(()=>({document:window.__perfDocument,path:location.pathname,heroReady:!!document.getElementById('heroImage')?.naturalWidth})).catch(()=>null);
     console.log('TALERA_PERFORMANCE_BROWSER_BACK',JSON.stringify({sample,engine,count,backMs,backError,heroCorrect:!!hero&&!backError,sameDocument:beforeHistory?.token===afterHistory?.document?.token,beforeHistory,afterHistory}));
+    if(sample==='candidate'){
+     // Candidate-only lifecycle regression AFTER all comparable measurements.
+     // Same authenticated product, actual store, actual optional native video.
+     // Start its real existing fallback on a later video frame, then change
+     // memory as soon as the real native element is attached (no fake decoder).
+     const bytes=readFileSync(path.join(dir,'synthetic-4k.mp4'));
+     await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+     await page.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
+     const posterFixture=await page.evaluate(async data=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=96;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='rgb(80,120,200)';ctx.fillRect(0,0,96,96);
+      const photo=new File([await new Promise(r=>canvas.toBlob(r,'image/png'))],'fallback-first.png',{type:'image/png'});
+      const video=new File([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],'fallback-original.mp4',{type:'video/mp4'});
+      const row=await window.TaleraMemories.save({title:'Technical optional poster lifetime',date:'2025-02-01',text:'Synthetic only'},[photo,video]);
+      return {id:row.id,key:row.items.find(x=>x.kind==='video').key,size:video.size};
+     },bytes.toString('base64'));
+     await page.goto(origin+'/present?memory='+encodeURIComponent(posterFixture.id),{waitUntil:'domcontentloaded'});
+     await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&
+       window.__taleraTimelineRuntime.currentMemory()._photoLoading===false&&
+       typeof window.__taleraTryMissingPosterAfterFailure==='function',posterFixture.id,{timeout:15000});
+     await page.evaluate(({key,nextId})=>{
+      const rt=window.__taleraTimelineRuntime,store=window.TaleraMemories,owner=rt.currentMemory();
+      const index=owner._zeroFrames.findIndex(x=>x.key===key);
+      if(index!==1||owner._zeroFrames[index].url)throw Error('Expected optional unprepared second video cover');
+      const other=rt.findMemory({storyId:nextId});if(!other)throw Error('Missing real next story');
+      const state=window.__perfPosterAbort={started:false,attached:false,aborted:false,detached:false,revoked:false,result:null};
+      const maker=store.makeVideoPoster,originalRevoke=URL.revokeObjectURL.bind(URL);
+      const before=owner.photos[index];let observed=null,url=null;
+      URL.revokeObjectURL=value=>{if(value===url)state.revoked=true;return originalRevoke(value)};
+      store.makeVideoPoster=(original,signal)=>{
+       state.started=true;state.originalBytes=original.size;
+       const result=maker(original,signal);
+       observer.signal=signal;return result.then(value=>{
+        state.result=value===null;state.oldCoverUnchanged=owner.photos[index]===before&&!owner._zeroFrames[index].url;
+        store.makeVideoPoster=maker;URL.revokeObjectURL=originalRevoke;return value;
+       });
+      };
+      const observer=new MutationObserver(()=>{
+       if(state.attached)return;
+       observed=[...document.querySelectorAll('video[aria-hidden="true"]')].find(v=>v.getAttribute('src')?.startsWith('blob:'));
+       if(!observed)return;
+       observer.disconnect();url=observed.getAttribute('src');state.attached=true;
+       // Existing actual timeline selector, no new player or navigation route.
+       rt.setCenter(other.ms);rt.writeMemory(other);rt.draw();
+       state.aborted=observer.signal?.aborted===true;
+       state.detached=!observed.isConnected&&observed.getAttribute('src')===null;
+      });
+      observer.observe(document.body,{childList:true,subtree:true});
+      window.__taleraTryMissingPosterAfterFailure(owner,index);
+     },{key:posterFixture.key,nextId:selected});
+     await page.waitForFunction(()=>window.__perfPosterAbort?.result!==null&&window.__perfPosterAbort?.attached,null,{timeout:10000});
+     const cancelled=await page.evaluate(()=>window.__perfPosterAbort);
+     assert.equal(cancelled.originalBytes,posterFixture.size);
+     for(const flag of ['started','attached','aborted','detached','revoked','result','oldCoverUnchanged'])assert.equal(cancelled[flag],true,'Optional old poster '+flag+' failed');
+     await page.waitForFunction(presentReady,selected,{timeout:15000});
+     console.log('TALERA_PERFORMANCE_OPTIONAL_POSTER_ABORT',JSON.stringify({engine,actualNativeElement:true,...cancelled,nextOriginalCorrect:true}));
+    }
    }
    if(count===6){
     // Actual original 4K source, no app-side re-encoding. This test is

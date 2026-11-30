@@ -86,7 +86,7 @@ assert.ok(shipped.includes('if(index===0)memory.thumbnail=cover;')&&
 // The sole account-local store now owns the shared sidecar writer. Verify
 // it is mounted inside the memory store and can only write the derivative
 // for a current, own video; the presentation remains a caller, not an owner.
-assert.ok(shipped.includes('store.cacheVideoPoster=async(key,still)=>')&&
+assert.ok(shipped.includes('store.cacheVideoPoster=async(key,still,requestSignal)=>')&&
   shipped.includes("item=>isVideo(item)&&item.key===key")&&
   shipped.includes("const suffix=':phone-v1'")&&
   shipped.includes("encodeInline({key:key+suffix,blob:still})")&&
@@ -94,7 +94,9 @@ assert.ok(shipped.includes('store.cacheVideoPoster=async(key,still)=>')&&
   shipped.includes("match&&q.result===key&&active(signal)){files.put(encoded)")&&
   shipped.includes("if(route!=='/mijn-leven')return;")&&
   shipped.includes("await taleraClosedMakeCover(memory,{key:first.key,kind:'video',url:null},0,[],true)")&&
-  shipped.includes('await store.cacheVideoPoster?.(frame.key,blob)'),
+  shipped.includes('await store.cacheVideoPoster?.(frame.key,blob,signal)')&&
+  shipped.includes('await store.makeVideoPoster(original,signal)')&&
+  shipped.includes('f5CancelObsoletePosterWork(memory?.id??null)'),
   'Only the own VIDEO first-frame JPEG may be prewarmed/persisted in existing scoped IDB');
 
 assert.ok(shipped.includes('tile.el.dataset.owner=owner') &&

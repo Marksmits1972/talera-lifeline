@@ -6,6 +6,54 @@ import {referencePages} from './generated/public-template-map.mjs';
 const load=route=>readFileSync('r20-dev/free-10m-delivery/public'+referencePages[route],'utf8');
 const present=load('/present'),home=load('/mijn-leven');
 const slice=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
+
+// Exercise the freshly emitted candidate; never substitute a test player.
+const posterHtml=present;
+const posterLifetime=slice(posterHtml,'const f5OptionalPosterJobs=new Set();',' // Keep up to five first-frame object URLs');
+assert.ok(posterHtml.includes('f5CancelObsoletePosterWork(memory?.id??null)')&&
+ posterHtml.includes('f5PresentationClosed=true;f5CancelObsoletePosterWork(null)'));
+function posterFixture(){
+ const state={id:'video-one',reads:[],decodes:[],urls:[],writes:[],revoked:[]};
+ const document={hidden:false},memory={id:state.id,_photoIndex:0,photos:['existing-cover']},frame={key:'original-id',kind:'video',url:null},urls=[];
+ const loaded=new Map([[memory.id,urls]]),runtime={currentMemory:()=>({id:state.id})};
+ const library={blob:key=>new Promise(resolve=>state.reads.push({key,resolve}))};
+ const store={makeVideoPoster:(original,signal)=>new Promise(resolve=>state.decodes.push({original,signal,resolve})),
+  cacheVideoPoster:async(key,blob,signal)=>{state.writes.push({key,blob,signal});return true}};
+ const api=new Function('store','presentationLibrary','runtime','window','document','URL','loaded','f5CurrentHydration','AbortController',
+   posterLifetime+';return {cover:taleraClosedMakeCover,cancel:f5CancelObsoletePosterWork,remaining:()=>f5OptionalPosterJobs.size}')(
+   store,library,runtime,{},document,{createObjectURL:b=>{state.urls.push(b);return 'blob:cover'},revokeObjectURL:u=>state.revoked.push(u)},
+   loaded,m=>state.id===m.id,AbortController);
+ return {state,memory,frame,urls,api,document,run:()=>api.cover(memory,frame,0,urls),
+  switchTo:id=>{state.id=id;api.cancel(id)},tick:()=>new Promise(r=>setImmediate(r))};
+}
+const originalPosterSource=new Blob(['exact original'],{type:'video/mp4'}),decodedPoster=new Blob(['derived JPEG'],{type:'image/jpeg'});
+{
+ const f=posterFixture(),work=f.run();assert.equal(f.state.reads.length,1);
+ f.switchTo('another-story');f.state.reads[0].resolve(originalPosterSource);await work;
+ assert.equal(f.state.decodes.length,0,'late original must not start a retired hidden decoder');
+ assert.equal(f.api.remaining(),0);assert.equal(f.state.urls.length,0);
+}
+{
+ const f=posterFixture(),work=f.run();f.state.reads[0].resolve(originalPosterSource);await f.tick();
+ assert.equal(f.state.decodes.length,1);const job=f.state.decodes[0];assert.strictEqual(job.original,originalPosterSource);
+ f.switchTo(f.memory.id);assert.equal(job.signal.aborted,false,'same selected story keeps its optional work');
+ f.switchTo('another-story');assert.equal(job.signal.aborted,true,'abort the old native poster immediately');
+ job.resolve(decodedPoster);await work; // native result that ignores cancellation must be discarded
+ assert.equal(f.state.urls.length,0);assert.equal(f.state.writes.length,0);assert.deepEqual(f.memory.photos,['existing-cover']);
+ assert.equal(f.api.remaining(),0);
+}
+{
+ const f=posterFixture(),work=f.run();f.state.reads[0].resolve(originalPosterSource);await f.tick();
+ f.state.decodes[0].resolve(decodedPoster);assert.equal(await work,'blob:cover');
+ assert.deepEqual(f.urls,['blob:cover']);assert.equal(f.state.writes.length,1);assert.equal(f.state.writes[0].signal.aborted,false);
+ assert.equal(f.api.remaining(),0,'no retained finished decoder jobs');
+}
+{
+ const f=posterFixture(),work=f.run();f.state.reads[0].resolve(originalPosterSource);await f.tick();
+ f.document.hidden=true;f.api.cancel(null);assert.equal(f.state.decodes[0].signal.aborted,true);
+ f.state.decodes[0].resolve(decodedPoster);await work;assert.equal(f.state.urls.length,0);assert.equal(f.api.remaining(),0);
+}
+console.log('TALERA_OPTIONAL_POSTER_SELECTION_LIFETIME_PASS: late original skipped, detached decoder canceled, stale pixels ignored, valid selected poster preserved');
 const readWarm=slice(present,' async function warmFirstPhoto(memory,decodeMissingVideo=true){',' window.__taleraAdoptPlayedCover=');
 let reads=0,release,revoked=[];
 const store={displayUrl:async()=>{reads++;return new Promise(r=>release=r)}};

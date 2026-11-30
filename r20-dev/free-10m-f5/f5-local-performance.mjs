@@ -11,6 +11,59 @@ function range(html,start,end,replacement,label){
  return html.slice(0,i)+replacement+html.slice(j);
 }
 
+// Optional fallback/narration cover generation uses the existing hidden
+// poster decoder, but must not keep a retired memory's original/decoder
+// alive while the next original is selected. This is not playback control.
+export function cancelObsoletePresentationPosters(html){
+ const start='async function taleraClosedMakeCover(memory,frame,index,urls,prewarm=false){';
+ const end=' // Keep up to five first-frame object URLs';
+ const i=html.indexOf(start),j=html.indexOf(end,i);
+ assert.ok(i>=0&&j>i&&html.indexOf(start,i+start.length)<0,'F5_POSTER_LIFETIME_SOURCE_DRIFT');
+ let cover=html.slice(i,j);
+ const one=(before,after,label)=>{cover=replaceOnce(cover,before,after,'POSTER_'+label)};
+ one(start+"\n  if(!frame||frame.kind!=='video'||frame.url)return;",String.raw`const f5OptionalPosterJobs=new Set();
+ function f5CancelObsoletePosterWork(activeId){
+   for(const job of f5OptionalPosterJobs){
+     if(job.memoryId===activeId)continue;
+     f5OptionalPosterJobs.delete(job);job.controller.abort();
+   }
+ }
+ async function taleraClosedMakeCover(memory,frame,index,urls,prewarm=false){
+  if(!frame||frame.kind!=='video'||frame.url||document.hidden||!f5CurrentHydration(memory))return;
+  const job={memoryId:memory.id,controller:new AbortController()};
+  f5OptionalPosterJobs.add(job);
+  const signal=job.controller.signal;
+  const current=()=>!signal.aborted&&!document.hidden&&f5CurrentHydration(memory);`,'OWNER');
+ one('      blob=await store.makeVideoPoster(original);',String.raw`      // IndexedDB get() cannot be canceled once issued. Never start a
+      // decoder if the original arrived for an abandoned selection.
+      if(!current())return null;
+      blob=await store.makeVideoPoster(original,signal);`,'BEFORE_NATIVE');
+ one('    if(!src)return;', '    if(!src||!current())return null;', 'BEFORE_LEGACY_NATIVE');
+ one('        if(done)return;done=true;clearTimeout(timeout);',String.raw`        if(done)return;done=true;clearTimeout(timeout);
+        signal.removeEventListener('abort',cancel);`,'LEGACY_CLEANUP');
+ one('      const draw=()=>{',String.raw`      const cancel=()=>finish(null);
+      const draw=()=>{
+        if(!current())return cancel();`,'LEGACY_DRAW');
+ one('      timeout=setTimeout(()=>finish(null),6000);\n      v.src=src;v.load();',String.raw`      timeout=setTimeout(()=>finish(null),6000);
+      signal.addEventListener('abort',cancel,{once:true});
+      if(!current())return cancel();
+      v.src=src;v.load();`,'LEGACY_ABORT');
+ one('    if(f5PresentationClosed||!blob?.size||(!loaded.has(memory.id)&&!prewarm))return null;',
+     '    if(!current()||!blob?.size||frame.url||(!loaded.has(memory.id)&&!prewarm))return null;','LATE_RESULT');
+ one('try{await store.cacheVideoPoster?.(frame.key,blob)}',
+     'try{if(current())await store.cacheVideoPoster?.(frame.key,blob,signal)}','SIDE_CAR');
+ one('  finally{if(src)URL.revokeObjectURL(src)}',String.raw`  finally{f5OptionalPosterJobs.delete(job);if(src)URL.revokeObjectURL(src)}`,'DONE');
+ html=html.slice(0,i)+cover+html.slice(j);
+ html=replaceOnce(html,' function activate(memory){\n   if(f5VoiceRead',
+     ' function activate(memory){\n   f5CancelObsoletePosterWork(memory?.id??null);\n   if(f5VoiceRead','POSTER_ACTIVE_SELECTION');
+ html=replaceOnce(html,'   f5PresentationClosed=true;f5WarmQueue=[];f5VoiceRead=null;',
+     '   f5PresentationClosed=true;f5CancelObsoletePosterWork(null);f5WarmQueue=[];f5VoiceRead=null;','POSTER_PAGE_CLOSE');
+ html=replaceOnce(html,' runtime.subscribe(activate);\n',String.raw` runtime.subscribe(activate);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)f5CancelObsoletePosterWork(null)});
+`,'POSTER_BACKGROUND');
+ return html;
+}
+
 export function optimizeExistingLocalReads(html,route){
  // In-flight *Blob* sharing, NOT URL sharing: each existing consumer owns
  // and revokes its own URL. The map lives inside the one scoped store and
@@ -495,5 +548,5 @@ export function optimizeExistingPresentation(html){
  const cleanup=html.slice(closeAt,closeEnd);
  html=html.slice(0,closeAt)+html.slice(closeEnd);
  one(' runtime.subscribe(activate);\n',' runtime.subscribe(activate);\n'+cleanup+'\n','EARLY_CLEANUP');
- return html;
+ return cancelObsoletePresentationPosters(html);
 }

@@ -279,8 +279,10 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
   }
   return commit(key,still,previous,signal);
  }
- store.cacheVideoPoster=async(key,still)=>{
-  const signal=lifetime.signal;
+ store.cacheVideoPoster=async(key,still,requestSignal)=>{
+  // The caller may cancel only its optional poster job; the existing
+  // document lifetime and account/canonical sidecar guards still apply.
+  const signal=requestSignal||lifetime.signal;
   try{
    if(typeof key!=='string'||!active(signal))return false;
    const previous=await snapshot(key);if(!previous)return false;

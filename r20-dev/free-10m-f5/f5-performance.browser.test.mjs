@@ -64,7 +64,8 @@ try{
     const live=new Set(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
     URL.createObjectURL=blob=>{const url=create(blob);live.add(url);counts.urlsCreated++;counts.urlsLive=live.size;return url};
     URL.revokeObjectURL=url=>{if(live.delete(url))counts.urlsRevoked++;counts.urlsLive=live.size;return revoke(url)};
-    for(const name of ['get','getAll']){const original=IDBObjectStore.prototype[name];IDBObjectStore.prototype[name]=function(...args){if(this.name==='stories'&&name==='getAll')counts.catalog++;if(this.name==='files'&&name==='get')counts.media++;return original.apply(this,args)}}
+    const mediaReadTrace=[];window.__perfMediaReadTrace=mediaReadTrace;
+    for(const name of ['get','getAll']){const original=IDBObjectStore.prototype[name];IDBObjectStore.prototype[name]=function(...args){if(this.name==='stories'&&name==='getAll')counts.catalog++;if(this.name==='files'&&name==='get'){counts.media++;if(mediaReadTrace.length<256)mediaReadTrace.push({key:String(args[0]),ms:performance.now()})}return original.apply(this,args)}}
     window.__perfCounts=counts;
     window.__perfDocument={token:crypto.randomUUID(),pageshow:[]};
     window.addEventListener('pageshow',event=>window.__perfDocument.pageshow.push({persisted:event.persisted,ms:performance.now()}));
@@ -522,6 +523,16 @@ try{
       })};
      const gateReady=id=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();return m?.storyId===id&&!m._photoLoading&&m._zeroFrames?.length===6};
      await Promise.all([measure('firstVisual',item.type==='video'?decodedVideo:firstPhoto),measure('activationGate',gateReady),measure('activePlayer',item.type==='video'?decodedVideo:decodedVoice)]);
+     // Observe actual scoped IndexedDB reads before the integrity readback.
+     // No new media loads or native element calls are introduced by this probe.
+     const readOrder=item.type==='video'?await page.evaluate(keys=>{
+      const trace=window.__perfMediaReadTrace||[],original=trace.findIndex(r=>r.key===keys[0]);
+      const trailing=keys.slice(1).map(key=>trace.findIndex(r=>r.key===key||r.key===key+':phone-v1'));
+      return {original,originalReads:trace.filter(r=>r.key===keys[0]).length,trailing,
+       originalBeforeLastTrailing:original>=0&&trailing.every(i=>i>=0)&&original<Math.max(...trailing)};
+     },item.keys):null;
+     if(sample==='candidate'&&item.type==='video')
+      assert.ok(readOrder.originalBeforeLastTrailing,'Active ordinary original must start reading before trailing covers finish: '+JSON.stringify(readOrder));
      const integrity=await page.evaluate(async ({id,keys})=>{
       const mem=window.TaleraMemories,row=await mem.get(id),hashes=[];
       for(const key of keys){const blob=await mem.blob(key);hashes.push([...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join(''))}
@@ -529,7 +540,7 @@ try{
      },item);
      assert.deepEqual(integrity.keys,item.keys);assert.deepEqual(integrity.hashes,item.originalHashes);
      if(item.type==='voice')assert.deepEqual(integrity.cues.map(x=>({t:x.t,index:x.index,mediaId:x.mediaId})),item.cues);
-     console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,originalHashesAndIdsExact:true,cuesExact:true}));
+     console.log('TALERA_PERFORMANCE_HEAVY_SIX_VISUAL_MEDIA',JSON.stringify({sample,engine,type:item.type,visualCount:6,originalBytes:item.bytes,results,readOrder,originalHashesAndIdsExact:true,cuesExact:true}));
      if(Object.values(results).some(v=>v.error))failures.push(Error('Heavy six-visual-media fixture not fully usable: '+item.type));
     }
    }

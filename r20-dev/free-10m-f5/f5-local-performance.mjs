@@ -59,7 +59,7 @@ export function cancelObsoletePresentationPosters(html){
  html=replaceOnce(html,'   f5PresentationClosed=true;f5WarmQueue=[];f5VoiceRead=null;',
      '   f5PresentationClosed=true;f5CancelObsoletePosterWork(null);f5WarmQueue=[];f5VoiceRead=null;','POSTER_PAGE_CLOSE');
  html=replaceOnce(html,' runtime.subscribe(activate);\n',String.raw` runtime.subscribe(activate);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)f5CancelObsoletePosterWork(null)});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){f5CancelObsoletePosterWork(null);f5ClearPreparedOrdinaryOriginal()}});
 `,'POSTER_BACKGROUND');
  return html;
 }
@@ -322,6 +322,38 @@ export function optimizeExistingPresentation(html){
     memory.previewImage=memory.thumbnail=memory.image;
    }
  }
+ // Start the selected ordinary first video's original read while the
+ // remaining frame covers are assembled. Never start a hidden decoder,
+ // read ahead for other stories, or bypass the ordered-frame gate.
+ let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;
+ function f5ClearPreparedOrdinaryOriginal(activeId=null){
+   if(f5PreparedOrdinaryOriginal?.id!==activeId)f5PreparedOrdinaryOriginal=null;
+ }
+ function f5PrepareOrdinaryOriginal(memory){
+   const items=memory._zeroItems||[],visual=items.filter(x=>x.kind==='photo'||x.kind==='video');
+   if(memory._taleraReceived||visual.length<2||visual[0].kind!=='video'||!visual[0].key||
+      items.some(x=>x.kind==='audio')||!f5CurrentHydration(memory)||document.hidden||window.__taleraSharePauseActive)return;
+   const key=visual[0].key;
+   if(f5OrdinaryOriginalBusy||f5PreparedOrdinaryOriginal?.id===memory.id&&f5PreparedOrdinaryOriginal.key===key)return;
+   const entry={id:memory.id,key,result:null};
+   f5PreparedOrdinaryOriginal=entry;f5OrdinaryOriginalBusy=true;
+   entry.result=(async()=>{
+     try{return await presentationLibrary.blob(key)}
+     catch{return null}
+     finally{f5OrdinaryOriginalBusy=false}
+   })();
+ }
+ async function f5ReadPreparedOrdinaryOriginal(memory,key){
+   const entry=f5PreparedOrdinaryOriginal;
+   if(entry?.id===memory.id&&entry.key===key){
+     f5PreparedOrdinaryOriginal=null;
+     const original=await entry.result;
+     if(original instanceof Blob&&original.size)return original;
+     // A failed speculative read must not replace the existing real read.
+     if(!f5CurrentHydration(memory)||document.hidden||window.__taleraSharePauseActive)return null;
+   }
+   return presentationLibrary.blob(key);
+ }
  let f5VoiceRead=null,f5VoiceBusy=false;
  function f5CurrentHydration(memory){
    return !f5PresentationClosed&&(memory._taleraReceived||runtime.currentMemory()?.id===memory.id);
@@ -416,6 +448,7 @@ export function optimizeExistingPresentation(html){
        if(!f5CurrentHydration(memory))return;
        if(runtime.currentMemory()?.id===memory.id&&memory._taleraFirstWarm)runtime.settlePhoto(memory);
        f5PrepareVoice(memory);
+       f5PrepareOrdinaryOriginal(memory);
        for(const item of memory._zeroItems.filter(x=>x.kind!=='audio')){
          if(!f5CurrentHydration(memory)){f5DiscardHydration(memory,urls);return}`,'HYDRATE_JOIN');
  one('       loaded.set(memory.id,urls);','       loaded.set(memory.id,urls);f5TouchFrames(memory);','TOUCH_HYDRATED_FRAME');
@@ -465,7 +498,7 @@ export function optimizeExistingPresentation(html){
  one('ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=null;',
      'ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=ordinaryVideo.onloadeddata=null;','CLEAR_STARTUP_HANDLER');
  one('const original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);',
-     'let original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);','REUSE_ORIGINAL_BLOB_ONLY');
+     'let original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await (window.__taleraF5ReadPreparedOrdinaryOriginal?window.__taleraF5ReadPreparedOrdinaryOriginal(memory,key):window.TaleraLibrary?.blob?.(key));','REUSE_ORIGINAL_BLOB_ONLY');
  one('if(!valid()||!video.paused||video.ended||playPending)return;',
      'if(!startup.active()||!video.paused||video.ended||playPending)return;','NO_RESTART_AFTER_CANCEL');
  one('          playPending=true;\n          Promise.resolve(video.play()).then(()=>{\n            if(valid())startSound();\n          }).catch(error=>{\n            if(!valid())return;\n            if(error?.name===\'NotSupportedError\'){fail();return}',String.raw`          playPending=true;
@@ -516,6 +549,7 @@ export function optimizeExistingPresentation(html){
  // activate() still gates player start on complete ordered frames/cues.
  one("       urls.forEach(url=>URL.revokeObjectURL(url));\n       memory._photoLoading=false;",String.raw`       f5DiscardHydration(memory,urls);
        if(!f5CurrentHydration(memory))return;
+       f5ClearPreparedOrdinaryOriginal();
        memory._photoLoading=false;`,'HYDRATE_ERROR');
  one('   // Prepare all five REAL nearby photos and already-cached video stills.','   // Read the selected cover only; the wheel schedules adjacent covers later.','BOOT_COMMENT');
  one('   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));',String.raw`   const primary=selected||near[0];
@@ -528,16 +562,22 @@ export function optimizeExistingPresentation(html){
      window.__taleraPrewarmLocalCovers(near.filter(m=>m!==selected));
      await hydrate(selected);
      if(!f5PresentationClosed&&runtime.currentMemory()?.id===selected.id)activate(selected);`,'FIRST_VISIBLE_BEFORE_REST');
+ one('window.__taleraFreePauseForShare=active=>{\n window.__taleraSharePauseActive=Boolean(active);\n if(!active)return;',String.raw`window.__taleraF5ReadPreparedOrdinaryOriginal=f5ReadPreparedOrdinaryOriginal;
+window.__taleraFreePauseForShare=active=>{
+ window.__taleraSharePauseActive=Boolean(active);
+ if(!active)return;
+ f5ClearPreparedOrdinaryOriginal();`,'ORDINARY_ORIGINAL_SHARE_PAUSE');
  one('const blob=await presentationLibrary.blob(voice.key);','const blob=await f5ReadActiveVoice(memory,voice.key);','ACTIVE_VOICE_READ');
  one(' function activate(memory){\n   if(window.__taleraSharePauseActive)return;',String.raw` function activate(memory){
    if(f5VoiceRead&&f5VoiceRead.id!==memory?.id)f5VoiceRead=null;
+   f5ClearPreparedOrdinaryOriginal(memory?.id??null);
    if(memory&&((loaded.get(memory.id)||[]).length||memory._taleraFirstWarm))f5TouchFrames(memory);
    if(f5PresentationClosed||window.__taleraSharePauseActive)return;`,'ACTIVATE_CLOSED');
  // Install the lifetime guard before the very first asynchronous catalog I/O,
  // not after boot. Existing cleanup of players/media still executes below.
  one(' runtime.subscribe(activate);\n try{',String.raw` runtime.subscribe(activate);
  window.addEventListener('pagehide',()=>{
-   f5PresentationClosed=true;f5WarmQueue=[];f5VoiceRead=null;
+   f5PresentationClosed=true;f5WarmQueue=[];f5VoiceRead=null;f5ClearPreparedOrdinaryOriginal();
    if(f5TrimTimer!==null)clearTimeout(f5TrimTimer);f5RecentFrames.clear();f5WantedCovers.clear();
    if(f5WarmTimer!==null)clearTimeout(f5WarmTimer);
    f5WarmTimer=null;

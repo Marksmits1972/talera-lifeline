@@ -133,7 +133,7 @@ finished.forEach(r=>r());await Promise.resolve();
 console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');
 
 
-const hydrationHelpers=slice(present,' let f5VoiceRead=null,f5VoiceBusy=false;',' let currentPresentation=null');
+const hydrationHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let currentPresentation=null');
 const hydration=slice(present,' async function hydrate(memory){',' function disposePresentation(){');
 const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0,covers:0};
 const hydrationApi=new Function('control','URL','Blob',`
@@ -141,6 +141,7 @@ const hydrationApi=new Function('control','URL','Blob',`
  const loaded=new Map(),pending=new Map();
  const runtime={currentMemory:()=>control.current,settlePhoto:()=>control.settled++,writeMemory:()=>{}};
  const store={displayUrl:()=>{}};
+ const document={hidden:false},window={};
  const presentationLibrary={
   displayUrl(key){control.read.push(key);return key==='slow'?new Promise(r=>control.slow=r):Promise.resolve('blob:'+key)},
   blob(key){control.voiceReads.push(key);return key==='voice'?new Promise(r=>control.voice=r):Promise.resolve(new Blob(['voice']))}
@@ -167,6 +168,57 @@ const ordinaryVideo={id:'active-video',_taleraLocal:true,_photoLoading:true,_zer
 hydrationApi.switchTo(ordinaryVideo);await hydrationApi.hydrate(ordinaryVideo);
 assert.equal(ordinaryVideo._zeroFrames[0].url,null);
 assert.equal(control.covers,0,'Do not start a competing hidden decoder for the active ordinary original');
+const ordinaryReadHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let f5VoiceRead=null,f5VoiceBusy=false;');
+function earlyOriginalFixture(){
+ const state={current:null,calls:[],requests:[]},document={hidden:false},window={};
+ const library={blob(key){state.calls.push(key);return new Promise((resolve,reject)=>state.requests.push({resolve,reject}))}};
+ const api=new Function('presentationLibrary','document','window','f5CurrentHydration','Blob',
+   ordinaryReadHelpers+';return {prepare:f5PrepareOrdinaryOriginal,read:f5ReadPreparedOrdinaryOriginal,clear:f5ClearPreparedOrdinaryOriginal,retained:()=>f5PreparedOrdinaryOriginal?.id??null}')(
+   library,document,window,m=>m.id===state.current,Blob);
+ const memory=(id,items=[{kind:'video',key:id+':0'},{kind:'photo',key:id+':1'}])=>({id,_zeroItems:items});
+ return {state,document,window,api,memory,select:m=>{state.current=m?.id;api.clear(m?.id??null)}};
+}
+{
+ const f=earlyOriginalFixture(),m=f.memory('active');
+ f.select(m);f.api.prepare(m);f.api.prepare(m);
+ assert.deepEqual(f.state.calls,['active:0'],'one early original read, never read next media');
+ const pending=f.api.read(m,'active:0');
+ assert.equal(f.api.retained(),null,'consumption releases the preparation entry');
+ const original=new Blob(['exact video'],{type:'video/mp4'});
+ f.state.requests.shift().resolve(original);
+ assert.strictEqual(await pending,original);
+ assert.deepEqual(f.state.calls,['active:0'],'no duplicate read when the player consumes the prepared original');
+}
+{
+ const f=earlyOriginalFixture(),a=f.memory('abandoned'),b=f.memory('other');
+ f.select(a);f.api.prepare(a);f.select(b);f.api.prepare(b);
+ assert.equal(f.api.retained(),null);
+ assert.deepEqual(f.state.calls,['abandoned:0'],'one speculative read at a time; no queued work behind stale selection');
+ f.state.requests.shift().resolve(new Blob(['abandoned']));await new Promise(r=>setImmediate(r));
+ const active=f.api.read(b,'other:0');assert.deepEqual(f.state.calls,['abandoned:0','other:0']);
+ const original=new Blob(['other']);f.state.requests.shift().resolve(original);assert.strictEqual(await active,original);
+}
+{
+ const f=earlyOriginalFixture(),m=f.memory('retry');f.select(m);f.api.prepare(m);
+ const pending=f.api.read(m,'retry:0');f.state.requests.shift().reject(Error('temporary read error'));
+ await new Promise(r=>setImmediate(r));assert.deepEqual(f.state.calls,['retry:0','retry:0']);
+ const original=new Blob(['valid read']);f.state.requests.shift().resolve(original);assert.strictEqual(await pending,original);
+}
+{
+ const f=earlyOriginalFixture(),m=f.memory('skip');
+ f.select(m);f.api.prepare({...m,_taleraReceived:true});
+ f.api.prepare(f.memory(m.id,[{kind:'video',key:'single'}]));
+ f.api.prepare(f.memory(m.id,[{kind:'photo',key:'first'},{kind:'video',key:'next'}]));
+ f.api.prepare(f.memory(m.id,[...m._zeroItems,{kind:'audio',key:'voice'}]));
+ f.document.hidden=true;f.api.prepare(m);f.document.hidden=false;
+ f.window.__taleraSharePauseActive=true;f.api.prepare(m);f.window.__taleraSharePauseActive=false;
+ assert.deepEqual(f.state.calls,[]);
+ f.api.prepare(m);f.api.clear();assert.equal(f.api.retained(),null);
+ f.state.requests.shift().resolve(new Blob(['closed']));await new Promise(r=>setImmediate(r));
+ assert.equal(f.api.retained(),null);
+}
+assert.ok(hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')>=0&&hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')<hydration.indexOf('for(const item of memory._zeroItems'));
+console.log('TALERA_SELECTED_ORDINARY_ORIGINAL_READ_AHEAD_PASS: exact Blob identity, one pending read, stale release, failed-read fallback, no received or narrated prefetch');
 console.log('TALERA_ACTIVE_FRAME_AND_VOICE_PREPARATION_PASS: superseded second cover released, no third cover read, active audio read once and prepared without early playback');
 const year=slice(home,'let homeClosed=false;','const render=(year,moveHero)=>');
 const yearTimers=new Map();let yearTimerId=0,yearJobs=0;

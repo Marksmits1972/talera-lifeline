@@ -116,7 +116,15 @@ try{
      }
      assert.ok(first&&delivered,'No short native movement reached the existing panel (24px maximum)');
      await driver.end(0,-24);
-     const after=await settled(page,true);
+     const firstSettled=await settled(page,true);
+     // A compositor may paint one more frame after class/ARIA settlement.
+     // Keep the original geometric requirement, bound the additional wait,
+     // and report the first and final physical positions for diagnosis.
+     const geometryStart=performance.now();
+     try{await page.waitForFunction(y=>window.__taleraSheetProbe.state().sheetY<y-100,before.sheetY,{timeout:500})}
+     catch(error){console.error('TALERA_HOME_SHEET_SETTLE_GEOMETRY_FAIL',JSON.stringify({engine,selector,before,firstSettled,final:await state(page)}));throw error}
+     const after=await state(page);
+     console.log('TALERA_HOME_SHEET_SETTLE_GEOMETRY',JSON.stringify({engine,selector,before,firstSettled,after,geometryMs:performance.now()-geometryStart}));
      assert.ok(after.sheetY<before.sheetY-100,'Short swipe failed to reach existing expanded position');
      assert.equal(new URL(page.url()).pathname,'/mijn-leven','Vertical drag accidentally navigated');
      const trust=await page.evaluate(()=>window.__ciHomeInput.filter(e=>e.type==='touchmove').at(-1)?.trusted);

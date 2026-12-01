@@ -197,7 +197,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    };
    const draft=await digest(f),row=await mem.save({title:'Large synthetic local original',date:'2026-11-23',text:'synthetic'},[f]);
    const saved=await mem.blob(row.items[0].key);
-   return {draft,saved:await digest(saved),size:saved.size,key:row.items[0].key,storyId:row.id};
+   return {draft,saved:await digest(saved),size:saved.size,type:saved.type,key:row.items[0].key,storyId:row.id};
   },{name:path.basename(large),size});
   const expected=[],readFd=openSync(large,'r'),buffer=Buffer.alloc(4194304);
   try{
@@ -303,19 +303,27 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
     return read.apply(this,args);
    };
    window.__taleraLargeNativeTrace=[];
+   const urls=new Map(),create=URL.createObjectURL;
+   URL.createObjectURL=function(value){
+    const url=create.call(this,value);
+    if(value instanceof Blob&&value.size>95*1024*1024)urls.set(url,{size:value.size,type:value.type,file:value instanceof File});
+    return url;
+   };
    const nodes=new WeakMap();let nextNode=0;
    for(const name of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','abort','error'])document.addEventListener(name,event=>{
     const v=event.target;if(!v?.matches?.('video.talera-v61-inline-video'))return;
     if(!nodes.has(v))nodes.set(v,++nextNode);
     window.__taleraLargeNativeTrace.push({event:name,node:nodes.get(v),storyId:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId||null,
      ready:v.readyState,network:v.networkState,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,
-     message:v.error?.message?.slice(0,200)||null,originalBlob:v.currentSrc.startsWith('blob:'),connected:v.isConnected,currentTime:v.currentTime});
+     message:v.error?.message?.slice(0,200)||null,originalBlob:v.currentSrc.startsWith('blob:'),nativeSource:urls.get(v.currentSrc)||null,connected:v.isConnected,currentTime:v.currentTime});
    },true);
   });
   let productDecoded=false,productError=null;
   await page.goto(origin+'/present?memory='+encodeURIComponent(hashes.storyId),{waitUntil:'domcontentloaded'});
   try{
    await page.waitForFunction(id=>window.__taleraLargeNativeTrace?.some(x=>x.event==='playing'&&x.storyId===id&&x.originalBlob&&x.connected&&x.ready>=2&&x.width>0&&x.height>0),hashes.storyId,{timeout:45000});
+   const source=await page.evaluate(id=>window.__taleraLargeNativeTrace.find(x=>x.event==='playing'&&x.storyId===id&&x.originalBlob&&x.connected&&x.ready>=2&&x.width>0&&x.height>0)?.nativeSource,hashes.storyId);
+   assert.deepEqual(source,{size:187500000,type:hashes.type,file:false},'Actual product native player must use the exact-size full-range Blob view');
    productDecoded=true;
   }catch(error){productError=error.message.slice(0,160)}
   const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);

@@ -74,3 +74,49 @@ test('batch progress is byte-weighted, monotonic, capped before actual save and 
  assert.equal(values.at(-1),100,'Only resolved existing save permits 100%');
  assert.throws(()=>runInNewContext("taleraBatch.cancelled=true;taleraBatchCheck()",ctx),{name:'AbortError'});
 });
+
+test('actual generated presentation: full-range native view preserves every large local source byte and metadata',async()=>{
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+ const {referencePages}=await import('./generated/public-template-map.mjs');
+ const html=readFileSync(new URL('../free-10m-delivery/public'+referencePages['/present'],import.meta.url),'utf8');
+ const start=html.indexOf('const nativeSource=memory._taleraLocal'),end=html.indexOf('url=URL.createObjectURL(nativeSource);',start);
+ assert.ok(start>=0&&end>start,'Actual native presentation source must be packaged');
+ const select=(original,local=true)=>runInNewContext(html.slice(start,end)+';nativeSource',{memory:{_taleraLocal:local},original,File});
+ const data=new Uint8Array(4*1024*1024);data[0]=23;data[data.length-1]=91;
+ const part=new Blob([data]),file=new File(Array(25).fill(part),'local.mov',{type:'video/quicktime',lastModified:123});
+ const source=select(file);
+ assert.ok(source instanceof Blob&&!(source instanceof File));assert.equal(source.size,file.size);assert.equal(source.type,file.type);
+ for(let i=0;i<source.size;i+=part.size)assert.deepEqual(new Uint8Array(await source.slice(i,i+part.size).arrayBuffer()),data);
+ assert.equal(file.name,'local.mov');assert.equal(file.lastModified,123);
+ assert.equal(select(file,false),file,'Received/non-local source is unchanged');
+ const small=new File(['video'],'small.mp4',{type:'video/mp4'});assert.equal(select(small),small);
+ const blob=file.slice();assert.equal(select(blob),blob);
+});
+
+test('actual generated social controller aborts background reads on exit, never explicit lookup or mutation',async()=>{
+ const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs');
+ const {SocialController}=await import(new URL('../free-10m-delivery/public'+verifiedPublicScripts['/__clean/social-controller.mjs'],import.meta.url));
+ let lifetime=new AbortController(),mode='pending',calls=[],snapshotCalls=0,commits=0;
+ const ctl=new SocialController({
+  backgroundSignal:()=>lifetime.signal,
+  async findStoryId(id,{signal}={}){
+   calls.push({id,signal});
+   if(mode==='pending')return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+   if(mode==='error')throw Error('real access error');
+   return 'server-story';
+  },
+  async fetchSnapshot({signal}){snapshotCalls++;assert.equal(signal,lifetime.signal);return {hearted:false,heartCount:0,comments:[]}},
+  async commit(){commits++;return {ok:true}}
+ },{settleMs:60000});
+ try{
+  ctl.select('local-first');
+  const pending=ctl.load('local-first');
+  lifetime.abort();assert.equal(await pending,null);assert.equal(snapshotCalls,0);assert.equal(ctl.current().status,'idle');
+  assert.equal(await ctl.load('local-first'),null);assert.equal(calls.length,1,'No fresh background request after leaving');
+  lifetime=new AbortController();mode='ready';assert.ok(await ctl.load('local-first'));assert.equal(ctl.current().status,'ready');
+  ctl.select('local-second');assert.equal((await ctl.mutate({type:'toggle-heart'})).ok,true);
+  assert.equal(calls.at(-1).signal,undefined);assert.equal(commits,1);
+  ctl.select('local-third');mode='error';assert.equal(await ctl.load('local-third'),null);
+  assert.equal(ctl.current().status,'error');assert.equal(ctl.current().error,'real access error');
+ }finally{ctl.dispose()}
+});

@@ -4,6 +4,7 @@ import {readPairingPayload} from './f5-transfer-qr.mjs';
 const stopTracks=stream=>{for(const track of stream?.getTracks?.()||[])track.stop()};
 export function pairingScanner({video,report,onCode,translate,
  getMedia=()=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:720},height:{ideal:720}},audio:false}),
+ readCode=readPairingPayload,
  decoder=()=>import('./f5-transfer-jsqr.mjs').then(m=>m.default),
  makeCanvas=()=>document.createElement('canvas'),schedule=fn=>setTimeout(fn,120),cancel=clearTimeout}){
  let epoch=0,stream=null,timer=null;
@@ -38,7 +39,7 @@ export function pairingScanner({video,report,onCode,translate,
       ctx.drawImage(video,0,0,canvas.width,canvas.height);
       const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
       const found=decode(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'});
-      const code=readPairingPayload(found?.data);
+      const code=readCode(found?.data);
       if(code){stop();onCode(code);return}
      }
      timer=schedule(scan);

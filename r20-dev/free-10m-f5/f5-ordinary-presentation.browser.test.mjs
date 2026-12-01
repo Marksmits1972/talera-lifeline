@@ -10,6 +10,7 @@ import {chromium,webkit,devices} from 'playwright';
 import {verifyDesktopLayout} from './f5-desktop-layout.browser-test.mjs';
 import {verifyVideoQuality} from './f5-video-quality.browser-test.mjs';
 import {verifyVoiceOrb} from './f5-voice-orb.browser-test.mjs';
+import {verifyTvActual} from './f5-tv-actual.browser-test.mjs';
 import {verifyEditReturn} from './f5-edit-return.browser-test.mjs';
 import {verifyCharacteristicSearch} from './f5-topic-search.browser-test.mjs';
 import {createLoupeScale,LOUPE_VISIBLE_DAYS,LOUPE_PANEL_SCALE,LOUPE_DATE_GAP,LOUPE_HOLD_MS} from './f5-timeline-loupe.mjs';
@@ -166,6 +167,13 @@ backupRegression: try{
     path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  // TV regression uses this SAME packaged origin and browser, with isolated
+  // disposable browser contexts. It never deploys nor changes the owner DB.
+  if(process.env.TALERA_TV_ONLY==='1'||(!webkitPickerOnly&&!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1'))){
+    await verifyTvActual({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
+    if(process.env.TALERA_TV_ONLY==='1')break backupRegression;
+  }
+
   // Run the exact same loep regression independently when unrelated
   // picker regressions fail; no substitute shell, source or data store.
   if(process.env.TALERA_TIMELINE_LOUPE_ONLY==='1'){

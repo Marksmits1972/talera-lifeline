@@ -7,6 +7,8 @@ import {chooseLanguage,requestLanguage,translate} from './f5-language.mjs';
 import authPilot from '../free-10m-auth-pilot/auth-pilot-worker.mjs';
 import {capturePlaceApi} from './f5-geonames.mjs';
 import {peopleLinkApi} from './f5-people-link.mjs';
+import {tvPairingApi} from './f5-tv-api.mjs';
+import {tvModule,TV_MODULE_PATH,tvReceiverPage,renderTvPresentationFrame,TV_FRAME_CSP,attachTvController} from './f5-tv-page.mjs';
 import {internalShareApi} from './f5-internal-share-api.mjs';
 import {passwordResetPage} from './f5-password-reset-page.mjs';
 import {GUEST_HOURS,GUEST_DURATION_HOURS,PREVIEW_LIMIT,validCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
@@ -1186,6 +1188,7 @@ async function publicGuestFeedback(request,env){
   return guestDeny(503,'guest.api.unavailable');
  }
 }
+const urlHasReceived=url=>new URL(url).searchParams.has('received');
 async function publicPage(request,env){
   const pathname=new URL(request.url).pathname,origin=new URL(request.url).origin;
   // Notifications is an existing tab in the approved Home markup/CSS.
@@ -1241,7 +1244,7 @@ async function publicPage(request,env){
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);
     const outgoingHomeHtml=shieldHomeWhileOpeningExistingMenu(menuEntryHtml,request.url);
-    return new Response(scheduleVerifiedOfflineShell(outgoingHomeHtml),{
+    return new Response(scheduleVerifiedOfflineShell(pathname==='/present'&&!urlHasReceived(request.url)?attachTvController(outgoingHomeHtml):outgoingHomeHtml),{
       status:200,headers:{
         'content-type':'text/html; charset=utf-8','cache-control':'private, no-store',
         'x-content-type-options':'nosniff','x-talera-free-f5':'personalized-durable-account',
@@ -1289,6 +1292,29 @@ async function privateBackupPage(request,env){
   'referrer-policy':'no-referrer','content-security-policy':F5_BROWSER_CSP,
   'x-talera-offline-account':actor.id
  }});
+}
+async function tvPage(request,env){
+ const path=new URL(request.url).pathname;
+ const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow'};
+ if(tvModule(path)){
+  const asset='/__talera_free/f5tv/'+path.slice(TV_MODULE_PATH.length);
+  const result=await env.ASSETS.fetch(new Request(new URL(asset,request.url)));
+  if(!result.ok)return deny(404,'TV-code ontbreekt');
+  return new Response(result.body,{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+ }
+ if(path==='/tv')return new Response(tvReceiverPage(),{headers:{...headers,'content-type':'text/html; charset=utf-8',
+  'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+ if(path==='/tv/present'){
+  // No account/session lookup, no private scope, no offline preparation.
+  // Read only the same verified public presentation template as /present.
+  const ref=referencePages['/present'];
+  if(!ref||!env.ASSETS)return deny(503,'Originele presentatie ontbreekt');
+  const original=await env.ASSETS.fetch(new Request(new URL(ref,request.url)));
+  if(!original.ok)return deny(503,'Originele presentatie niet bereikbaar');
+  const prepared=await assetizeHtml(renderTvPresentationFrame(await original.text()),new Set([...approvedAssets,...languageAssets]));
+  return new Response(prepared.html,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':TV_FRAME_CSP}});
+ }
+ return deny(404,'Niet gevonden');
 }
 async function privateBackupModule(request,env,pathname){
  const actor=await sessionAccount(request,env);
@@ -1442,6 +1468,8 @@ export default {
       // Original app periodically asks for its own version. Answer on this
       // isolated origin; never proxy to the old customer/production Worker.
       if(p==='/api/version'&&m==='GET')return json({version:APPROVED_UI_VERSION});
+      if(p==='/api/tv-pairing')return tvPairingApi(request,env,{namespace:ns,getAccount:()=>sessionAccount(request,env),sign:signActor});
+      if(m==='GET'&&!url.search&&(p==='/tv'||p==='/tv/present'||tvModule(p)))return tvPage(request,env);
       if(p==='/api/device-transfer'){
         if(m!=='POST'||!sameOrigin(request)||!(request.headers.get('content-type')||'').startsWith('application/json'))return deny(403,'Ongeldige verbinding');
         const actor=await sessionAccount(request,env);
@@ -1530,3 +1558,4 @@ export default {
     }
   }
 };
+

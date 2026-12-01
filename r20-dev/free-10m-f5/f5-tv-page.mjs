@@ -1,0 +1,92 @@
+// One receiver route on the existing Free Worker. The frame uses the SAME
+// packaged /present HTML; no new timeline, photo, video or narrator motor.
+export const TV_MODULE_NAMES=Object.freeze([
+ 'f5-tv-ui.mjs','f5-tv-session.mjs','f5-tv-presentation.mjs','f5-tv-peer.mjs',
+ 'f5-tv-pairing.mjs','f5-transfer-transport.mjs','f5-transfer-qr.mjs',
+ 'f5-transfer-scan.mjs','f5-transfer-jsqr.mjs'
+]);
+export const TV_MODULE_PATH='/__f5/tv/';
+export const tvModule=C=>typeof C==='string'&&C.startsWith(TV_MODULE_PATH)&&TV_MODULE_NAMES.includes(C.slice(TV_MODULE_PATH.length));
+export function tvReceiverPage(){
+ return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>TALERA TV</title><style>'+
+ 'html,body{margin:0;width:100%;height:100%;background:#102d49;color:#fff;font:20px system-ui,sans-serif}body{display:grid;place-items:center}#talera-tv-wait{max-width:90vw;text-align:center;padding:24px}#talera-tv-wait canvas{width:min(36vw,360px);height:auto;display:block;margin:20px auto;background:#fff}button{font:inherit;padding:.65em 1.3em;border-radius:12px;border:0;background:#fff;color:#102d49;margin:.35em}button:focus{outline:3px solid #ffbd62}#talera-tv-code{font-size:clamp(24px,5vw,60px);letter-spacing:.1em}#talera-tv-stage{position:fixed;inset:0;background:#102d49}#talera-tv-stage iframe{border:0;width:100%;height:100%}#talera-tv-stop{position:fixed;z-index:3;right:12px;bottom:12px;font-size:16px}[hidden]{display:none!important}</style></head>'+
+ '<body><main id="talera-tv-wait"><h1>TALERA</h1><p id="talera-tv-status" role="status">Open TALERA on your phone</p><canvas id="talera-tv-qr" hidden></canvas><p id="talera-tv-code" hidden></p><button id="talera-tv-confirm" hidden>Confirm</button><button id="talera-tv-start">Connect</button></main><div id="talera-tv-stage" hidden></div><button id="talera-tv-stop" hidden>Stop</button><script type="module" src="/__f5/tv/f5-tv-ui.mjs"></script></body></html>';
+}
+export const TV_FRAME_CSP=[
+ "default-src 'none'","base-uri 'none'","object-src 'none'","form-action 'none'","frame-ancestors 'self'",
+ "connect-src blob:","img-src 'self' blob: data:","media-src blob: data:","font-src 'self' data:",
+ "style-src 'self' 'unsafe-inline'","script-src 'self' 'unsafe-inline' blob:","worker-src 'none'","frame-src 'none'"
+].join('; ');
+export function renderTvPresentationFrame(original){
+ if(typeof original!=='string'||!original.includes('id="photoStage"')||!original.includes('id="memoryStoryScroll"')||
+    !original.includes('TaleraLibraryFactory.create(')||original.includes('TALERA_STRESS_MEMORIES'))throw Error('TV_ORIGINAL_PRESENTER_DRIFT');
+ const marker=/window\.TaleraMemories=\{[^\n;]*localOnly:true\};/g;
+ const matches=[...original.matchAll(marker)];
+ if(matches.length!==1||original.split('<head>').length!==2||original.split('</body>').length!==2)throw Error('TV_ORIGINAL_BRIDGE_DRIFT');
+ // No personal payload is embedded by the Worker. Only the already-paired
+ // parent frame can provide a scoped, read-only library reference in RAM.
+ const bridge=String.raw`window.TaleraMemories=(()=>{
+  let library=null;
+  try{if(window.parent!==window&&window.__taleraTvStorageBlocked===true)library=window.parent.__taleraTvTakeLibrary?.(window)||null}catch{}
+  const deny=async()=>{throw Error('TV_READ_ONLY')};
+  const empty={list:async()=>[],get:async()=>null,blob:async()=>null,mediaUrl:async()=>null,displayUrl:async()=>null};
+  const read=library||empty;
+  // The receiving parent and the original presenter run in different realms.
+  // Rewrap the same immutable bytes so native Blob checks in both unchanged
+  // presentation motors succeed; no persistence or extra network read.
+  const frameBlob=async key=>{const blob=await read.blob(key);return blob==null?null:new Blob([blob],{type:blob.type})};
+  window.TaleraGuestOneMemory={list:read.list,get:read.get};
+  window.__taleraTvFrameAuthorized=Boolean(library);
+  return Object.freeze({localOnly:true,list:read.list,get:read.get,blob:frameBlob,mediaUrl:read.mediaUrl,displayUrl:read.displayUrl,
+   save:deny,remove:deny,retime:deny,setTags:deny,setBirthday:deny,birthday:()=>null,audit:deny});
+ })();`;
+ const storageGuard=String.raw`<script id="talera-tv-storage-guard">
+ (()=>{try{
+  const blocked=()=>{throw Error('TV_PERSISTENCE_DISABLED')};
+  const memoryStorage=()=>{const values=new Map();return Object.freeze({getItem:k=>values.get(String(k))??null,setItem:(k,v)=>values.set(String(k),String(v)),removeItem:k=>values.delete(String(k)),clear:()=>values.clear()})};
+  for(const [key,value] of [['indexedDB',Object.freeze({open:blocked,deleteDatabase:blocked,databases:blocked})],['localStorage',memoryStorage()],['sessionStorage',memoryStorage()],['caches',Object.freeze({open:blocked,match:blocked,delete:blocked})]]){
+   Object.defineProperty(window,key,{value,writable:false,configurable:false});
+  }
+  if(navigator.storage)Object.defineProperty(navigator.storage,'getDirectory',{value:blocked,configurable:false});
+  if(navigator.serviceWorker)Object.defineProperty(navigator.serviceWorker,'register',{value:blocked,configurable:false});
+  window.__taleraTvStorageBlocked=true;
+ }catch{window.__taleraTvStorageBlocked=false}})();
+ </script>`;
+ // The existing one-memory path must select the only active projection,
+ // never a default timeline date or a prior owner selection.
+ const selected="const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get('pwa:'+wanted):";
+ if(original.split(selected).length!==2)throw Error('TV_ORIGINAL_SELECTION_DRIFT');
+ // Defence in depth: no unscoped historical owner DB name remains in the
+ // receiver, even on a browser that refuses a storage API override.
+ let html=original.replaceAll('talera-lifeline-dev-local-v1','talera-free-tv-denied-v1')
+  .replaceAll('talera-dev-birthyear-v1','talera-free-tv-denied-birthyear-v1')
+  .replace(marker,()=>bridge).replace(selected,
+  "const selected=(receivedProjection||window.__taleraTvFrameAuthorized)?memories[0]:isLocalId(wanted)?map.get('pwa:'+wanted):");
+ html=html.replace('<head>',()=>'<head>'+storageGuard+'<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><style>html{background:#102d49}body{visibility:hidden!important}html.talera-tv-visible body{visibility:visible!important}#talera-clean-social,#talera-clean-panel,#talera-clean-overlay,#talera-flow-home,#talera-more-menu,#talera-v5-editor-pencil,#talera-v21-pencil,#talera-capture-place,nav,.talera-context-share,.talera-memory-edit{display:none!important}</style>');
+ html=html.replace('</body>',()=>String.raw`<script id="talera-tv-frame-ready">
+ if(window.__taleraTvFrameAuthorized===true){
+  document.documentElement.classList.add('talera-tv-visible');
+  document.addEventListener('click',event=>{if(event.target?.closest?.('a,form,button[data-action=edit],button[data-action=share]')){event.preventDefault();event.stopImmediatePropagation()}},true);
+  document.addEventListener('submit',event=>{event.preventDefault();event.stopImmediatePropagation()},true);
+ }
+ </script></body>`);
+ return html;
+}
+// The existing More-menu renderer and click dispatcher remain the only entry.
+// No option on signed-out, guest, received-memory, or other app routes.
+export function installTvMenu(source){
+ const mount="body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;";
+ const click="if(button.dataset.view){go(button.dataset.view);return}";
+ if(typeof source!=='string'||source.split(mount).length!==2||source.split(click).length!==2)throw Error('TV_MENU_SOURCE_DRIFT');
+ return source.replace(mount,()=>mount+String.raw`
+ if(location.pathname==='/present'&&!new URLSearchParams(location.search).has('received')&&state.account&&window.__taleraTvControllerOpen&&body.querySelector('[data-view="mine"]')){
+  const own=body.querySelector('[data-view="mine"]');
+  const template=document.createElement('template');template.innerHTML=option('tv','▣',window.__taleraTvMenuText(),'');
+  if(template.content.firstElementChild)own.after(template.content.firstElementChild);
+ }`).replace(click,()=>String.raw`if(button.dataset.view==='tv'&&location.pathname==='/present'&&!new URLSearchParams(location.search).has('received')&&state.account&&window.__taleraTvControllerOpen){close();window.__taleraTvControllerOpen();return}
+ `+click);
+}
+export function attachTvController(html){
+ if(typeof html!=='string'||html.split('</body>').length!==2)throw Error('TV_CONTROLLER_SHELL_DRIFT');
+ return html.replace('</body>','<script type="module" src="/__f5/tv/f5-tv-ui.mjs"></script></body>');
+}

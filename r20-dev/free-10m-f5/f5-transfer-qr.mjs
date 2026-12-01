@@ -15,32 +15,35 @@ const mul=(a,b)=>{
  while(b){if(b&1)r^=a;b>>=1;a<<=1;if(a&256)a^=0x11d}
  return r;
 };
-function ecc(data){
+function ecc(data,count=16){
  let poly=[1],root=1;
- for(let i=0;i<16;i++){
+ for(let i=0;i<count;i++){
   const next=Array(poly.length+1).fill(0);
   for(let j=0;j<poly.length;j++){next[j]^=poly[j];next[j+1]^=mul(poly[j],root)}
   poly=next;root=mul(root,2);
  }
- const work=[...data,...Array(16).fill(0)];
+ const work=[...data,...Array(count).fill(0)];
  for(let i=0;i<data.length;i++){
   const lead=work[i];for(let j=0;j<poly.length;j++)work[i+j]^=mul(poly[j],lead);
  }
  return work.slice(data.length);
 }
-function words(payload){
+function words(payload,capacity=28,blocks=1,eccCount=16){
  const bits=[],put=(value,len)=>{for(let i=len-1;i>=0;i--)bits.push((value>>i)&1)};
  put(2,4);put(payload.length,9);
  for(let i=0;i<payload.length;i+=2){
   const a=ALPHABET.indexOf(payload[i]);
   if(i+1<payload.length)put(a*45+ALPHABET.indexOf(payload[i+1]),11);else put(a,6);
  }
- put(0,Math.min(4,224-bits.length));while(bits.length%8)bits.push(0);
+ put(0,Math.min(4,capacity*8-bits.length));while(bits.length%8)bits.push(0);
  const data=[];for(let i=0;i<bits.length;i+=8)data.push(bits.slice(i,i+8).reduce((a,b)=>a*2+b,0));
- for(let i=0;data.length<28;i++)data.push(i%2?0x11:0xec);
- return [...data,...ecc(data)];
+ for(let i=0;data.length<capacity;i++)data.push(i%2?0x11:0xec);
+ if(blocks===1)return [...data,...ecc(data,eccCount)];
+ const size=capacity/blocks,parts=Array.from({length:blocks},(_,i)=>data.slice(i*size,(i+1)*size)),checks=parts.map(part=>ecc(part,eccCount));
+ const out=[];for(let i=0;i<size;i++)for(const part of parts)out.push(part[i]);
+ for(let i=0;i<eccCount;i++)for(const check of checks)out.push(check[i]);
+ return out;
 }
-const n=25;
 const MASKS=[
  (x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,
  (x,y)=>(Math.floor(y/2)+Math.floor(x/3))%2===0,
@@ -53,7 +56,7 @@ function format(mask){
  for(let i=14;i>=10;i--)if((rem>>>i)&1)rem^=0x537<<(i-10);
  return ((mask<<10)|rem)^0x5412;
 }
-function matrix(codewords,mask){
+function matrix(codewords,mask,n=25){
  const m=Array.from({length:n},()=>Array(n).fill(null));
  const set=(x,y,v)=>{if(x>=0&&x<n&&y>=0&&y<n)m[y][x]=v?1:0};
  const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){
@@ -61,7 +64,7 @@ function matrix(codewords,mask){
  }};
  finder(3,3);finder(n-4,3);finder(3,n-4);
  for(let i=8;i<n-8;i++){set(i,6,i%2===0);set(6,i,i%2===0)}
- for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)set(18+x,18+y,Math.max(Math.abs(x),Math.abs(y))!==1);
+ for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)set(n-7+x,n-7+y,Math.max(Math.abs(x),Math.abs(y))!==1);
  const f=format(mask),bit=i=>(f>>>i)&1;
  for(let i=0;i<=5;i++)set(8,i,bit(i));
  set(8,7,bit(6));set(8,8,bit(7));set(7,8,bit(8));
@@ -81,10 +84,11 @@ function matrix(codewords,mask){
   }
   up=!up;
  }
- if(index!==359||m.some(row=>row.includes(null)))throw Error('QR_MATRIX');
+ if(index!==codewords.length*8+7||m.some(row=>row.includes(null)))throw Error('QR_MATRIX');
  return m;
 }
 function score(m){
+ const n=m.length;
  let p=0,black=0;
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
   black+=m[y][x];
@@ -100,16 +104,24 @@ function score(m){
  }
  p+=Math.floor(Math.abs(black*100/(n*n)-50)/5)*10;return p;
 }
-export function pairingMatrix(code){
- const data=words(pairingPayload(code));
+function bestMatrix(data,n){
  let best=null,min=Infinity;
  for(let mask=0;mask<8;mask++){
-  const m=matrix(data,mask),s=score(m);if(s<min){best=m;min=s}
+  const m=matrix(data,mask,n),s=score(m);if(s<min){best=m;min=s}
  }
  return best;
 }
-export function drawPairingQR(canvas,code){
- const m=pairingMatrix(code),size=8,quiet=4;
+export function pairingMatrix(code){return bestMatrix(words(pairingPayload(code)),25)}
+export function readTvPairingPayload(text){return typeof text==='string'&&/^TALERA-TV1:[A-F0-9]{64}$/.test(text)?text:null}
+export function tvPairingMatrix(claim){
+ if(typeof claim!=='string'||!/^[a-f0-9]{64}$/.test(claim))throw Error('TV_PAIR_CODE');
+ // QR v4-M: 2 blocks of 32 data words and 18 ECC words, 33 modules.
+ return bestMatrix(words('TALERA-TV1:'+claim.toUpperCase(),64,2,18),33);
+}
+export function drawPairingQR(canvas,code){drawMatrix(canvas,pairingMatrix(code))}
+export function drawTvPairingQR(canvas,claim){drawMatrix(canvas,tvPairingMatrix(claim))}
+function drawMatrix(canvas,m){
+ const n=m.length,size=8,quiet=4;
  canvas.width=canvas.height=(n+quiet*2)*size;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('QR_CANVAS');
  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);

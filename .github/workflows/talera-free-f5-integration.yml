@@ -216,6 +216,7 @@ jobs:
           node --test r20-dev/free-10m-social-do/whatsapp-r2-storage.test.mjs
           node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
           node --test r20-dev/free-10m-f5/f5-ad-engine.test.mjs
+          node --test r20-dev/free-10m-f5/tests/f5-tv-page.test.mjs r20-dev/free-10m-f5/tests/f5-tv-pairing.test.mjs r20-dev/free-10m-f5/tests/f5-tv-peer.test.mjs r20-dev/free-10m-f5/tests/f5-tv-presentation.test.mjs
       - name: Archive allowlisted anonymous software outputs and bind to exact commit
         id: package
         run: |

@@ -214,6 +214,7 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/f5-memory-location.test.mjs r20-dev/free-10m-f5/f5-offline-locality.test.mjs r20-dev/free-10m-f5/f5-video-quality.test.mjs
           node r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs
           node --test r20-dev/free-10m-social-do/whatsapp-r2-storage.test.mjs
+          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
       - name: Archive allowlisted anonymous software outputs and bind to exact commit
         id: package
         run: |
@@ -2658,6 +2659,31 @@ jobs:
           set -e
           echo "WebKit exact loupe regression: $loupe_status; focused native covers: $cover_status; complete picker and location regression: $picker_status"
           test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0
+
+  prepare_private_whatsapp_r2_no_deploy:
+    name: Prepare only the empty private EU WhatsApp R2 bucket (no Worker deployment)
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'prepare-TALERA-private-WhatsApp-R2-no-deploy-20261201' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: talera-free-f5-storage-only-iphone-qa-20261109
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prove scoped preparation and release contracts before any remote change
+        run: node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
+      - name: Create only missing empty EU bucket and verify private access and unchanged Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --create-empty-bucket
 
   audit_existing_live_version_20261119:
     name: Read-only verify unexpectedly changed SAME TALERA version

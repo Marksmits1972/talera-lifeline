@@ -2,7 +2,7 @@
 // in the existing disposable picker context, no live account or second app.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {copyFileSync,openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
+import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 
@@ -159,13 +159,24 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  await awaitDraft(2);
  console.log('TALERA_VIDEO_QUALITY_DUPLICATE_SOURCE_AFTER_RELOAD_PASS');
  console.log('TALERA_VIDEO_QUALITY_ENGINE',JSON.stringify({webkit,vendor:await page.evaluate(()=>navigator.vendor)}));
- // Real 187.5 MB local picker transfer, using a playable synthetic MOV with a
- // legal padding atom. Not a claim to have tested actual 4K iPhone HDR media.
+ // Real 187.5 MB local picker transfer using a genuinely encoded H.264 MOV.
+ // The former 96x96 one-second sample with a ~187 MB sparse free atom
+ // intermittently failed even independent native WebKit controls. Use the same
+ // exact byte count with >=185 MB actual movie data and at most 2.5 MB padding.
+ // Keep every original draft/save/reload/backup/hash and product-player check.
+ // This is not a claim of actual 4K iPhone HDR acceptance.
  {
   await choose('original');
   const large=path.join(generated,'video-187500000.mov'),size=187500000;
-  copyFileSync(sourcePath,large);
-  const start=statSync(large).size,fd=openSync(large,'r+'),header=Buffer.alloc(8);
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
+   '-vf','noise=alls=15:allf=t+u','-c:v','libx264','-preset','ultrafast','-b:v','35M','-maxrate','40M','-bufsize','40M',
+   '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
+  const start=statSync(large).size;
+  assert.ok(start>=185000000&&start<=size-8,'Genuine large encoded fixture must account for almost the entire exact test size');
+  // Decode the entire unpadded movie independently; fail rather than paper over a malformed fixture.
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-xerror','-i',large,'-f','null','-'],{timeout:120000,stdio:'ignore'});
+  console.log('TALERA_LARGE_VIDEO_GENUINE_ENCODED_FIXTURE',JSON.stringify({encodedBytes:start,exactSize:size,paddingBytes:size-start,codec:'h264',width:1920,height:1080}));
+  const fd=openSync(large,'r+'),header=Buffer.alloc(8);
   header.writeUInt32BE(size-start,0);header.write('free',4);
   try{writeSync(fd,header,0,8,start);ftruncateSync(fd,size)}finally{closeSync(fd)}
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);

@@ -4,6 +4,16 @@
 export const AD_ENGINE_DEFAULT = Object.freeze({enabled:false});
 const allowedContexts = new Set(['ordinary-browse']);
 const permittedPlacement = 'ordinary-memory-boundary';
+const formats = new Set(['image','video','interactive']);
+const modes = new Set(['personalized','non-personalized','limited']);
+const validList = (value,allowed) => Array.isArray(value)&&value.length>0&&
+  value.every(v=>allowed.has(v))&&new Set(value).size===value.length;
+function adapterCapabilities(adapter) {
+  const c=adapter?.capabilities;
+  return c&&validList(c.formats,formats)&&validList(c.modes,modes)
+    ? Object.freeze({formats:Object.freeze([...c.formats]),modes:Object.freeze([...c.modes])})
+    : null;
+}
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const safeInt = n => Number.isSafeInteger(n) && n > 0;
 const outcomes = new Set(['shown','no-fill','error','timeout','cancelled','skipped']);
@@ -13,12 +23,14 @@ export function normalizeAdPolicy(raw) {
       !safeInt(raw.activeIntervalMs) || !safeInt(raw.maxPerWindow) ||
       !safeInt(raw.windowMs) || !safeInt(raw.requestTimeoutMs) ||
       !safeInt(raw.displayTimeoutMs) || !safeInt(raw.maxSampleGapMs) ||
-      raw.placement !== permittedPlacement) return AD_ENGINE_DEFAULT;
+      raw.placement !== permittedPlacement || !formats.has(raw.format) ||
+      !validList(raw.allowedModes,modes)) return AD_ENGINE_DEFAULT;
   return Object.freeze({enabled:true,revision:raw.revision,
     activeIntervalMs:raw.activeIntervalMs,maxPerWindow:raw.maxPerWindow,
     windowMs:raw.windowMs,requestTimeoutMs:raw.requestTimeoutMs,
     displayTimeoutMs:raw.displayTimeoutMs,maxSampleGapMs:raw.maxSampleGapMs,
-    placement:permittedPlacement});
+    placement:permittedPlacement,format:raw.format,
+    allowedModes:Object.freeze([...raw.allowedModes])});
 }
 const inactiveContext = Object.freeze({visible:false,online:false,active:false,
   permitted:false,screen:'unknown'});
@@ -26,6 +38,16 @@ function normalizeContext(c) {
   return Object.freeze({visible:c?.visible===true,online:c?.online===true,
     active:c?.active===true,permitted:c?.permitted===true,
     screen:allowedContexts.has(c?.screen)?c.screen:'unknown'});
+}
+const blockedConsent = Object.freeze({mode:'blocked',revision:-1,validUntilMs:0,policyRevision:0});
+function normalizeConsent(value) {
+  // The trusted app must validate the provider-specific permission upstream.
+  // This contract is deliberately not a legal/CMP decision or raw consent token.
+  return value&& (value.mode==='blocked'||modes.has(value.mode))&&
+    Number.isSafeInteger(value.revision)&&value.revision>=0&&safeInt(value.policyRevision)&&
+    finite(value.validUntilMs)
+    ? Object.freeze({mode:value.mode,revision:value.revision,validUntilMs:value.validUntilMs,
+        policyRevision:value.policyRevision}) : null;
 }
 const unknownRight = Object.freeze({kind:'unknown',validUntilMs:0,revision:-1});
 function normalizeRight(r) {
@@ -53,14 +75,18 @@ function timed(task,ms,signal) {
 // obey AbortSignal, and synchronously remove its creative in close(). A
 // third-party implementation is intentionally absent. No private inputs pass it.
 export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={}) {
-  let policy=AD_ENGINE_DEFAULT, context=inactiveContext, right=unknownRight;
+  let policy=AD_ENGINE_DEFAULT, context=inactiveContext, right=unknownRight, consent=blockedConsent;
+  const capabilities=adapterCapabilities(adapter);
   let generation=0, policyRevision=0, elapsed=0, sample=null, busy=null, destroyed=false;
   let opportunities=[],lastSequence=-1;
-  const report=(event,result)=>{try{metric(Object.freeze({event,...(outcomes.has(result)?{result}:{})}));}catch{}};
+  const report=(event,op,result)=>{try{metric(Object.freeze({event,mode:op.mode,format:op.format,
+    ...(outcomes.has(result)?{result}:{})}));}catch{}};
   const clock=()=>{const t=now();return finite(t)?t:NaN;};
   const eligible=()=>!destroyed&&policy.enabled&&context.online&&context.visible&&
     context.active&&context.permitted&&allowedContexts.has(context.screen)&&right.kind==='free'&&
-    clock()<right.validUntilMs&&adapter&&typeof adapter.prepare==='function'&&
+    clock()<right.validUntilMs&&clock()<consent.validUntilMs&&consent.policyRevision===policy.revision&&
+    policy.allowedModes.includes(consent.mode)&&capabilities?.modes.includes(consent.mode)&&
+    capabilities.formats.includes(policy.format)&&adapter&&typeof adapter.prepare==='function'&&
     typeof adapter.show==='function'&&typeof adapter.close==='function';
   const reset=()=>{elapsed=0;sample=null;};
   const cancel=()=>{
@@ -84,11 +110,11 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
     const next=normalizeAdPolicy(raw);
     if(next.enabled&&next.revision<=policyRevision)return false;
     if(next.enabled)policyRevision=next.revision;
-    policy=next;cancel();reset();opportunities=[];return true;
+    policy=next;consent=blockedConsent;cancel();reset();opportunities=[];return true;
   }
   function switchAccount(){
     // Opaque local generation, never a user ID and never passed to adapter.
-    generation++;right=unknownRight;context=inactiveContext;cancel();reset();
+    generation++;right=unknownRight;consent=blockedConsent;context=inactiveContext;cancel();reset();
     opportunities=[];lastSequence=-1;return generation;
   }
   function setRight(value,accountGeneration) {
@@ -107,6 +133,25 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
     // Keep revision watermark so an old network reply cannot restore rights.
     right=Object.freeze({kind:'unknown',validUntilMs:0,revision:right.revision});
     cancel();reset();return true;
+  }
+  function invalidateConsent(accountGeneration) {
+    if(destroyed||accountGeneration!==generation)return false;
+    consent=Object.freeze({mode:'blocked',revision:consent.revision,validUntilMs:0,policyRevision:policy.revision||0});
+    cancel();reset();return true;
+  }
+  function setConsent(value,accountGeneration) {
+    if(destroyed||accountGeneration!==generation||!policy.enabled)return false;
+    const next=normalizeConsent(value);
+    if(!next){invalidateConsent(accountGeneration);return false;}
+    if(next.policyRevision!==policy.revision||next.revision<consent.revision)return false;
+    if(next.revision===consent.revision){
+      // A newer explicit revision is needed to restore an invalidated permission.
+      if(next.mode===consent.mode&&next.validUntilMs===consent.validUntilMs)return true;
+      invalidateConsent(accountGeneration);return false;
+    }
+    consent=next;cancel();reset();
+    if(eligible())sample=clock();
+    return true;
   }
   function setContext(value,accountGeneration) {
     if(destroyed||accountGeneration!==generation)return false;
@@ -129,22 +174,24 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
     if(opportunities.length>=policy.maxPerWindow)return 'skipped';
     // Cap *attempts*, including failures/no-fill, so no fill does not retry each swipe.
     opportunities.push(t);reset();
-    const op={generation,revision:policy.revision,abort:new AbortController(),cancelled:false};
-    busy=op;report('opportunity');
+    const op={generation,revision:policy.revision,consentRevision:consent.revision,
+      mode:consent.mode,format:policy.format,abort:new AbortController(),cancelled:false};
+    busy=op;report('opportunity',op);
     const current=()=>busy===op&&!op.cancelled&&!op.abort.signal.aborted&&
-      op.generation===generation&&op.revision===policy.revision&&eligible();
-    const input=Object.freeze({placement:permittedPlacement,signal:op.abort.signal});
+      op.generation===generation&&op.revision===policy.revision&&op.consentRevision===consent.revision&&eligible();
+    const input=Object.freeze({placement:permittedPlacement,mode:op.mode,format:op.format,signal:op.abort.signal});
+    const remaining=()=>Math.max(1,Math.min(right.validUntilMs,consent.validUntilMs)-clock());
     let result='skipped';
     try{
       if(!current()){result='cancelled';return result;}
-      report('request');
-      const creative=await timed(()=>{if(!current())throw abortError();return adapter.prepare(input);},Math.min(policy.requestTimeoutMs,Math.max(1,right.validUntilMs-clock())),op.abort.signal);
+      report('request',op);
+      const creative=await timed(()=>{if(!current())throw abortError();return adapter.prepare(input);},Math.min(policy.requestTimeoutMs,remaining()),op.abort.signal);
       if(!current()){result='cancelled';return result;}
       if(creative==null){result='no-fill';return result;}
       // The adapter's opaque handle stays in this operation, never metric data.
       // Re-check inside the scheduled task to cover cancellation in a microtask.
       result=await timed(()=>{if(!current())throw abortError();return adapter.show(creative,input);},
-        Math.min(policy.displayTimeoutMs,Math.max(1,right.validUntilMs-clock())),op.abort.signal);
+        Math.min(policy.displayTimeoutMs,remaining()),op.abort.signal);
       result=current()&&result==='shown'?'shown':current()?'error':'cancelled';
       return result;
     } catch(e) {
@@ -154,11 +201,11 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
       op.abort.abort();
       try{adapter.close();}catch{}
       if(busy===op){busy=null;reset();if(eligible())sample=clock();}
-      report('result',result);
+      report('result',op,result);
     }
   }
   function destroy(){destroyed=true;cancel();reset();}
-  return Object.freeze({setPolicy,switchAccount,setRight,invalidateRight,setContext,tick,opportunity,destroy});
+  return Object.freeze({setPolicy,switchAccount,setRight,invalidateRight,setConsent,invalidateConsent,setContext,tick,opportunity,destroy});
 }
 
 // Browser lifecycle coordinator for the SAME TALERA shell. Not auto-started:
@@ -168,7 +215,7 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
 export function createAdBrowserRuntime({win,doc,policy:raw,readRight,adapter,now=()=>Date.now(),metric}={}) {
   const policy=normalizeAdPolicy(raw);
   if(!policy.enabled||!win||!doc||typeof readRight!=='function'||
-     !adapter||typeof adapter.prepare!=='function'||typeof adapter.show!=='function'||
+     !adapterCapabilities(adapter)||!adapter||typeof adapter.prepare!=='function'||typeof adapter.show!=='function'||
      typeof adapter.close!=='function')return null;
   const engine=createAdEngine({adapter,now,metric});
   engine.setPolicy(policy);
@@ -218,6 +265,16 @@ export function createAdBrowserRuntime({win,doc,policy:raw,readRight,adapter,now
     if(stopped||accountGeneration!==gen)return false;
     screen=normalizeContext(value);applyContext();return true;
   }
+  // A trusted consent authority must signal changes promptly. No CMP, SDK,
+  // identity or raw consent strings are accepted by the coordinator.
+  function setAdConsent(value,accountGeneration) {
+    if(stopped||accountGeneration!==gen||!signedIn)return false;
+    return engine.setConsent(value,gen);
+  }
+  function invalidateAdConsent(accountGeneration) {
+    if(stopped||accountGeneration!==gen||!signedIn)return false;
+    return engine.invalidateConsent(gen);
+  }
   // Trusted payment/rights source calls this when a verified right might have
   // changed. Abort previous refresh first; no old reply may win a race.
   function rightMayHaveChanged(accountGeneration){
@@ -262,5 +319,5 @@ export function createAdBrowserRuntime({win,doc,policy:raw,readRight,adapter,now
     for(const [target,event,fn] of bindings)target.removeEventListener(event,fn);
     engine.destroy();
   }
-  return Object.freeze({accountChanged,setBrowseContext,rightMayHaveChanged,settledBoundary,stop});
+  return Object.freeze({accountChanged,setBrowseContext,setAdConsent,invalidateAdConsent,rightMayHaveChanged,settledBoundary,stop});
 }

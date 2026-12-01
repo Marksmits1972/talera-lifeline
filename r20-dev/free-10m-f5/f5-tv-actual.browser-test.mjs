@@ -108,9 +108,20 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.ok(state.originals.every(x=>x.native&&x.size>0&&x.type==='image/png'));
   assert.equal(await frame.evaluate(()=>window.TaleraLibrary.blob('unselected-key').then(x=>x===null,()=>true)),true);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
+  await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
   const previousIndex=await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex||0);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Volgende foto'}).click();
   await frame.waitForFunction(expected=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===expected,(previousIndex+1)%2,{timeout:10000});
+  await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
+  await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
+  await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Vorige foto'}).click();
+  await frame.waitForFunction(expected=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===expected,previousIndex,{timeout:10000});
+  await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
+  await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
+  const pausedIndex=await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex);
+  await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Hervatten'}).click();
+  await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'detached',timeout:5000});
+  assert.equal(await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex),pausedIndex,'Resume does not skip the paused photograph');
   assert.ok(post.filter(p=>p.url==='/api/tv-pairing').every(p=>p.bytes<=16000));
   assert.equal(post.filter(p=>p.paired&&p.url==='/api/tv-pairing').length,0,'Presentation sends no central signalling traffic after pairing');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Stoppen'}).click();
@@ -120,3 +131,4 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   console.log('TALERA_TV_ACTUAL_BROWSER_PASS',{samePackage:true,qrDecoded:true,bothApprovals:true,activeMemoryOnly:true,nativeBlob:true,disconnected:true,realDevicesAccepted:false});
  }finally{await owner.close();await receiver.close()}
 }
+

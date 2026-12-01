@@ -33,7 +33,7 @@ function receiverUi(){
    const narrated=m._zeroItems?.some(x=>x.kind==='audio');
    if(name==='next-frame'||name==='previous-frame'){
     if(narrated||!m.photos?.length)return;const delta=name==='next-frame'?1:-1;
-    w.__taleraOrdinarySelectPhoto?.(m.id,(m._photoIndex||0)+delta,true);return;
+    w.__taleraTvOrdinaryControl?.select(m.id,(m._photoIndex||0)+delta);return;
    }
    if(name==='pause'){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo'){
@@ -42,7 +42,7 @@ function receiverUi(){
     paused=[...d.querySelectorAll('audio,video')].filter(v=>!v.paused&&!v.ended);
     for(const media of paused)media.pause();
    }else if(name==='resume'){
-    if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo')w.__taleraOrdinaryPhotoGesture?.advance(m.id);
+    if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo')w.__taleraTvOrdinaryControl?.resume(m.id);
     for(const media of paused)if(media.isConnected)void media.play().catch(()=>{});paused=[];
    }
   }catch{}
@@ -126,3 +126,4 @@ function controllerUi(){
 }
 if(location.pathname==='/tv')receiverUi();
 else if(location.pathname==='/present')controllerUi();
+

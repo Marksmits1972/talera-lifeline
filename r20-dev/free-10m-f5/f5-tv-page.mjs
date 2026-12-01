@@ -40,6 +40,23 @@ export function renderTvPresentationFrame(original){
   return Object.freeze({localOnly:true,list:read.list,get:read.get,blob:frameBlob,mediaUrl:read.mediaUrl,displayUrl:read.displayUrl,
    save:deny,remove:deny,retime:deny,setTags:deny,setBirthday:deny,birthday:()=>null,audit:deny});
  })();`;
+ // Expose only a TV-specific adapter to the existing ordinary motor. The
+ // normal presentation's code and pause semantics remain untouched.
+ const controlMarker='  function ordinarySoundHint(show){';
+ if(original.split(controlMarker).length!==2)throw Error('TV_ORDINARY_CONTROL_DRIFT');
+ const tvControl=String.raw`  window.__taleraTvOrdinaryControl=Object.freeze({
+    select(id,index){
+      const memory=currentMemory();
+      if(!window.__taleraTvFrameAuthorized||memory?.id!==id||!ordinaryMemory(memory))return;
+      clearOrdinaryUserPause();showPhoto(memory,index,true);
+    },
+    resume(id){
+      const memory=currentMemory();
+      if(!window.__taleraTvFrameAuthorized||memory?.id!==id||!ordinaryPhotoEligible(memory))return;
+      clearOrdinaryUserPause();scheduleAuto(memory);
+    }
+  });
+`;
  const storageGuard=String.raw`<script id="talera-tv-storage-guard">
  (()=>{try{
   const blocked=()=>{throw Error('TV_PERSISTENCE_DISABLED')};
@@ -60,7 +77,7 @@ export function renderTvPresentationFrame(original){
  // receiver, even on a browser that refuses a storage API override.
  let html=original.replaceAll('talera-lifeline-dev-local-v1','talera-free-tv-denied-v1')
   .replaceAll('talera-dev-birthyear-v1','talera-free-tv-denied-birthyear-v1')
-  .replace(marker,()=>bridge).replace(selected,
+  .replace(marker,()=>bridge).replace(controlMarker,()=>tvControl+controlMarker).replace(selected,
   "const selected=(receivedProjection||window.__taleraTvFrameAuthorized)?memories[0]:isLocalId(wanted)?map.get('pwa:'+wanted):");
  html=html.replace('<head>',()=>'<head>'+storageGuard+'<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><style>html{background:#102d49}body{visibility:hidden!important}html.talera-tv-visible body{visibility:visible!important}#talera-clean-social,#talera-clean-panel,#talera-clean-overlay,#talera-flow-home,#talera-more-menu,#talera-v5-editor-pencil,#talera-v21-pencil,#talera-capture-place,nav,.talera-context-share,.talera-memory-edit{display:none!important}</style>');
  html=html.replace('</body>',()=>String.raw`<script id="talera-tv-frame-ready">
@@ -90,3 +107,4 @@ export function attachTvController(html){
  if(typeof html!=='string'||html.split('</body>').length!==2)throw Error('TV_CONTROLLER_SHELL_DRIFT');
  return html.replace('</body>','<script type="module" src="/__f5/tv/f5-tv-ui.mjs"></script></body>');
 }
+

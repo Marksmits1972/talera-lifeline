@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiverPage,installTvMenu,attachTvController} from '../f5-tv-page.mjs';
-const original='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
+const original='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>const active={id:"m1"};let controls=[];const currentMemory=()=>active,ordinaryMemory=()=>true,ordinaryPhotoEligible=()=>true,clearOrdinaryUserPause=()=>controls.push("clear"),showPhoto=(m,i,manual)=>controls.push([m.id,i,manual]),scheduleAuto=m=>controls.push(["resume",m.id]);  function ordinarySoundHint(show){}</script><script></script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
 const scripts=html=>[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(x=>x[1]);
 function frame(parent,storage={getDirectory(){throw Error('original')}}){
  const calls=[];
@@ -62,6 +62,7 @@ test('guard failure does not connect even when parent offers a library',async()=
  assert.equal((await context.TaleraLibrary.list()).length,0);
 });
 test('renderer fails closed on source drift, menu patch only adds authenticated present entry',()=>{
+ assert.throws(()=>renderTvPresentationFrame(original.replace('  function ordinarySoundHint(show){','function wrong(){')));
  assert.throws(()=>renderTvPresentationFrame(original.replace('localOnly:true','localOnly:false')));
  assert.throws(()=>renderTvPresentationFrame(original.replace('id="photoStage"','id="other"')));
  const menu='function render(){body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;}function click(button){if(button.dataset.view){go(button.dataset.view);return}}';
@@ -71,3 +72,13 @@ test('renderer fails closed on source drift, menu patch only adds authenticated 
  assert.throws(()=>installTvMenu('unrecognized source'));
  assert.match(attachTvController('<body></body>'),/f5-tv-ui\.mjs/);
 });
+
+test('TV-only controls clear the existing ordinary pause and resume without skipping',()=>{
+ const unpaired=frame({}).context;
+ vm.runInContext('window.__taleraTvOrdinaryControl.select("m1",1);window.__taleraTvOrdinaryControl.resume("m1")',unpaired);
+ assert.equal(vm.runInContext('JSON.stringify(controls)',unpaired),'[]');
+ const paired=frame({__taleraTvTakeLibrary:()=>({})}).context;
+ vm.runInContext('window.__taleraTvOrdinaryControl.select("wrong",0);window.__taleraTvOrdinaryControl.select("m1",1);window.__taleraTvOrdinaryControl.resume("m1")',paired);
+ assert.equal(vm.runInContext('JSON.stringify(controls)',paired),'["clear",["m1",1,true],"clear",["resume","m1"]]');
+});
+

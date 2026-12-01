@@ -6,13 +6,15 @@ import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactive
 import {localizeApprovedMenu} from './f5-menu-language-build.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {installVideoQualityMenu} from './f5-video-quality-build.mjs';
+import {installTvMenu} from './f5-tv-page.mjs';
 const source=readFileSync('r20-dev/free-10m-f5/generated/approved-menu-original.mjs','utf8');
 const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs');
 const scriptPath=verifiedPublicScripts['/__clean/menu-integration.mjs'];
 assert.match(scriptPath||'',/^\/__talera_free\/f5scripts\/[a-f0-9]{64}\.mjs$/);
 const served=readFileSync(path.join('r20-dev/free-10m-delivery/public',scriptPath.slice(1)),'utf8');
-assert.equal(served,installVideoQualityMenu(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source)))))))),
+assert.equal(served,installTvMenu(installVideoQualityMenu(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source))))))))),
  'Original menu must preserve auth, backup and controls while hiding only unimplemented or redundant options');
+assert.equal((served.match(/option\('tv'/g)||[]).length,1,'One scoped TV presentation menu entry');
 assert.ok(source.includes("option('accessibility'")&&source.includes("case 'accessibility':"),'Original menu source still has placeholder; verify minimal change');
 assert.ok(!served.includes("option('accessibility'")&&!served.includes("case 'accessibility':")&&!served.includes("accessibility:'Toegankelijkheid'")&&!served.includes("'accessibility','display'"),'No Accessibility menu, screen, heading or deep-link remains');
 assert.ok(!served.includes("option('display'")&&!served.includes("case 'display':")&&!served.includes("display:'Weergave'"),'Previously removed Weergave placeholder must not return');

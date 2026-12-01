@@ -3042,6 +3042,11 @@ for(const [name,source] of Object.entries(videoSources)){
  writeFileSync(path.join(publicDir,'__talera_free','f5scripts',filename),source,'utf8');
  scripts[name]='/__talera_free/f5scripts/'+filename;
 }
+// Dormant, first-party advertising engine; packaged but not loaded by any page.
+const adEngineSource=readFileSync(path.join(here,'f5-ad-engine.mjs'),'utf8');
+const adEngineFilename=sha(adEngineSource)+'.mjs';
+writeFileSync(path.join(publicDir,'__talera_free','f5scripts',adEngineFilename),adEngineSource,'utf8');
+scripts['/__clean/talera-ad-engine.mjs']='/__talera_free/f5scripts/'+adEngineFilename;
 assert.ok(scripts['/__clean/menu-integration.mjs'],
  'Approved account menu script must be present for login UI.');
 assert.ok(scripts['/__clean/social-controller.mjs']&&

@@ -1,0 +1,161 @@
+// Provider-neutral TALERA Free advertising policy. No I/O, DOM, account store,
+// SDK or provider credentials. Included in the same Free asset build, dormant
+// until the owner approves an adapter, placement policy and real rights source.
+export const AD_ENGINE_DEFAULT = Object.freeze({enabled:false});
+const allowedContexts = new Set(['ordinary-browse']);
+const permittedPlacement = 'ordinary-memory-boundary';
+const finite = n => typeof n === 'number' && Number.isFinite(n);
+const safeInt = n => Number.isSafeInteger(n) && n > 0;
+const outcomes = new Set(['shown','no-fill','error','timeout','cancelled','skipped']);
+export function normalizeAdPolicy(raw) {
+  // All limits must be set by an approved policy; absence means OFF.
+  if (!raw || raw.enabled !== true || !safeInt(raw.revision) ||
+      !safeInt(raw.activeIntervalMs) || !safeInt(raw.maxPerWindow) ||
+      !safeInt(raw.windowMs) || !safeInt(raw.requestTimeoutMs) ||
+      !safeInt(raw.displayTimeoutMs) || !safeInt(raw.maxSampleGapMs) ||
+      raw.placement !== permittedPlacement) return AD_ENGINE_DEFAULT;
+  return Object.freeze({enabled:true,revision:raw.revision,
+    activeIntervalMs:raw.activeIntervalMs,maxPerWindow:raw.maxPerWindow,
+    windowMs:raw.windowMs,requestTimeoutMs:raw.requestTimeoutMs,
+    displayTimeoutMs:raw.displayTimeoutMs,maxSampleGapMs:raw.maxSampleGapMs,
+    placement:permittedPlacement});
+}
+const inactiveContext = Object.freeze({visible:false,online:false,active:false,
+  permitted:false,screen:'unknown'});
+function normalizeContext(c) {
+  return Object.freeze({visible:c?.visible===true,online:c?.online===true,
+    active:c?.active===true,permitted:c?.permitted===true,
+    screen:allowedContexts.has(c?.screen)?c.screen:'unknown'});
+}
+const unknownRight = Object.freeze({kind:'unknown',validUntilMs:0,revision:-1});
+function normalizeRight(r) {
+  return r && ['free','ad-free','unknown'].includes(r.kind) &&
+    Number.isSafeInteger(r.revision) && r.revision>=0 && finite(r.validUntilMs)
+    ? Object.freeze({kind:r.kind,validUntilMs:r.validUntilMs,revision:r.revision})
+    : unknownRight;
+}
+function abortError(){return Object.assign(new Error('advertisement cancelled'),{name:'AbortError'});}
+function timed(task,ms,signal) {
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(abortError());return;}
+    let ended=false;
+    const finish=(fn,value)=>{if(ended)return;ended=true;clearTimeout(timer);
+      signal.removeEventListener('abort',onAbort);fn(value);};
+    const onAbort=()=>finish(reject,abortError());
+    const timer=setTimeout(()=>finish(reject,Object.assign(new Error('advertisement timeout'),{name:'TimeoutError'})),ms);
+    signal.addEventListener('abort',onAbort,{once:true});
+    Promise.resolve().then(()=>{if(signal.aborted)throw abortError();return task();})
+      .then(v=>finish(resolve,v),e=>finish(reject,e));
+  });
+}
+// Only trusted TALERA-owned adapters may be supplied. An adapter is not a
+// third-party SDK: it must own a separately validated isolated render context,
+// obey AbortSignal, and synchronously remove its creative in close(). A
+// third-party implementation is intentionally absent. No private inputs pass it.
+export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={}) {
+  let policy=AD_ENGINE_DEFAULT, context=inactiveContext, right=unknownRight;
+  let generation=0, policyRevision=0, elapsed=0, sample=null, busy=null, destroyed=false;
+  let opportunities=[],lastSequence=-1;
+  const report=(event,result)=>{try{metric(Object.freeze({event,...(outcomes.has(result)?{result}:{})}));}catch{}};
+  const clock=()=>{const t=now();return finite(t)?t:NaN;};
+  const eligible=()=>!destroyed&&policy.enabled&&context.online&&context.visible&&
+    context.active&&context.permitted&&allowedContexts.has(context.screen)&&right.kind==='free'&&
+    clock()<right.validUntilMs&&adapter&&typeof adapter.prepare==='function'&&
+    typeof adapter.show==='function'&&typeof adapter.close==='function';
+  const reset=()=>{elapsed=0;sample=null;};
+  const cancel=()=>{
+    const op=busy;
+    if(!op)return;
+    op.cancelled=true;
+    op.abort.abort();
+    try{adapter.close();}catch{} // isolate any adapter failure from core navigation
+  };
+  function sampleTime() {
+    const t=clock();
+    if(!eligible()||busy||!finite(t)){sample=null;return;}
+    if(sample!==null){
+      const delta=t-sample;
+      // Do not count suspension or background time; no catch-up ad debt.
+      if(delta>=0&&delta<=policy.maxSampleGapMs)elapsed=Math.min(policy.activeIntervalMs,elapsed+delta);
+    }
+    sample=t;
+  }
+  function setPolicy(raw) {
+    const next=normalizeAdPolicy(raw);
+    if(next.enabled&&next.revision<=policyRevision)return false;
+    if(next.enabled)policyRevision=next.revision;
+    policy=next;cancel();reset();opportunities=[];return true;
+  }
+  function switchAccount(){
+    // Opaque local generation, never a user ID and never passed to adapter.
+    generation++;right=unknownRight;context=inactiveContext;cancel();reset();
+    opportunities=[];lastSequence=-1;return generation;
+  }
+  function setRight(value,accountGeneration) {
+    if(destroyed||accountGeneration!==generation)return false;
+    const next=normalizeRight(value);
+    if(next.revision<right.revision)return false;
+    if(next.revision===right.revision&&right.revision>=0&&
+       (next.kind!==right.kind||next.validUntilMs!==right.validUntilMs))return false;
+    right=next;
+    if(!eligible()){cancel();reset();}
+    return true;
+  }
+  function invalidateRight(accountGeneration){
+    if(accountGeneration!==generation)return false;
+    // Keep revision watermark so an old network reply cannot restore rights.
+    right=Object.freeze({kind:'unknown',validUntilMs:0,revision:right.revision});
+    cancel();reset();return true;
+  }
+  function setContext(value,accountGeneration) {
+    if(destroyed||accountGeneration!==generation)return false;
+    // Capture only known booleans/enums. Do not retain caller's DOM, URL or media.
+    sampleTime();context=normalizeContext(value);
+    if(!eligible()){cancel();sample=null;}
+    else if(!busy)sample=clock();
+    return true;
+  }
+  function tick(){if(!eligible()){cancel();sample=null;}else sampleTime();}
+  async function opportunity(sequence,accountGeneration) {
+    if(destroyed||accountGeneration!==generation)return 'skipped';
+    // A settled, conscious transition must be signalled by the existing app.
+    // A local monotone counter deduplicates events without a memory ID.
+    if(!Number.isSafeInteger(sequence)||sequence<0||sequence<=lastSequence)return 'skipped';
+    lastSequence=sequence;tick();
+    if(!eligible()||busy||elapsed<policy.activeIntervalMs)return 'skipped';
+    const t=clock();
+    opportunities=opportunities.filter(v=>t-v<policy.windowMs&&t>=v);
+    if(opportunities.length>=policy.maxPerWindow)return 'skipped';
+    // Cap *attempts*, including failures/no-fill, so no fill does not retry each swipe.
+    opportunities.push(t);reset();
+    const op={generation,revision:policy.revision,abort:new AbortController(),cancelled:false};
+    busy=op;report('opportunity');
+    const current=()=>busy===op&&!op.cancelled&&!op.abort.signal.aborted&&
+      op.generation===generation&&op.revision===policy.revision&&eligible();
+    const input=Object.freeze({placement:permittedPlacement,signal:op.abort.signal});
+    let result='skipped';
+    try{
+      if(!current()){result='cancelled';return result;}
+      report('request');
+      const creative=await timed(()=>{if(!current())throw abortError();return adapter.prepare(input);},Math.min(policy.requestTimeoutMs,Math.max(1,right.validUntilMs-clock())),op.abort.signal);
+      if(!current()){result='cancelled';return result;}
+      if(creative==null){result='no-fill';return result;}
+      // The adapter's opaque handle stays in this operation, never metric data.
+      // Re-check inside the scheduled task to cover cancellation in a microtask.
+      result=await timed(()=>{if(!current())throw abortError();return adapter.show(creative,input);},
+        Math.min(policy.displayTimeoutMs,Math.max(1,right.validUntilMs-clock())),op.abort.signal);
+      result=current()&&result==='shown'?'shown':current()?'error':'cancelled';
+      return result;
+    } catch(e) {
+      result=op.cancelled||e?.name==='AbortError'?'cancelled':e?.name==='TimeoutError'?'timeout':'error';
+      return result;
+    } finally {
+      op.abort.abort();
+      try{adapter.close();}catch{}
+      if(busy===op){busy=null;reset();if(eligible())sample=clock();}
+      report('result',result);
+    }
+  }
+  function destroy(){destroyed=true;cancel();reset();}
+  return Object.freeze({setPolicy,switchAccount,setRight,invalidateRight,setContext,tick,opportunity,destroy});
+}

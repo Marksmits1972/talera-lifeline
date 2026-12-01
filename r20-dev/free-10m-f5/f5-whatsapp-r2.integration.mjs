@@ -1,0 +1,102 @@
+// The same existing F5 Worker, actual local workerd DO and R2 bindings.
+// Only disposable synthetic input, no remote deployment or real account.
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {build} from 'esbuild';
+import {mkdirSync,rmSync,readFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const here=path.dirname(fileURLToPath(import.meta.url)),origin='http://127.0.0.1:8848';
+const gate='1'.repeat(64),nonce=randomUUID().slice(0,8),persist=path.join(here,'generated','whatsapp-r2-'+nonce);
+const delay=ms=>new Promise(r=>setTimeout(r,ms)),sha=b=>createHash('sha256').update(b).digest('hex');
+let worker,requests=0;
+mkdirSync(persist,{recursive:true});
+const config=JSON.parse(readFileSync(path.join(here,'wrangler.jsonc'),'utf8'));
+const bundle=path.join(persist,'f5-worker.mjs');
+// Compile the identical Worker entry and serve the prebuilt existing public
+// asset directory. All DO/R2 requests use real local workerd bindings.
+await build({entryPoints:[path.join(here,'f5-worker.mjs')],bundle:true,format:'esm',external:['cloudflare:workers'],outfile:bundle});
+async function start(mode){
+ worker=new Miniflare(convertV4MiniflareOptions({name:config.name,modules:true,scriptPath:bundle,compatibilityDate:config.compatibility_date,
+  resourcePersistencePath:path.join(persist,'state'),assets:{directory:path.resolve(here,config.assets.directory),binding:'ASSETS',run_worker_first:true,routerConfig:{has_user_worker:true}},
+  durableObjects:Object.fromEntries(config.durable_objects.bindings.map(b=>[b.name,{className:b.class_name,useSQLite:true}])),
+  r2Buckets:Object.fromEntries(config.r2_buckets.map(b=>[b.binding,b.bucket_name])),
+  bindings:{...config.vars,STAGING_F5_KEY:gate,STAGING_ACCESS_KEY:'2'.repeat(64),STAGING_SOCIAL_KEY:'3'.repeat(64),
+   AUTH_NAMESPACE_KEY:'SYNTHETIC_R2_TEST_ONLY_ACCOUNT_KEY_NOT_PRODUCTION',DEMO_IDENTITY_KEY:'SYNTHETIC_R2_TEST_ONLY_SOCIAL_KEY_NOT_PRODUCTION',WHATSAPP_MEDIA_WRITE_MODE:mode}}));
+ const health=await worker.dispatchFetch(origin+'/__f5/health');assert.equal(health.status,200,(await health.text()).slice(0,2000));
+}
+async function stop(){if(worker){await worker.dispose();worker=null}}
+async function req(method,route,{cookie,body,mime='application/json',headers={}}={}){
+ requests++;
+ return worker.dispatchFetch(origin+route,{method,headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.11',...(cookie?{cookie}:{}),...(body===undefined?{}:{'content-type':mime}),...headers},
+  body:body===undefined?undefined:mime==='application/json'?JSON.stringify(body):body,redirect:'manual'});
+}
+async function ok(r){assert.equal(r.status,200,(await r.clone().text()).slice(0,400));return r}
+async function account(suffix){
+ const r=await ok(await req('POST','/api/register',{body:{email:'r2-'+nonce+suffix+'@example.invalid',username:'r2'+nonce+suffix,displayName:'Synthetic owner',password:'Synthetic_R2_Test_123456!',birthDate:'1974-04-02'}}));
+ const cookie=/talera_sid=[a-f0-9]{64}/.exec(r.headers.get('set-cookie')||'')?.[0];assert.ok(cookie);return cookie;
+}
+async function create(cookie,local){
+ const draft=await (await ok(await req('POST','/api/pwa/memory-link',{cookie,body:{localMemoryId:'synthetic-'+local,title:'Original title',storyText:'Exact original story',eventDate:'2020-03-19',consent:true}}))).json();
+ const link=await (await ok(await req('POST','/api/memories/'+draft.memoryId+'/shares',{cookie,body:{consent:true,hours:1}}))).json();
+ assert.ok(Math.abs(link.expiresAt-Date.now()-168*3600000)<60000);
+ return {...link,route:new URL(link.link).pathname,upload:'/api/shares/'+link.id};
+}
+const photo=Uint8Array.from([255,216,42,255,217]),audio=Uint8Array.of(3,4,5),poster=Uint8Array.of(8,7,6);
+const video=Uint8Array.from({length:1048576},(_,i)=>i&255);
+const item=(kind,mime,parts)=>({kind,mime,size:parts.reduce((n,x)=>n+x.length,0),parts:parts.length,hashes:parts.map(sha)});
+async function claim(link){
+ const entry=await ok(await req('GET',link.route));
+ const cookie=/__Host-talera_g_[a-f0-9]{24}=[a-f0-9]{64}/.exec(entry.headers.get('set-cookie')||'')?.[0];
+ assert.ok(cookie);assert.match(entry.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
+ await ok(await req('POST',link.route+'/claim',{cookie,body:{}}));return cookie;
+}
+async function matched(link,part,cookie,bytes){
+ const r=await ok(await req('GET',link.route+part,{cookie}));
+ assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal(sha(new Uint8Array(await r.arrayBuffer())),sha(bytes));
+}
+try {
+ await start('legacy');
+ const owner=await account('a'),other=await account('b'),old=await create(owner,'old-'+nonce);
+ await ok(await req('POST',old.upload+'/media/0/0',{cookie:owner,mime:'image/jpeg',body:photo}));
+ await ok(await req('POST',old.upload+'/manifest',{cookie:owner,body:{version:1,items:[item('photo','image/jpeg',[photo])],narrationCues:[],narrationDurationMs:0}}));
+ const oldGuest=await claim(old);await matched(old,'/media/0/0',oldGuest,photo);
+ await stop();await start('r2');
+ await matched(old,'/media/0/0',oldGuest,photo);
+ const fresh=await create(owner,'r2-'+nonce),t=performance.now(),before=requests;
+ assert.equal((await req('POST',fresh.upload+'/media/0/0',{cookie:other,mime:'image/jpeg',body:photo})).status,403);
+ assert.equal((await req('GET',fresh.route+'/media/0/0')).status,404);
+ await ok(await req('POST',fresh.upload+'/media/0/0',{cookie:owner,mime:'image/jpeg',body:photo}));
+ const chunks=Array.from({length:5},()=>video);
+ for(let i=0;i<chunks.length;i++)await ok(await req('POST',fresh.upload+'/media/1/'+i,{cookie:owner,mime:'video/mp4',body:chunks[i]}));
+ await ok(await req('POST',fresh.upload+'/media/2/0',{cookie:owner,mime:'audio/mp4',body:audio}));
+ await ok(await req('POST',fresh.upload+'/poster/1',{cookie:owner,mime:'image/jpeg',body:poster}));
+ const doc={version:1,items:[item('photo','image/jpeg',[photo]),item('video','video/mp4',chunks),item('audio','audio/mp4',[audio])],
+  posters:[{mediaIndex:1,mime:'image/jpeg',size:poster.length,sha256:sha(poster)}],
+  narrationCues:[{t:0,index:0,mediaIndex:0},{t:1000,index:1,mediaIndex:1}],narrationDurationMs:2000,compactPreview:{version:1,title:false,photo:false}};
+ await ok(await req('POST',fresh.upload+'/manifest',{cookie:owner,body:doc}));
+ // Preserve the existing legacy scalar endpoints and Range contract.
+ await ok(await req('POST',fresh.upload+'/video',{cookie:owner,mime:'video/mp4',body:video.subarray(0,1024)}));
+ const uploadMs=performance.now()-t,guest=await claim(fresh);
+ const page=await ok(await req('GET',fresh.route,{cookie:guest}));assert.equal(page.headers.get('x-talera-free-f5'),'original-presentation-one-memory-capability');
+ assert.equal((await req('GET',fresh.route+'/media/1/0')).status,404);
+ assert.equal((await req('GET','/wa/v1/'+sha(Buffer.from(fresh.id))+'/asset-1-0')).status,404);
+ await matched(fresh,'/media/0/0',guest,photo);
+ for(let i=0;i<chunks.length;i++)await matched(fresh,'/media/1/'+i,guest,chunks[i]);
+ await matched(fresh,'/media/2/0',guest,audio);await matched(fresh,'/poster/1',guest,poster);
+ for(const [range,start,end] of [['bytes=0-1',0,1],['bytes=128-159',128,159],['bytes=-16',1008,1023]]){
+  const r=await req('GET',fresh.route+'/video',{cookie:guest,headers:{range}});assert.equal(r.status,206);
+  assert.equal(r.headers.get('content-range'),'bytes '+start+'-'+end+'/1024');
+  assert.equal(sha(new Uint8Array(await r.arrayBuffer())),sha(video.subarray(start,end+1)));
+ }
+ assert.equal((await req('GET',fresh.route+'/video',{cookie:guest,headers:{range:'bytes=1024-'}})).status,416);
+ const head=await req('HEAD',fresh.route+'/video',{cookie:guest});assert.equal(head.status,200);assert.equal(head.headers.get('content-length'),'1024');
+ // Simulate process restart and disable NEW R2 writes while keeping dual reads.
+ await stop();await start('legacy');await matched(fresh,'/media/1/0',guest,video);await matched(old,'/media/0/0',oldGuest,photo);
+ await ok(await req('POST',fresh.upload+'/revoke',{cookie:owner,body:{}}));
+ assert.equal((await req('GET',fresh.route+'/media/1/0',{cookie:guest})).status,404);
+ assert.equal((await req('GET',fresh.route+'/video',{cookie:guest,headers:{range:'bytes=0-1'}})).status,404);
+ await matched(old,'/media/0/0',oldGuest,photo);
+ console.log('TALERA_WHATSAPP_R2_ACTUAL_WORKER_ROUTE_PASS',JSON.stringify({mediaBytes:5*video.length+photo.length+audio.length+poster.length+1024,requestCount:requests-before,uploadMs:Math.round(uploadMs),r2Writes:9,legacyAndR2Restart:true,rollbackRead:true,claimAndRange:true,private:true,synthetic:true}));
+}finally{await stop();rmSync(persist,{recursive:true,force:true})}

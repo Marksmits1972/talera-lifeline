@@ -6,6 +6,7 @@ on:
     paths:
       - 'r20-dev/free-10m-f5/**'
       - 'r20-dev/free-10m-auth-pilot/**'
+      - 'r20-dev/free-10m-social-do/**'
       - '.github/workflows/talera-free-f5-integration.yml'
   pull_request:
     branches: [feature/free-10m-social-memory-do-20261108]
@@ -212,6 +213,7 @@ jobs:
           node r20-dev/free-10m-f5/f5-public-assets.mjs
           node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/f5-memory-location.test.mjs r20-dev/free-10m-f5/f5-offline-locality.test.mjs r20-dev/free-10m-f5/f5-video-quality.test.mjs
           node r20-dev/free-10m-f5/f5-home-sheet-gesture.test.mjs
+          node --test r20-dev/free-10m-social-do/whatsapp-r2-storage.test.mjs
       - name: Archive allowlisted anonymous software outputs and bind to exact commit
         id: package
         run: |
@@ -592,6 +594,8 @@ jobs:
           node --check r20-dev/free-10m-f5/f5-video-picker.mjs
           node --check r20-dev/free-10m-f5/f5-edit-cue-rebind.mjs
           node --check r20-dev/free-10m-f5/f5-neighbor-preview.mjs
+      - name: Verify same local Worker WhatsApp R2 transition and rollback
+        run: node r20-dev/free-10m-f5/f5-whatsapp-r2.integration.mjs
       - name: Verify Cloudflare compilation without deployment
         run: npx --no-install wrangler deploy --dry-run --config r20-dev/free-10m-f5/wrangler.jsonc --outdir .talera-f5-buildcheck
       - name: Verify prior FULL browser test on the exact same runtime SHA

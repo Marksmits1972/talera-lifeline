@@ -3,7 +3,7 @@ import {chooseLanguage,requestLanguage,translate} from './f5-language.mjs';
 // TALERA Free F5 - ONE continuous Free acceptance candidate, not a public release approval.
 // Normal user registration and login control all personal data; no invitation
 // code, temporary browser gate, or automatic account creation is required.
-// There is intentionally NO TALERA_BASE, D1, R2 or existing customer binding.
+// No TALERA_BASE, D1 or permanent media binding. Private temporary WhatsApp R2 only.
 import authPilot from '../free-10m-auth-pilot/auth-pilot-worker.mjs';
 import {capturePlaceApi} from './f5-geonames.mjs';
 import {peopleLinkApi} from './f5-people-link.mjs';
@@ -759,7 +759,7 @@ async function revokeAccountGrant(request,env,storyId,recipientId){
 }
 // The original, iPhone-approved WhatsApp sheet already calls these exact
 // routes. Implement them within the SAME authenticated F5 Worker using the
-// EXISTING EU per-memory social DO, never another app or global story store.
+// EXISTING EU per-memory social DO and private temporary R2, never another app.
 // The local Free library and original media never leave the device except
 // for a specific, consented, short-lived share snapshot.
 const FREE_SHARE_ID=/^[A-Za-z0-9_.:-]{8,160}$/;

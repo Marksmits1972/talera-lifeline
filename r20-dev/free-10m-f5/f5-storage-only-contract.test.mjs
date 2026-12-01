@@ -71,7 +71,8 @@ assert.ok(gateway.includes('allowedVersionCheck(url,m)'),
 assert.equal(config.name,'talera-free-f5-combined-stage-20261108');
 assert.equal(config.durable_objects.bindings.length,7);
 assert.equal(config.d1_databases?.length||0,0);
-assert.equal(config.r2_buckets?.length||0,0);
+assert.deepEqual(config.r2_buckets,[{binding:"R2_WHATSAPP_MEDIA",bucket_name:"talera-free-whatsapp-temporary",jurisdiction:"eu",remote:false}]);
+assert.equal(config.vars.WHATSAPP_MEDIA_WRITE_MODE,"r2");
 assert.equal(config.services?.length||0,0);
 
 const account1='ba6a9010-00ed-4e29-b14d-c9632bd74047';
@@ -267,7 +268,7 @@ console.log('TALERA_EDIT_RETURN_REAL_PACKAGED_SOURCE_COMPOSITION_PASS');
 }
 
 console.log('TALERA_FREE_WHATSAPP_STORAGE_ONLY_CONTRACT_PASS',JSON.stringify({
- source:base,sevenDurableObjectBindings:true,noLegacyD1R2ProductionBind:true,
+ source:base,sevenDurableObjectBindings:true,noLegacyD1R2ProductionBind:true,privateTemporaryWhatsAppR2Only:true,
  visualAndInteractionMarkupUnchanged:true,mediaAndCuesStoredInSingleAccountDb:true,
  originalMediaAndDesignNotModified:true,realIphoneValidated:false,
  tenMillionLoadTestPassed:false

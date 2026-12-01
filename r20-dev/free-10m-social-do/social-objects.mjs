@@ -4,6 +4,7 @@ import {DurableObject} from 'cloudflare:workers';
 import {saveSnapshotPart,saveSnapshotPoster,completeSnapshotManifest} from './share-snapshot-storage.mjs';
 import {compactPreviewPolicy,validCompactPreview,validCompactJPEG} from './guest-preview-policy.mjs';
 import {InternalShareStore} from './internal-share-storage.mjs';
+import {WhatsAppR2Store} from './whatsapp-r2-storage.mjs';
 const STORY=/^[A-Za-z0-9_-]{8,80}$/;
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH=/^[a-f0-9]{64}$/;
@@ -18,9 +19,11 @@ export function verifyAccountId(id){return check(ID,id,'ACCOUNT_ID')}
 export function verifyTokenHash(hash){return check(HASH,hash,'TOKEN_HASH')}
 
 export class FreeSocialMemory extends DurableObject{
+ #whatsappR2;
  constructor(ctx,env){
   super(ctx,env);
   this.sql=ctx.storage.sql;
+  this.#whatsappR2=new WhatsAppR2Store(ctx.storage,env.R2_WHATSAPP_MEDIA);
   this.sql.exec("CREATE TABLE IF NOT EXISTS owner_meta (story_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL)");
   this.sql.exec("CREATE TABLE IF NOT EXISTS grants (recipient_id TEXT PRIMARY KEY, revoked_at INTEGER)");
   this.sql.exec("CREATE TABLE IF NOT EXISTS shares (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, revoked_at INTEGER)");
@@ -105,7 +108,11 @@ export class FreeSocialMemory extends DurableObject{
   if(!draft||draft.expires_at<=now())throw Error('SHARE_DRAFT_EXPIRED');
   // No pointer is published by the caller until this policy is installed.
   // All previously issued shares without this row retain their old policy.
+  const mode=this.env.WHATSAPP_MEDIA_WRITE_MODE;
+  if(mode==='r2')this.#whatsappR2.requireBucket();
+  else if(mode!==undefined&&mode!=='legacy')throw Error('INVALID_WHATSAPP_WRITE_MODE');
   await this.addShare(actor,hash,expires);
+  if(mode==='r2')this.#whatsappR2.begin(hash,expires);
   this.sql.exec("INSERT INTO share_browser(token_hash,session_hash) VALUES (?,NULL)",hash);
   this.sql.exec("INSERT INTO share_snapshot(token_hash,title,story_text,event_date) VALUES (?,?,?,?)",
    hash,draft.title,draft.story_text,draft.event_date);
@@ -113,6 +120,10 @@ export class FreeSocialMemory extends DurableObject{
   return response(true,{expiresAt:expires});
  }
  async saveShareMedia(actor,hash,kind,mime,bytes,previewConsent=false){
+  if(this.#whatsappR2.has(hash))return this.#r2Exclusive(()=>this.#saveShareMedia(actor,hash,kind,mime,bytes,previewConsent));
+  return this.#saveShareMedia(actor,hash,kind,mime,bytes,previewConsent);
+ }
+ async #saveShareMedia(actor,hash,kind,mime,bytes,previewConsent){
   this.checkOwner(actor);verifyTokenHash(hash);
   if(!['photo','photo-full','audio','video','preview'].includes(kind))throw Error('INVALID_MEDIA_KIND');
   if(!({photo:['image/jpeg'],preview:['image/jpeg'], 'photo-full':['image/jpeg'],
@@ -126,17 +137,31 @@ export class FreeSocialMemory extends DurableObject{
   const protectedShare=this.sql.exec("SELECT 1 AS present FROM share_browser WHERE token_hash=?",hash).toArray()[0];
   if(kind==='preview'&&(!protectedShare||previewConsent!==true||!validCompactJPEG(bytes)))throw Error('INVALID_COMPACT_PREVIEW');
   if(protectedShare&&['photo','preview'].includes(kind)&&this.sql.exec("SELECT 1 AS ready FROM share_manifest WHERE token_hash=?",hash).toArray()[0])throw Error('SHARE_ALREADY_COMPLETE');
-  this.sql.exec("INSERT INTO share_media(token_hash,kind,mime,bytes) VALUES (?,?,?,?) ON CONFLICT(token_hash,kind) DO UPDATE SET mime=excluded.mime,bytes=excluded.bytes",
+  if(this.#whatsappR2.has(hash))await this.#whatsappR2.put(hash,kind,mime,bytes,this.#shareExpiry(hash));
+  else this.sql.exec("INSERT INTO share_media(token_hash,kind,mime,bytes) VALUES (?,?,?,?) ON CONFLICT(token_hash,kind) DO UPDATE SET mime=excluded.mime,bytes=excluded.bytes",
    hash,kind,mime,bytes);
   if(protectedShare&&kind==='photo')this.sql.exec("UPDATE share_browser SET preview_allowed=? WHERE token_hash=?",previewConsent===true?1:0,hash);
   return response(true,{stored:true});
  }
 
- // Exact temporary copy of ONE consented memory. Store the original bytes in
- // bounded parts of the existing, token-scoped social DO, not a new media service.
+ // A rejected validation or temporary R2 error must not reset the DO.
+ async #r2Exclusive(fn){
+  const result=await this.ctx.blockConcurrencyWhile(async()=>{try{return {value:await fn()}}catch(error){return {error}}});
+  if(result.error)throw result.error;
+  return result.value;
+ }
+ #shareExpiry(hash){return this.sql.exec("SELECT expires_at FROM shares WHERE token_hash=?",hash).toArray()[0]?.expires_at}
+ // New guest packages use private R2; legacy packages retain their original storage.
  async saveSharePart(actor,hash,index,part,mime,bytes){
   this.checkOwner(actor);verifyTokenHash(hash);
   if(!this.access(null,hash))throw Error('SHARE_NOT_ACTIVE');
+  if(this.#whatsappR2.has(hash)){
+   if(!Number.isInteger(index)||index<0||index>=24||!Number.isInteger(part)||part<0||part>=96||!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1048576)throw Error("INVALID_SHARE_PART");
+   return this.#r2Exclusive(async()=>{
+    if(!this.access(null,hash))throw Error("SHARE_NOT_ACTIVE");
+    return this.#whatsappR2.put(hash,"asset-"+index+"-"+part,mime,bytes,this.#shareExpiry(hash));
+   });
+  }
   return saveSnapshotPart(this.sql,hash,index,part,mime,bytes);
  }
 
@@ -144,23 +169,43 @@ export class FreeSocialMemory extends DurableObject{
  async saveSharePoster(actor,hash,index,mime,bytes){
   this.checkOwner(actor);verifyTokenHash(hash);
   if(!this.access(null,hash))throw Error('SHARE_NOT_ACTIVE');
+  if(this.#whatsappR2.has(hash)){
+   if(!Number.isInteger(index)||index<0||index>=24||!["image/jpeg","image/png","image/webp"].includes(mime)||!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>1500000)throw Error("INVALID_SHARE_POSTER");
+   return this.#r2Exclusive(async()=>{
+    if(!this.access(null,hash))throw Error("SHARE_NOT_ACTIVE");
+    return this.#whatsappR2.put(hash,"poster-"+index,mime,bytes,this.#shareExpiry(hash));
+   });
+  }
   return saveSnapshotPoster(this.sql,hash,index,mime,bytes);
  }
  async completeShareManifest(actor,hash,document){
+  if(this.#whatsappR2.has(hash))return this.#r2Exclusive(()=>this.#completeShareManifest(actor,hash,document));
+  return this.#completeShareManifest(actor,hash,document);
+ }
+ async #completeShareManifest(actor,hash,document){
   this.checkOwner(actor);verifyTokenHash(hash);
   if(!this.access(null,hash))throw Error('SHARE_NOT_ACTIVE');
   const previous=this.sql.exec('SELECT document FROM share_manifest WHERE token_hash=?',hash).toArray()[0]?.document;
-  if(previous&&(compactPreviewPolicy(previous)||Object.hasOwn(document||{},'compactPreview'))){
+  const r2=this.#whatsappR2.has(hash);
+  if(previous&&(r2||compactPreviewPolicy(previous)||Object.hasOwn(document||{},'compactPreview'))){
    if(previous===JSON.stringify(document))return response(true,{complete:true,originalItems:document.items.length});
    throw Error('SHARE_ALREADY_COMPLETE');
   }
+  if(r2)this.#whatsappR2.checkUploading(hash);
   if(Object.hasOwn(document||{},'compactPreview')){
    const preview=document.compactPreview;
    if(!validCompactPreview(preview))throw Error('INVALID_COMPACT_PREVIEW');
    if(preview.photo){
-    const saved=this.sql.exec("SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind='preview'",hash).toArray()[0];
+    const saved=r2?await this.#whatsappR2.read(hash,'preview'):this.sql.exec("SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind='preview'",hash).toArray()[0];
     if(!saved||saved.mime!=='image/jpeg'||!validCompactJPEG(new Uint8Array(saved.bytes)))throw Error('INVALID_COMPACT_PREVIEW');
    }
+  }
+  if(r2){
+   if(!this.access(null,hash))throw Error("SHARE_NOT_ACTIVE");
+   const result=await completeSnapshotManifest(this.sql,hash,document,kind=>this.#whatsappR2.ready(hash,kind)?.sha256,kind=>this.#whatsappR2.ready(hash,kind));
+   this.#whatsappR2.markUndeclared(hash,document);
+   await this.refreshContentAlarm();
+   return result;
   }
   return completeSnapshotManifest(this.sql,hash,document);
  }
@@ -216,7 +261,10 @@ export class FreeSocialMemory extends DurableObject{
    this.sql.exec('UPDATE share_browser SET session_hash=? WHERE token_hash=? AND session_hash IS NULL AND EXISTS (SELECT 1 FROM shares WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?)',sessionHash,hash,hash,now());
   }
   const current=this.sql.exec('SELECT session_hash FROM share_browser WHERE token_hash=?',hash).toArray()[0];
-  const hasPreview=ready&&(!compact||compact.photo)&&!!this.sql.exec("SELECT 1 AS present FROM share_media m JOIN share_browser b ON b.token_hash=m.token_hash WHERE m.token_hash=? AND m.kind=? AND m.mime='image/jpeg' AND (m.kind='preview' OR b.preview_allowed=1)",hash,compact?'preview':'photo').toArray()[0];
+  const r2=this.#whatsappR2.has(hash),previewKind=compact?'preview':'photo';
+  const previewConsent=!!this.sql.exec("SELECT 1 FROM share_browser WHERE token_hash=? AND preview_allowed=1",hash).toArray()[0];
+  const hasPreview=ready&&(!compact||compact.photo)&&(r2?
+   (this.#whatsappR2.ready(hash,previewKind)?.mime==='image/jpeg'&&(!!compact||previewConsent)):!!this.sql.exec("SELECT 1 AS present FROM share_media m JOIN share_browser b ON b.token_hash=m.token_hash WHERE m.token_hash=? AND m.kind=? AND m.mime='image/jpeg' AND (m.kind='preview' OR b.preview_allowed=1)",hash,previewKind).toArray()[0]);
   const previewTitle=compact?.title?String(this.sql.exec('SELECT title FROM share_snapshot WHERE token_hash=?',hash).toArray()[0]?.title||'').trim().slice(0,180):'';
   return {active:true,protected:true,ready,hasPreview,compact:!!compact,previewTitle,claimed:current?.session_hash!==null,
    allowed:ready&&sessionHash!==null&&current?.session_hash===sessionHash,expiresAt:active.expires_at};
@@ -230,6 +278,11 @@ export class FreeSocialMemory extends DurableObject{
   if(!raw)return null;
   const compact=compactPreviewPolicy(raw);
   if(compact&&!compact.photo)return null;
+  if(this.#whatsappR2.has(hash)){
+   if(!this.sql.exec('SELECT 1 FROM share_browser WHERE token_hash=? AND (?=1 OR preview_allowed=1)',hash,compact?1:0).toArray()[0])return null;
+   const media=await this.#whatsappR2.read(hash,compact?'preview':'photo');
+   return this.access(null,hash)&&media?.mime==='image/jpeg'?media:null;
+  }
   const row=this.sql.exec("SELECT m.mime,m.bytes FROM share_media m JOIN share_browser b ON b.token_hash=m.token_hash WHERE m.token_hash=? AND m.kind=? AND (m.kind='preview' OR b.preview_allowed=1)",hash,compact?'preview':'photo').toArray()[0];
   return row?.mime==='image/jpeg'?{mime:row.mime,bytes:row.bytes}:null;
  }
@@ -241,8 +294,8 @@ export class FreeSocialMemory extends DurableObject{
   if(!raw)return null;
   const meta=JSON.parse(raw).posters?.find(p=>p.mediaIndex===index);
   if(!meta)return null;
-  const row=this.sql.exec('SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?',
-   hash,'poster-'+index).toArray()[0];
+  const row=await this.#readGuestMedia(hash,'poster-'+index);
+  if(!this.browserAllowed(hash,sessionHash))return null;
   return row&&row.mime===meta.mime&&row.bytes.byteLength===meta.size?
    {mime:row.mime,bytes:row.bytes}:null;
  }
@@ -255,8 +308,8 @@ export class FreeSocialMemory extends DurableObject{
   if(!raw)return null;
   const item=JSON.parse(raw).items?.[index];
   if(!item||part>=item.parts)return null;
-  const row=this.sql.exec('SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?',
-    hash,'asset-'+index+'-'+part).toArray()[0];
+  const row=await this.#readGuestMedia(hash,'asset-'+index+'-'+part);
+  if(!this.browserAllowed(hash,sessionHash))return null;
   return row&&row.mime===item.mime?{mime:row.mime,bytes:row.bytes}:null;
  }
 
@@ -265,7 +318,7 @@ export class FreeSocialMemory extends DurableObject{
   if(!this.browserAllowed(hash,sessionHash))return null;
   const info=this.sql.exec("SELECT title,story_text,event_date FROM share_snapshot WHERE token_hash=?",hash).toArray()[0];
   if(!info)return null;
-  const media=this.sql.exec("SELECT kind FROM share_media WHERE token_hash=?",hash)
+  const media=this.#whatsappR2.has(hash)?this.#whatsappR2.kinds(hash):this.sql.exec("SELECT kind FROM share_media WHERE token_hash=?",hash)
     .toArray().map(r=>r.kind);
   const raw=this.sql.exec('SELECT document FROM share_manifest WHERE token_hash=?',hash).toArray()[0]?.document;
   const manifest=raw?JSON.parse(raw):null;
@@ -277,17 +330,27 @@ export class FreeSocialMemory extends DurableObject{
  async sharedMedia(hash,kind,sessionHash=null){
   verifyTokenHash(hash);
   if(!['photo','photo-full','audio','video'].includes(kind)||!this.browserAllowed(hash,sessionHash))return null;
-  const row=this.sql.exec("SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?",hash,kind).toArray()[0];
-  return row?{mime:row.mime,bytes:row.bytes}:null;
+  const row=await this.#readGuestMedia(hash,kind);
+  return row&&this.browserAllowed(hash,sessionHash)?{mime:row.mime,bytes:row.bytes}:null;
  }
- async refreshContentAlarm(){
+ async #readGuestMedia(hash,kind){
+  if(this.#whatsappR2.has(hash))return this.#whatsappR2.read(hash,kind);
+  return this.sql.exec("SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?",hash,kind).toArray()[0];
+ }
+ async refreshContentAlarm(retryDelay=1){
   const draft=this.sql.exec("SELECT expires_at FROM share_draft WHERE singleton=1").toArray()[0];
   const earliest=this.sql.exec("SELECT MIN(s.expires_at) AS next FROM shares s JOIN share_snapshot c ON c.token_hash=s.token_hash WHERE s.expires_at>?",now()).toArray()[0]?.next;
   const clock=now(),internal=this.#internal().nextExpiry();
-  const next=[draft?.expires_at,earliest,Number.isSafeInteger(internal)?Math.max(clock+1,internal):null].filter(t=>Number.isSafeInteger(t)&&t>clock).sort((a,b)=>a-b)[0];
+  const r2=this.#whatsappR2.nextExpiry();
+  const next=[draft?.expires_at,earliest,Number.isSafeInteger(r2)?Math.max(clock+retryDelay,r2):null,Number.isSafeInteger(internal)?Math.max(clock+1,internal):null].filter(t=>Number.isSafeInteger(t)&&t>clock).sort((a,b)=>a-b)[0];
   if(next&&this.ctx.storage.setAlarm)await this.ctx.storage.setAlarm(next);
  }
  async alarm(){
+  if(this.#whatsappR2.nextExpiry()!=null)return this.#r2Exclusive(()=>this.#cleanupExpired());
+  return this.#cleanupExpired();
+ }
+ async #cleanupExpired(){
+  const r2Clean=await this.#whatsappR2.cleanup();
   this.sql.exec("DELETE FROM share_draft WHERE expires_at<=?",now());
   this.sql.exec("DELETE FROM share_media WHERE token_hash IN (SELECT token_hash FROM shares WHERE expires_at<=? OR revoked_at IS NOT NULL)",now());
   this.sql.exec("DELETE FROM share_snapshot WHERE token_hash IN (SELECT token_hash FROM shares WHERE expires_at<=? OR revoked_at IS NOT NULL)",now());
@@ -296,7 +359,7 @@ export class FreeSocialMemory extends DurableObject{
   this.sql.exec("DELETE FROM guest_feedback_hearts WHERE token_hash IN (SELECT token_hash FROM shares WHERE expires_at<=? OR revoked_at IS NOT NULL)",now());
   this.sql.exec("DELETE FROM guest_feedback_comments WHERE token_hash IN (SELECT token_hash FROM shares WHERE expires_at<=? OR revoked_at IS NOT NULL)",now());
   this.#internal().cleanup();
-  await this.refreshContentAlarm();
+  await this.refreshContentAlarm(r2Clean?1:60000);
  }
  async grant(actor,recipientId){
   this.checkOwner(actor);verifyAccountId(recipientId);
@@ -327,6 +390,7 @@ export class FreeSocialMemory extends DurableObject{
   this.sql.exec('DELETE FROM share_browser WHERE token_hash=?',tokenHash);
   this.sql.exec('DELETE FROM guest_feedback_hearts WHERE token_hash=?',tokenHash);
   this.sql.exec('DELETE FROM guest_feedback_comments WHERE token_hash=?',tokenHash);
+  if(this.#whatsappR2.has(tokenHash))await this.refreshContentAlarm();
   return response(true,{revoked:true});
  }
  // A browser identity is anonymous and NOT a verified human identity.

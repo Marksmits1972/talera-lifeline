@@ -34,7 +34,7 @@ export function saveSnapshotPoster(sql,hash,index,mime,bytes){
   return response(true,{stored:true});
 }
 
-export async function completeSnapshotManifest(sql,hash,document,verifiedHashes=null){
+export async function completeSnapshotManifest(sql,hash,document,verifiedHashes=null,readMeta=null){
   if(!document||document.version!==1||!Array.isArray(document.items)||
     document.items.length>24||!Array.isArray(document.narrationCues)||
     document.narrationCues.length>1000||
@@ -61,8 +61,8 @@ export async function completeSnapshotManifest(sql,hash,document,verifiedHashes=
    if(total>96*1048576||partsTotal>192)throw Error('SHARE_TOTAL_SIZE_LIMIT');
    let actual=0;
    for(let part=0;part<item.parts;part++){
-    const stored=sql.exec('SELECT mime,length(bytes) AS n FROM share_media WHERE token_hash=? AND kind=?',
-      hash,'asset-'+index+'-'+part).toArray()[0];
+    const kind='asset-'+index+'-'+part;
+    const stored=readMeta?readMeta(kind):sql.exec('SELECT mime,length(bytes) AS n FROM share_media WHERE token_hash=? AND kind=?',hash,kind).toArray()[0];
     if(!stored||stored.mime!==item.mime||stored.n<1||
        stored.n>1048576||(part<item.parts-1&&stored.n!==1048576))
      throw Error('INCOMPLETE_SHARE_MEDIA');
@@ -87,9 +87,9 @@ export async function completeSnapshotManifest(sql,hash,document,verifiedHashes=
       typeof poster.sha256!=='string'||!/^[a-f0-9]{64}$/.test(poster.sha256))
     throw Error('INVALID_SHARE_POSTER_MANIFEST');
    posterIndices.add(poster.mediaIndex);
-   const saved=sql.exec('SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?',
-    hash,'poster-'+poster.mediaIndex).toArray()[0];
-   if(!saved||saved.mime!==poster.mime||saved.bytes.byteLength!==poster.size)
+   const kind='poster-'+poster.mediaIndex;
+   const saved=readMeta?readMeta(kind):sql.exec('SELECT mime,bytes FROM share_media WHERE token_hash=? AND kind=?',hash,kind).toArray()[0];
+   if(!saved||saved.mime!==poster.mime||(readMeta?saved.n:saved.bytes.byteLength)!==poster.size)
     throw Error('INCOMPLETE_SHARE_POSTER');
    const hex=verifiedHashes?verifiedHashes('poster-'+poster.mediaIndex):
     Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',saved.bytes)),b=>b.toString(16).padStart(2,'0')).join('');

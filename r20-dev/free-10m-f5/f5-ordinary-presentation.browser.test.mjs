@@ -158,7 +158,10 @@ backupRegression: try{
   const sid=/talera_sid=([a-f0-9]{64})/.exec(signed.headers.get('set-cookie')||'')?.[1];
   assert.ok(sid,'Session cookie not returned');
   const webkitPickerOnly=process.env.TALERA_WEBKIT_PICKER_ONLY==='1';
-  browser=webkitPickerOnly?await webkit.launch({headless:true}):await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+  // TV-focused acceptance uses real browser autoplay policy; the established
+  // broad regression retains its prior synthetic autoplay flag.
+  const tvOnly=process.env.TALERA_TV_ONLY==='1';
+  browser=webkitPickerOnly?await webkit.launch({headless:true}):(tvOnly?await chromium.launch({headless:true}):await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']}));
   const ctx=await browser.newContext({
     ...devices['iPhone 13'],locale:'nl-NL',acceptDownloads:true,
     extraHTTPHeaders:{'x-talera-f5-key':gate}

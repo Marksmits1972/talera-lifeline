@@ -700,6 +700,16 @@ jobs:
           # This is a second engine for the SAME local-origin Worker code, not an app.
           npx --no-install playwright install --with-deps webkit
           TALERA_OFFLINE_BROWSER=webkit node r20-dev/free-10m-f5/f5-offline-sw.browser.test.mjs
+      - name: Verify same TALERA TV pairing with normal Chromium autoplay and WebKit
+        if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
+        timeout-minutes: 6
+        run: |
+          # Same immutable candidate, same local Worker, no deployment.
+          chromium_result=0; webkit_result=0
+          TALERA_TV_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs || chromium_result=$?
+          TALERA_TV_ONLY=1 TALERA_WEBKIT_PICKER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs || webkit_result=$?
+          echo "TALERA_TV_NORMAL_BROWSER_POLICY chromium=$chromium_result webkit=$webkit_result"
+          test "$chromium_result" = 0 && test "$webkit_result" = 0
       - name: Verify same private internal delivery flow in WebKit
         if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
         timeout-minutes: 4

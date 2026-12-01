@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {AD_ENGINE_DEFAULT,normalizeAdPolicy,createAdEngine} from './f5-ad-engine.mjs';
+import {AD_ENGINE_DEFAULT,normalizeAdPolicy,createAdEngine,createAdBrowserRuntime} from './f5-ad-engine.mjs';
 const config={enabled:true,revision:1,activeIntervalMs:100,maxPerWindow:2,windowMs:1000,
   requestTimeoutMs:30,displayTimeoutMs:30,maxSampleGapMs:100,placement:'ordinary-memory-boundary'};
 const context={visible:true,online:true,active:true,permitted:true,screen:'ordinary-browse'};
@@ -109,4 +109,67 @@ test('malformed current-account right fails closed without restoring stale entit
   assert.equal(e.setRight({kind:'invalid'},g),false);prime();
   assert.equal(await e.opportunity(1),'skipped');assert.equal(e.setRight(free,g),false);
   assert.deepEqual(calls,[]);
+});
+
+function shellRig({rawPolicy=config,readRight,overrideAdapter={}}={}){
+  let time=1000,inc=0,current=free;
+  const calls=[],reads=[],intervals=new Map();
+  const win=new EventTarget(),doc=new EventTarget();
+  doc.hidden=false;win.navigator={onLine:true};
+  win.setInterval=(fn,ms)=>{intervals.set(++inc,{fn,ms});return inc;};
+  win.clearInterval=id=>intervals.delete(id);
+  const adapter={prepare:async input=>{calls.push(['prepare',Object.keys(input).sort()]);return {};},
+    show:async (creative,input)=>{calls.push(['show',Object.keys(input).sort()]);return 'shown';},
+    close:()=>calls.push(['close']),...overrideAdapter};
+  const runtime=createAdBrowserRuntime({win,doc,policy:rawPolicy,adapter,now:()=>time,
+    readRight:async input=>{reads.push(Object.keys(input));return readRight?readRight(input):current;}});
+  const step=(ms=50)=>{time+=ms;for(const {fn} of intervals.values())fn();};
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  return {runtime,win,doc,calls,reads,intervals,step,flush,setRight:r=>current=r};
+}
+test('disabled browser runtime does not register timers, request rights or contact provider',async()=>{
+  const rig=shellRig({rawPolicy:AD_ENGINE_DEFAULT});
+  assert.equal(rig.runtime,null);assert.equal(rig.intervals.size,0);
+  rig.doc.dispatchEvent(new Event('visibilitychange'));rig.win.dispatchEvent(new Event('online'));
+  await rig.flush();assert.deepEqual(rig.reads,[]);assert.deepEqual(rig.calls,[]);
+});
+test('browser runtime requires signed-in account and confirmed right; uses one rights read for multiple boundaries',async()=>{
+  const {runtime,reads,calls,step,flush,intervals}=shellRig();
+  assert.equal(await runtime.settledBoundary(1,0),'skipped');assert.equal(reads.length,0);
+  const generation=runtime.accountChanged(true);runtime.setBrowseContext(context,generation);await flush();
+  step();step();assert.equal(await runtime.settledBoundary(1,generation),'shown');
+  assert.equal(await runtime.settledBoundary(1,generation),'skipped');
+  step();step();assert.equal(await runtime.settledBoundary(2,generation),'shown');
+  assert.deepEqual(reads,[['signal']]);assert.equal(calls.filter(x=>x[0]==='prepare').length,2);
+  runtime.stop();assert.equal(intervals.size,0);assert.equal(await runtime.settledBoundary(3,generation),'skipped');
+});
+test('visibility/offline stops requests; stale account data cannot resume ads',async()=>{
+  let finish;const {runtime,win,doc,reads,calls,step,flush}=shellRig({readRight:()=>new Promise(r=>finish=r)});
+  const first=runtime.accountChanged(true);runtime.setBrowseContext(context,first);await flush();
+  const old=finish;
+  doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
+  const second=runtime.accountChanged(true);runtime.setBrowseContext(context,second);
+  old(free);await flush();step();step();
+  assert.equal(await runtime.settledBoundary(1,second),'skipped');assert.equal(reads.length,1);
+  assert.equal(runtime.setBrowseContext(context,first),false);
+  doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));await flush();finish({kind:'ad-free',revision:2,validUntilMs:100000});await flush();
+  step();step();assert.equal(await runtime.settledBoundary(2,second),'skipped');assert.deepEqual(calls,[]);
+  win.navigator.onLine=false;win.dispatchEvent(new Event('offline'));await flush();assert.equal(reads.length,2);
+  runtime.stop();
+});
+test('payment revalidation aborts in-flight ad and prevents late creative from showing',async()=>{
+  let late,start;const started=new Promise(r=>start=r);
+  const {runtime,reads,calls,step,flush,setRight}=shellRig({overrideAdapter:{prepare:()=>{start();return new Promise(r=>late=r);}}});
+  const gen=runtime.accountChanged(true);runtime.setBrowseContext(context,gen);await flush();step();step();
+  const pending=runtime.settledBoundary(1,gen);await started;
+  setRight({kind:'ad-free',revision:2,validUntilMs:100000});
+  assert.equal(await runtime.rightMayHaveChanged(gen),true);late({});
+  assert.equal(await pending,'cancelled');step();step();assert.equal(await runtime.settledBoundary(2,gen),'skipped');
+  assert.equal(calls.some(x=>x[0]==='show'),false);assert.equal(reads.length,2);runtime.stop();
+});
+test('failed right refresh is fail-closed and rapid swipes do not trigger repeated API reads',async()=>{
+  const {runtime,reads,calls,step,flush}=shellRig({readRight:async()=>{throw Error('offline auth');}});
+  const gen=runtime.accountChanged(true);runtime.setBrowseContext(context,gen);await flush();
+  for(let i=1;i<=20;i++){step();assert.equal(await runtime.settledBoundary(i,gen),'skipped');}
+  assert.equal(reads.length,1);assert.deepEqual(calls,[]);runtime.stop();
 });

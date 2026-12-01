@@ -160,3 +160,107 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
   function destroy(){destroyed=true;cancel();reset();}
   return Object.freeze({setPolicy,switchAccount,setRight,invalidateRight,setContext,tick,opportunity,destroy});
 }
+
+// Browser lifecycle coordinator for the SAME TALERA shell. Not auto-started:
+// the verified existing app must explicitly supply the account/right reader,
+// context and a settled transition. It must not pass memory IDs or media.
+// Disablement creates no listener, interval, rights request, SDK or ad request.
+export function createAdBrowserRuntime({win,doc,policy:raw,readRight,adapter,now=()=>Date.now(),metric}={}) {
+  const policy=normalizeAdPolicy(raw);
+  if(!policy.enabled||!win||!doc||typeof readRight!=='function'||
+     !adapter||typeof adapter.prepare!=='function'||typeof adapter.show!=='function'||
+     typeof adapter.close!=='function')return null;
+  const engine=createAdEngine({adapter,now,metric});
+  engine.setPolicy(policy);
+  let gen=engine.switchAccount(), signedIn=false, stopped=false, suspended=false;
+  let screen=inactiveContext, request=null, validUntil=0, refreshAllowed=false, lastBoundary=-1;
+  let pendingNewRight=false;
+  const browserAvailable=()=>!stopped&&!suspended&&doc.hidden===false&&win.navigator?.onLine===true;
+  const applyContext=()=>engine.setContext({
+    visible:browserAvailable()&&screen.visible,online:browserAvailable()&&screen.online,
+    active:signedIn&&screen.active&&!pendingNewRight,
+    permitted:screen.permitted,screen:screen.screen
+  },gen);
+  const cancelRead=()=>{const op=request;request=null;pendingNewRight=false;op?.abort.abort();};
+  function blockRight(){engine.invalidateRight(gen);validUntil=0;applyContext();}
+  async function refresh() {
+    if(!signedIn||!browserAvailable())return false;
+    if(request)return request.promise;
+    if(!refreshAllowed)return false;
+    refreshAllowed=false;
+    const op={generation:gen,abort:new AbortController(),promise:null};
+    request=op;pendingNewRight=true;applyContext();
+    op.promise=(async()=>{
+      try{
+        const rawRight=await timed(()=>readRight({signal:op.abort.signal}),policy.requestTimeoutMs,op.abort.signal);
+        if(request!==op||op.generation!==gen||!signedIn||!browserAvailable())return false;
+        const right=normalizeRight(rawRight);
+        if(right===unknownRight||right.validUntilMs<=now()||!engine.setRight(right,gen)){
+          blockRight();return false;
+        }
+        validUntil=right.validUntilMs;refreshAllowed=true;return true;
+      }catch{
+        if(request===op&&op.generation===gen)blockRight();
+        return false;
+      }finally{
+        if(request===op){request=null;pendingNewRight=false;applyContext();}
+      }
+    })();
+    return op.promise;
+  }
+  function accountChanged(active) {
+    if(stopped)return null;
+    cancelRead();gen=engine.switchAccount();signedIn=active===true;
+    screen=inactiveContext;validUntil=0;lastBoundary=-1;refreshAllowed=signedIn;
+    applyContext();if(signedIn)void refresh();return gen;
+  }
+  function setBrowseContext(value,accountGeneration) {
+    if(stopped||accountGeneration!==gen)return false;
+    screen=normalizeContext(value);applyContext();return true;
+  }
+  // Trusted payment/rights source calls this when a verified right might have
+  // changed. Abort previous refresh first; no old reply may win a race.
+  function rightMayHaveChanged(accountGeneration){
+    if(stopped||accountGeneration!==gen||!signedIn)return Promise.resolve(false);
+    cancelRead();refreshAllowed=true;pendingNewRight=true;applyContext();
+    if(!browserAvailable()){blockRight();return Promise.resolve(false);}
+    return refresh();
+  }
+  function onInactive(){
+    suspended=true;cancelRead();applyContext();refreshAllowed=signedIn;
+    // Do not discard the revision watermark, and do not request on a hidden page.
+  }
+  function onActive(){
+    if(doc.hidden||win.navigator?.onLine!==true)return;
+    suspended=false;refreshAllowed=signedIn;applyContext();if(signedIn)void refresh();
+  }
+  function onVisibility(){if(doc.hidden)onInactive();else onActive();}
+  const bindings=[[doc,'visibilitychange',onVisibility],[win,'offline',onInactive],
+    [win,'online',onActive],[win,'pagehide',onInactive],[win,'pageshow',onActive]];
+  for(const [target,event,fn] of bindings)target.addEventListener(event,fn);
+  const ticket=win.setInterval(()=>{
+    applyContext();engine.tick();
+  },Math.max(1,Math.min(1000,Math.floor(policy.maxSampleGapMs/2))));
+  async function settledBoundary(boundarySequence,accountGeneration) {
+    if(stopped||!signedIn||accountGeneration!==gen||!Number.isSafeInteger(boundarySequence)||
+       boundarySequence<0||boundarySequence<=lastBoundary)return 'skipped';
+    lastBoundary=boundarySequence;
+    if(!browserAvailable()||
+       !screen.active||!screen.visible||!screen.online||!screen.permitted||screen.screen!=='ordinary-browse')return 'skipped';
+    if(request)return 'skipped';
+    if(validUntil<=now()){
+      // At most one expiry refresh; no repeated reads on every swipe if it fails.
+      if(refreshAllowed)void refresh();
+      return 'skipped';
+    }
+    refreshAllowed=true;applyContext();
+    return engine.opportunity(boundarySequence,gen);
+  }
+  function stop(){
+    if(stopped)return;stopped=true;cancelRead();
+    win.clearInterval(ticket);
+    for(const [target,event,fn] of bindings)target.removeEventListener(event,fn);
+    engine.destroy();
+  }
+  return Object.freeze({accountChanged,setBrowseContext,rightMayHaveChanged,settledBoundary,stop});
+}

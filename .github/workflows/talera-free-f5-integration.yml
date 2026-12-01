@@ -445,6 +445,7 @@ jobs:
           test "$(sha256sum "$out/candidate.tar.gz" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA256"
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
+          echo "TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256=$EXPECTED_ARCHIVE_SHA256 SOURCE=$GITHUB_SHA"
       - name: Real Chromium and WebKit playback using the authorized one-memory link
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1

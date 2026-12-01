@@ -121,7 +121,77 @@ export async function verifyR2VersionPair(api,{candidateSha,archiveSha256,r2Vers
   compatibleRecovery:{strategy:'percentage',versions:[{version_id:legacyVersion,percentage:100}]},
   originalBindings:18,targetBindings:20,workerDeployed:false};
 }
+// Gate the future release against the existing exact-candidate workflow. No
+// release, upload or rerun is performed here. Recovery deliberately does not
+// depend on GitHub Actions availability or artifact retention.
+export const CANDIDATE_BRANCH='feature/free-f5-library-boundary-20261117';
+const CANDIDATE_WORKFLOW='TALERA Free F5 - isolated single-origin integration tests';
+const PACKAGE_JOB='Build and archive the exact TALERA Free candidate once';
+const HOME_JOB='Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)';
+const PRIMARY_JOB='F5 - real local Worker, seven DOs, existing PWA anonymous shell';
+const VERIFY_STEP='Verify exact commit and package SHA256 before independent tests';
+const REQUIRED_JOBS=[
+ [PACKAGE_JOB,'Archive allowlisted anonymous software outputs and bind to exact commit','TALERA_CANDIDATE_ARCHIVE_SHA256'],
+ [PRIMARY_JOB,VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
+ ['Audit original local story delete method in same TALERA code',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
+ ['Diagnose real TALERA account confirmation button in SAME app',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
+ [HOME_JOB,'Verify the exact built archive before actual same-origin Home gestures','TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256'],
+ ['Verify in-app deletion on exact generated TALERA Home, no other app',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
+ ['Verify secure guest playback in the same Free package (Chromium and WebKit)',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256']
+];
+export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId}){
+ assert.match(candidateSha,/^[a-f0-9]{40}$/);assert.match(archiveSha256,/^[a-f0-9]{64}$/);assert.match(zipSha256,/^[a-f0-9]{64}$/);
+ for(const id of [runId,artifactId])assert.match(String(id),/^[1-9][0-9]*$/);
+ const root='/actions/runs/'+runId;
+ async function run(){
+  const r=await get(root);
+  assert.equal(String(r.id),String(runId));assert.equal(r.head_sha,candidateSha);
+  assert.equal(r.head_branch,CANDIDATE_BRANCH);assert.equal(r.name,CANDIDATE_WORKFLOW);
+  assert.equal(r.path,'.github/workflows/talera-free-f5-integration.yml');
+  assert.equal(r.status,'completed');assert.equal(r.conclusion,'success','Exact candidate is not fully green');
+  assert.ok(Number.isInteger(r.run_attempt)&&r.run_attempt>0);
+  return r.run_attempt;
+ }
+ const attempt=await run();
+ const [{jobs,total_count:jobCount},{artifacts,total_count:artifactCount}]=await Promise.all([
+  get(root+'/jobs?filter=latest&per_page=100'),get(root+'/artifacts?name=talera-free-f5-candidate-package&per_page=100')
+ ]);
+ assert.equal(jobs.length,jobCount,'Incomplete job evidence');assert.equal(artifactCount,1);assert.equal(artifacts.length,1);
+ assert.ok(jobs.every(j=>j.status==='completed'&&['success','skipped'].includes(j.conclusion)),'Red or incomplete job');
+ assert.ok(jobs.filter(j=>/^(Publish|Restore|Prepare only the empty private)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');
+ const artifact=artifacts[0];
+ assert.equal(artifact.name,'talera-free-f5-candidate-package');assert.equal(String(artifact.id),String(artifactId));
+ assert.equal(artifact.expired,false);assert.equal(artifact.digest,'sha256:'+zipSha256);
+ assert.equal(artifact.workflow_run?.head_sha,candidateSha);assert.equal(String(artifact.workflow_run?.id),String(runId));
+ for(const [name,step,marker] of REQUIRED_JOBS){
+  const found=jobs.filter(j=>j.name===name);assert.equal(found.length,1,'Missing or duplicate job: '+name);
+  const j=found[0];assert.equal(j.conclusion,'success',name);
+  assert.equal(j.steps?.find(s=>s.name===step)?.conclusion,'success',name+' exact archive verification');
+  if(name===PRIMARY_JOB)assert.equal(j.steps?.find(s=>s.name==='Verify same local Worker WhatsApp R2 transition and rollback')?.conclusion,'success','Missing R2 integration');
+  if(name===PACKAGE_JOB)assert.equal(j.steps?.find(s=>s.name==='Retain immutable exact candidate for independent tests and explicit release')?.conclusion,'success');
+  const log=await get('/actions/jobs/'+j.id+'/logs',true);
+  // Match actual emitted log output, not the shell command printed beforehand.
+  assert.ok(log.split('\n').some(line=>line.endsWith('Z '+marker+'='+archiveSha256+' SOURCE='+candidateSha)),'Missing exact archive evidence: '+name);
+ }
+ assert.equal(await run(),attempt,'CI rerun started while verifying; recheck first');
+ return {candidateSha,archiveSha256,zipSha256,runId:String(runId),artifactId:String(artifactId),attempt,greenJobs:REQUIRED_JOBS.length,workerDeployed:false};
+}
+async function githubCandidateGate(){
+ const token=process.env.GH_TOKEN;assert.ok(token,'GitHub read token required');
+ const get=async(path,raw=false)=>{
+  const response=await fetch('https://api.github.com/repos/Marksmits1972/talera-lifeline'+path,{
+   headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(60000)
+  });
+  assert.equal(response.status,200,'GitHub evidence read failed');return raw?response.text():response.json();
+ };
+ return verifyGreenCandidate(get,{candidateSha:process.env.F5_TESTED_SOURCE_SHA,archiveSha256:process.env.F5_TESTED_ARCHIVE_SHA256,
+  zipSha256:process.env.F5_TESTED_ZIP_SHA256,runId:process.env.F5_TESTED_RUN_ID,artifactId:process.env.F5_TESTED_ARTIFACT_ID});
+}
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ if(process.argv.includes('--verify-candidate')){
+  assert.ok(!process.argv.includes('--create-empty-bucket')&&!process.argv.includes('--verify-version-pair'));
+  console.log('TALERA_R2_EXACT_GREEN_CANDIDATE_READ_ONLY_PASS',JSON.stringify(await githubCandidateGate()));
+ }else{
  const account=String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
  const token=process.env.CLOUDFLARE_API_TOKEN;
  assert.match(account,/^[a-f0-9]{32}$/i);assert.equal(account,'6a396704721632d6d1889be48213c3a0','Wrong Cloudflare account');assert.ok(token);
@@ -136,6 +206,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const j=await r.json();if(!r.ok||!j.success)throw Error(method+' '+path+' HTTP '+r.status+' codes '+(j.errors||[]).map(e=>e.code).join(','));return j.result;
  };
  if(verifyPair){
+  if((process.env.F5_R2_RELEASE_PHASE||'switch')==='switch')await githubCandidateGate();
   const plan=await verifyR2VersionPair(api,{
    candidateSha:process.env.F5_TESTED_SOURCE_SHA,archiveSha256:process.env.F5_TESTED_ARCHIVE_SHA256,
    r2Version:process.env.F5_R2_VERSION,legacyVersion:process.env.F5_R2_COMPATIBLE_RECOVERY_VERSION,
@@ -143,4 +214,5 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   });
   console.log('TALERA_R2_VERSION_PAIR_READ_ONLY_PASS',JSON.stringify(plan));
  }else console.log('TALERA_PRIVATE_R2_PREPARATION_PASS',JSON.stringify(await preparePrivateBucket(api,{create})));
+}
 }

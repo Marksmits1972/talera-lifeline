@@ -81,3 +81,32 @@ test('version gate fails closed on wrong artifact, old rollback, missing or diff
  await assert.rejects(verifyR2VersionPair(api,{...intent,phase:'recover'}));
  await assert.rejects(verifyR2VersionPair(api,{...intent,legacyVersion:ACTIVE_VERSION}));
 });
+
+const {verifyGreenCandidate,CANDIDATE_BRANCH}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+const candidate={candidateSha:'1'.repeat(40),archiveSha256:'2'.repeat(64),zipSha256:'3'.repeat(64),runId:'123',artifactId:'456'};
+function githubFixture(fault){
+ const checks=['Build and archive the exact TALERA Free candidate once','F5 - real local Worker, seven DOs, existing PWA anonymous shell','Audit original local story delete method in same TALERA code','Diagnose real TALERA account confirmation button in SAME app','Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)','Verify in-app deletion on exact generated TALERA Home, no other app','Verify secure guest playback in the same Free package (Chromium and WebKit)'];
+ const marker=i=>i===0?'TALERA_CANDIDATE_ARCHIVE_SHA256':i===4?'TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256':'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256';
+ const steps=['Archive allowlisted anonymous software outputs and bind to exact commit','Retain immutable exact candidate for independent tests and explicit release','Verify exact commit and package SHA256 before independent tests','Verify the exact built archive before actual same-origin Home gestures','Verify same local Worker WhatsApp R2 transition and rollback'];
+ const jobs=checks.map((name,i)=>({name,id:i+100,status:'completed',conclusion:fault==='red-job'&&i===2?'failure':'success',steps:steps.map(name=>({name,conclusion:fault==='no-r2'&&name===steps[4]?'skipped':'success'}))}));
+ jobs.push({name:'Publish exact GREEN Free candidate on SAME approved QA origin',status:'completed',conclusion:fault==='published'?'success':'skipped'});
+ if(fault==='missing-job')jobs.splice(2,1);
+ let n=0;const calls=[];
+ const get=async(path,raw=false)=>{
+  calls.push(path);
+  if(path==='/actions/runs/123')return {id:123,head_sha:fault==='wrong-source'?'9'.repeat(40):candidate.candidateSha,head_branch:CANDIDATE_BRANCH,name:'TALERA Free F5 - isolated single-origin integration tests',path:'.github/workflows/talera-free-f5-integration.yml',status:'completed',conclusion:fault==='red-run'?'failure':'success',run_attempt:fault==='race'?++n:1};
+  if(path.includes('/jobs?'))return {jobs,total_count:jobs.length};
+  if(path.includes('/artifacts?'))return {total_count:1,artifacts:[{name:'talera-free-f5-candidate-package',id:456,expired:fault==='expired',digest:'sha256:'+(fault==='wrong-zip'?'4'.repeat(64):candidate.zipSha256),workflow_run:{head_sha:candidate.candidateSha,id:123}}]};
+  if(raw&&path.endsWith('/logs')){const i=Number(path.split('/')[3])-100;return '2026-12-01T10:00:00.000Z '+(fault==='printed-command'?'echo "':'')+marker(i)+'='+candidate.archiveSha256+' SOURCE='+candidate.candidateSha+(fault==='printed-command'?'"':'')+'\n'}
+  throw Error('Unexpected GitHub evidence path '+path);
+ };return {get,calls};
+}
+test('exact seven green jobs and same unexpired artifact allow only read-only verification',async()=>{
+ const {get,calls}=githubFixture();const r=await verifyGreenCandidate(get,candidate);
+ assert.equal(r.greenJobs,7);assert.equal(r.workerDeployed,false);assert.equal(r.runId,candidate.runId);assert.equal(calls.filter(s=>s.endsWith('/logs')).length,7);
+});
+test('red or incomplete regression, mismatched artifact, missing R2 proof and rerun race all block a future switch',async()=>{
+ for(const fault of ['red-run','red-job','missing-job','wrong-source','wrong-zip','expired','published','no-r2','printed-command','race']){
+  await assert.rejects(verifyGreenCandidate(githubFixture(fault).get,candidate),fault);
+ }
+});

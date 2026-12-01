@@ -75,22 +75,15 @@ test('batch progress is byte-weighted, monotonic, capped before actual save and 
  assert.throws(()=>runInNewContext("taleraBatch.cancelled=true;taleraBatchCheck()",ctx),{name:'AbortError'});
 });
 
-test('actual generated presentation: full-range native view preserves every large local source byte and metadata',async()=>{
- const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+test('actual generated ordinary player keeps original source for initial playback and bounded retry',async()=>{
+ const {readFileSync}=await import('node:fs');
  const {referencePages}=await import('./generated/public-template-map.mjs');
  const html=readFileSync(new URL('../free-10m-delivery/public'+referencePages['/present'],import.meta.url),'utf8');
- const start=html.indexOf('const nativeSource=memory._taleraLocal'),end=html.indexOf('url=URL.createObjectURL(nativeSource);',start);
+ const start=html.indexOf('function playOrdinaryVideo(memory,index)'),end=html.indexOf('function showPhoto(memory,index',start);
  assert.ok(start>=0&&end>start,'Actual native presentation source must be packaged');
- const select=(original,local=true)=>runInNewContext(html.slice(start,end)+';nativeSource',{memory:{_taleraLocal:local},original,File});
- const data=new Uint8Array(4*1024*1024);data[0]=23;data[data.length-1]=91;
- const part=new Blob([data]),file=new File(Array(25).fill(part),'local.mov',{type:'video/quicktime',lastModified:123});
- const source=select(file);
- assert.ok(source instanceof Blob&&!(source instanceof File));assert.equal(source.size,file.size);assert.equal(source.type,file.type);
- for(let i=0;i<source.size;i+=part.size)assert.deepEqual(new Uint8Array(await source.slice(i,i+part.size).arrayBuffer()),data);
- assert.equal(file.name,'local.mov');assert.equal(file.lastModified,123);
- assert.equal(select(file,false),file,'Received/non-local source is unchanged');
- const small=new File(['video'],'small.mp4',{type:'video/mp4'});assert.equal(select(small),small);
- const blob=file.slice();assert.equal(select(blob),blob);
+ const engine=html.slice(start,end);
+ assert.equal((engine.match(/URL\.createObjectURL\(original\)/g)||[]).length,2,'Initial and bounded fallback use the original, not a byte copy');
+ assert.ok(!engine.includes('original.slice(0,original.size,original.type)'),'Unproven Blob view experiment must not remain in product');
 });
 
 test('actual generated social controller aborts background reads on exit, never explicit lookup or mutation',async()=>{

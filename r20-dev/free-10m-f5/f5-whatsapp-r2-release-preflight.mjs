@@ -65,17 +65,82 @@ export async function preparePrivateBucket(api,{create=false}={}){
  assert.deepEqual(await state(),before,'Active Worker must remain exactly unchanged');
  return {created,bucket:BUCKET,jurisdiction:'eu',storageClass:'Standard',publicAccess:false,customDomains:0,lifecycleDays:7,activeVersion:ACTIVE_VERSION,originalBindings:18,workerDeployed:false};
 }
+// Read-only gate for the later separately approved deployment. The version
+// IDs must come from uploads of the SAME immutable green artifact, one per
+// write mode. Tags/message bind that upload procedure to its artifact; they
+// are not a cryptographic proof of Cloudflare's uploaded bytes in isolation.
+export function versionEvidence(candidateSha,archiveSha256,mode){
+ assert.match(candidateSha,/^[a-f0-9]{40}$/);assert.match(archiveSha256,/^[a-f0-9]{64}$/);
+ assert.ok(['legacy','r2'].includes(mode));
+ return {'workers/tag':'talera-r2-'+candidateSha+'-'+mode,'workers/message':'talera-archive-sha256='+archiveSha256};
+}
+export async function verifyR2VersionPair(api,{candidateSha,archiveSha256,r2Version,legacyVersion,expectedDeploymentId,phase='switch'}){
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ for(const id of [r2Version,legacyVersion,expectedDeploymentId])assert.match(id,uuid);
+ assert.equal(new Set([ACTIVE_VERSION,r2Version,legacyVersion]).size,3,'Two distinct R2-aware versions required');
+ assert.ok(['switch','recover'].includes(phase));
+ const worker='/workers/scripts/'+WORKER,root='/r2/buckets/'+BUCKET;
+ const expectedActive=phase==='switch'?ACTIVE_VERSION:r2Version;
+ const target=phase==='switch'?r2Version:legacyVersion;
+ async function live(){
+  const d=(await api('GET',worker+'/deployments')).deployments?.[0];
+  assert.equal(d?.id,expectedDeploymentId,'Live deployment changed; stop');
+  assert.deepEqual(d.versions,[{version_id:expectedActive,percentage:100}],'Unexpected active version or traffic split');
+ }
+ await live();
+ const [base,r2,legacy,settings,bucket,managed,custom,lifecycle]=await Promise.all([
+  phase==='switch'?api('GET',worker+'/versions/'+ACTIVE_VERSION):Promise.resolve(null),api('GET',worker+'/versions/'+r2Version),
+  api('GET',worker+'/versions/'+legacyVersion),api('GET',worker+'/settings'),
+  api('GET',root,undefined,'eu'),api('GET',root+'/domains/managed',undefined,'eu'),
+  api('GET',root+'/domains/custom',undefined,'eu'),api('GET',root+'/lifecycle',undefined,'eu')
+ ]);
+ if(phase==='switch')assert.equal(base?.id,ACTIVE_VERSION);
+ assert.equal(r2.id,r2Version);assert.equal(legacy.id,legacyVersion);
+ // A later recovery must not depend on retention of the old DO-only
+ // software version. The currently active verified R2 version is its anchor.
+ const original=phase==='switch'?base?.resources?.bindings:settings.bindings?.filter(b=>!['R2_WHATSAPP_MEDIA','WHATSAPP_MEDIA_WRITE_MODE'].includes(b.name));
+ assert.ok(Array.isArray(original),'Original version bindings unavailable');
+ for(const [mode,version] of [['legacy',legacy],['r2',r2]]){
+  const wanted=versionEvidence(candidateSha,archiveSha256,mode);
+  for(const [key,value] of Object.entries(wanted))assert.equal(version.annotations?.[key],value,'Artifact tag/message mismatch');
+  assertR2ReleaseBindings(original,version.resources?.bindings,mode);
+ }
+ if(phase==='switch')assert.deepEqual(sorted(settings.bindings),sorted(original),'Original live settings changed');
+ else assertR2ReleaseBindings(original,settings.bindings,'r2');
+ assert.equal(bucket.name,BUCKET);assert.equal(bucket.jurisdiction,'eu');assert.equal(bucket.storage_class,'Standard');
+ assert.equal(managed.enabled,false,'Private bucket required');assert.deepEqual(custom.domains,[]);
+ const rule=lifecycle.rules?.find(r=>r.id===RULE.id);
+ assert.equal(rule?.enabled,true);assert.equal(rule.conditions?.prefix,PREFIX);
+ assert.deepEqual(rule.deleteObjectsTransition?.condition,RULE.deleteObjectsTransition.condition);
+ assert.ok(lifecycle.rules.every(r=>!r.storageClassTransitions?.length),'No transition to infrequent access');
+ await live();
+ // Only a plan, no POST/PUT/rollback. The authorized release must re-run
+ // this gate immediately before its existing deployment call.
+ return {phase,worker:WORKER,expectedDeploymentId,expectedActive,verifiedVersions:{r2:r2Version,legacy:legacyVersion},
+  deployment:{strategy:'percentage',versions:[{version_id:target,percentage:100}]},
+  compatibleRecovery:{strategy:'percentage',versions:[{version_id:legacyVersion,percentage:100}]},
+  originalBindings:18,targetBindings:20,workerDeployed:false};
+}
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const account=String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
  const token=process.env.CLOUDFLARE_API_TOKEN;
  assert.match(account,/^[a-f0-9]{32}$/i);assert.equal(account,'6a396704721632d6d1889be48213c3a0','Wrong Cloudflare account');assert.ok(token);
  assert.ok(process.env.GITHUB_REF_NAME==='feature/free-f5-library-boundary-20261117');
  const create=process.argv.includes('--create-empty-bucket');
+ const verifyPair=process.argv.includes('--verify-version-pair');
+ assert.ok(!(create&&verifyPair),'Version verification is strictly read-only');
  const api=async(method,path,body,jurisdiction)=>{
   // In addition to the function-level constraints, fail closed for any mutating API call outside the exact empty bucket.
   if(method!=='GET')assert.ok(create&&((method==='POST'&&path==='/r2/buckets'&&body?.name===BUCKET&&body?.storageClass==='Standard')||(method==='PUT'&&path==='/r2/buckets/'+BUCKET+'/lifecycle'))&&jurisdiction==='eu','Disallowed remote mutation');
   const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(jurisdiction?{'cf-r2-jurisdiction':jurisdiction}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const j=await r.json();if(!r.ok||!j.success)throw Error(method+' '+path+' HTTP '+r.status+' codes '+(j.errors||[]).map(e=>e.code).join(','));return j.result;
  };
- console.log('TALERA_PRIVATE_R2_PREPARATION_PASS',JSON.stringify(await preparePrivateBucket(api,{create})));
+ if(verifyPair){
+  const plan=await verifyR2VersionPair(api,{
+   candidateSha:process.env.F5_TESTED_SOURCE_SHA,archiveSha256:process.env.F5_TESTED_ARCHIVE_SHA256,
+   r2Version:process.env.F5_R2_VERSION,legacyVersion:process.env.F5_R2_COMPATIBLE_RECOVERY_VERSION,
+   expectedDeploymentId:process.env.F5_EXPECTED_DEPLOYMENT_ID,phase:process.env.F5_R2_RELEASE_PHASE||'switch'
+  });
+  console.log('TALERA_R2_VERSION_PAIR_READ_ONLY_PASS',JSON.stringify(plan));
+ }else console.log('TALERA_PRIVATE_R2_PREPARATION_PASS',JSON.stringify(await preparePrivateBucket(api,{create})));
 }

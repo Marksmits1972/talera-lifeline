@@ -94,6 +94,7 @@ export function createAdEngine({adapter=null,now=()=>Date.now(),metric=()=>{}}={
   function setRight(value,accountGeneration) {
     if(destroyed||accountGeneration!==generation)return false;
     const next=normalizeRight(value);
+    if(next===unknownRight){invalidateRight(accountGeneration);return false;}
     if(next.revision<right.revision)return false;
     if(next.revision===right.revision&&right.revision>=0&&
        (next.kind!==right.kind||next.validUntilMs!==right.validUntilMs))return false;

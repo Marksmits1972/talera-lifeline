@@ -103,3 +103,10 @@ test('right expiry while pending aborts before any creative can display',async()
   const p=e.opportunity(1);await started;step(100);assert.equal(await p,'cancelled');
   assert.equal(calls.some(x=>x[0]==='show'),false);
 });
+
+test('malformed current-account right fails closed without restoring stale entitlement',async()=>{
+  const {e,g,prime,calls}=rig();
+  assert.equal(e.setRight({kind:'invalid'},g),false);prime();
+  assert.equal(await e.opportunity(1),'skipped');assert.equal(e.setRight(free,g),false);
+  assert.deepEqual(calls,[]);
+});

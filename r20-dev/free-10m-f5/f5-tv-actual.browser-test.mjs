@@ -9,7 +9,18 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
  try{
   await owner.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   const phone=await owner.newPage(),tv=await receiver.newPage();
-  const post=[];let paired=false;
+  const post=[],signal=[],assetFailures=[];let paired=false;
+  for(const [role,page] of [['phone',phone],['tv',tv]]){
+   page.on('response',res=>{
+    if(new URL(res.url()).pathname!=='/api/tv-pairing')return;
+    let action='unknown';try{action=res.request().postDataJSON()?.command?.action||'unknown'}catch{}
+    signal.push({role,action,status:res.status()});
+   });
+   page.on('requestfailed',req=>{
+    const route=new URL(req.url()).pathname;
+    if(route.startsWith('/__f5/tv/')||route==='/api/tv-pairing')assetFailures.push({role,route,error:req.failure()?.errorText});
+   });
+  }
   for(const ctx of [owner,receiver])ctx.on('request',req=>{
    if(req.method()==='POST')post.push({url:new URL(req.url()).pathname,bytes:req.postDataBuffer()?.length||0,paired});
   });
@@ -40,8 +51,22 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await phone.evaluate(async qr=>{
    const image=new Image();image.src=qr;await image.decode();
    const c=document.createElement('canvas');c.width=image.width;c.height=image.height;
-   c.getContext('2d').drawImage(image,0,0);
-   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>c.captureStream(10),configurable:true});
+   const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
+   // Distinguish invalid QR pixels from a camera/readiness issue. Use the
+   // shipped decoder on actual rendered pixels but do not pass its result to the UI.
+   const decoder=(await import('/__f5/tv/f5-transfer-jsqr.mjs')).default;
+   const {readTvPairingPayload}=await import('/__f5/tv/f5-transfer-qr.mjs');
+   const pixels=ctx.getImageData(0,0,c.width,c.height);
+   if(!readTvPairingPayload(decoder(pixels.data,pixels.width,pixels.height)?.data))throw Error('TV_TEST_QR_PIXELS_INVALID');
+   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+    // A static canvas painted BEFORE captureStream may not emit a first frame.
+    // Repaint after capture starts, then deliver regular real video frames.
+    const stream=c.captureStream(10),track=stream.getVideoTracks()[0];
+    const paint=()=>{ctx.drawImage(image,0,0);track.requestFrame?.()};
+    let frames=0;window.__tvSyntheticCamera={get frames(){return frames},get state(){return track.readyState}};
+    const timer=setInterval(()=>{if(track.readyState!=='live'){clearInterval(timer);return}paint();frames++},100);
+    paint();frames++;return stream;
+   },configurable:true});
   },qr);
   // Exercise the existing authenticated menu entry, not a bypass of it.
   await phone.evaluate(()=>window.__taleraMoreMenu.open());
@@ -49,7 +74,14 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await phone.locator('#talera-tv-controller').waitFor({state:'visible'});
   await phone.locator('#talera-tv-controller button').filter({hasText:'Scan de QR-code'}).click();
   const code=tv.locator('#talera-tv-code');
-  await code.waitFor({state:'visible',timeout:30000});
+  try{await code.waitFor({state:'visible',timeout:30000})}catch(error){
+   const camera=await phone.evaluate(()=>{
+    const v=document.querySelector('#talera-tv-controller video'),p=window.__tvSyntheticCamera;
+    return {cameraCalled:!!p,frames:p?.frames,track:p?.state,videoReady:v?.readyState,videoWidth:v?.videoWidth,videoHeight:v?.videoHeight,videoPaused:v?.paused,videoHidden:v?.hidden,scanVisible:[...document.querySelectorAll('#talera-tv-controller button')].some(b=>!b.hidden&&b.textContent.includes('Scan de QR-code'))};
+   });
+   console.error('TALERA_TV_PAIRING_DIAGNOSTIC',JSON.stringify({camera,signal,assetFailures}));
+   throw error;
+  }
   const codeText=await code.textContent();
   assert.ok(codeText&&codeText.trim().length>0);
   await phone.waitForFunction(code=>document.querySelector('#talera-tv-controller [role=status]')?.textContent.includes(code),codeText,{timeout:20000});

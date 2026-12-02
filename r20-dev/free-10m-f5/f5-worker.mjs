@@ -39,9 +39,7 @@ export {
   FreeSocialMemory,FreeSocialSharePointer
 } from '../free-10m-social-do/social-objects.mjs';
 
-// One owner-requested, hard-to-guess action URL on the SAME Home shell.
-const OWNER_PURGE_PATH='/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c';
-const PUBLIC_PAGES=new Set(['/mijn-leven','/meldingen','/present','/tell',OWNER_PURGE_PATH]);
+const PUBLIC_PAGES=new Set(['/mijn-leven','/meldingen','/present','/tell']);
  // Offline provision only from an authenticated SAME TALERA page. The worker
  // checks the HttpOnly account session itself: no identity, media or secret
  // travels in a postMessage or moves into a second library.
@@ -321,11 +319,6 @@ function allowedLocalUiSearch(url){
   // by F5's local-memory-only query filter (real iPhone 404). Permit only
   // the literal original hub entry, with no extra parameters or redirects.
   if(url.pathname==='/present'&&key==='talera_menu'&&id==='hub')return true;
-  // Owner explicitly chose to purge locally saved stories on the SAME device.
-  // No ordinary page request is destructive. The account store is never
-  // selected by URL: only the browser's existing local TaleraMemories store.
-  if(url.pathname==='/mijn-leven'&&key==='wis-alle-verhalen'&&id==='nu')return true;
-
   // The already-approved home has shortcut URLs for year browsing and its
   // original sample memories. Do not invent a new timeline or open any API:
   // validate ONLY those literal existing first-party presentation selectors.
@@ -356,7 +349,7 @@ function canonicalReferralUiPath(url,method){
   if(!pairs.length||pairs.length>12)return null;
   let functional=null,passive=0;
   const functionKeys=new Set(['talera_menu','published','edit','memory','year','decade','theme','received']);
-  const reserved=/^(?:account|user|db|database|scope|story|file|redirect|return|return_url|next|url|token|code|key|auth|session|password|email|birthDate|state|callback|target|share|origin|id|path)$/i;
+  const reserved=/^(?:account|user|db|database|scope|story|file|redirect|return|return_url|next|url|token|code|key|auth|session|password|email|birthDate|state|callback|target|share|origin|id|path|wis-alle-verhalen)$/i;
   for(const [key,value] of pairs){
     if(key.length>64||value.length>256||/[\u0000-\u001f\u007f]/.test(key+value))
       return null;
@@ -1193,8 +1186,8 @@ async function publicPage(request,env){
   const pathname=new URL(request.url).pathname,origin=new URL(request.url).origin;
   // Notifications is an existing tab in the approved Home markup/CSS.
   // Reuse its EXACT Home shell; the original route-aware JS selects the tab.
-  const homeScreen=pathname==='/mijn-leven'||pathname==='/meldingen'||pathname===OWNER_PURGE_PATH;
-  const sourcePath=pathname==='/meldingen'||pathname===OWNER_PURGE_PATH?'/mijn-leven':pathname;
+  const homeScreen=pathname==='/mijn-leven'||pathname==='/meldingen';
+  const sourcePath=pathname==='/meldingen'?'/mijn-leven':pathname;
   if(!env.ASSETS)return deny(503,'PWA-bestanden niet beschikbaar');
   const sessionToken=readSessionCookie(request);
   const actor=sessionToken?await sessionAccount(request,env):null;

@@ -58,7 +58,22 @@ async function matched(link,part,cookie,bytes){
 }
 try {
  await start('legacy');
- const owner=await account('a'),other=await account('b'),old=await create(owner,'old-'+nonce);
+ const owner=await account('a'),other=await account('b');
+ // The same real local Worker must reject retired cleanup routes before
+ // loading either public or private Home, regardless of account or method.
+ for(const route of ['/mijn-leven?wis-alle-verhalen=nu',
+   '/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c',
+   '/mijn-leven?wis-alle-verhalen=nu&fbclid=synthetic',
+   '/mijn-leven?WIS-ALLE-VERHALEN=nu']){
+  for(const cookie of [undefined,owner,other])for(const method of ['GET','HEAD','POST']){
+   const denied=await req(method,route,{cookie});
+   assert.equal(denied.status,404,'Retired reset route must fail closed');
+   assert.equal(denied.headers.get('location'),null);
+   assert.ok(!(await denied.text()).includes('talera-owner-delete-on-request'));
+  }
+ }
+ console.log('TALERA_RETIRED_LOCAL_RESET_REAL_WORKER_ROUTES_PASS');
+ const old=await create(owner,'old-'+nonce);
  await ok(await req('POST',old.upload+'/media/0/0',{cookie:owner,mime:'image/jpeg',body:photo}));
  await ok(await req('POST',old.upload+'/manifest',{cookie:owner,body:{version:1,items:[item('photo','image/jpeg',[photo])],narrationCues:[],narrationDurationMs:0}}));
  const oldGuest=await claim(old);await matched(old,'/media/0/0',oldGuest,photo);

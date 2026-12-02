@@ -4512,56 +4512,48 @@ async function testTimelineLoupe(){
       storedRecordsPreserved:true,presentationUntouched:true,
       realIphoneAccepted:false}));
 
-  // Owner explicitly requests a truly empty account-local story list.
-  // Use the SAME existing PWA and the original account's IndexedDB; confirm
-  // that an explicit reset cannot affect the original media engine or other IDs.
-  const beforeOwnerClear=await page.evaluate(async()=>
-    (await window.TaleraMemories.list()).length);
-  assert.ok(beforeOwnerClear>=3,'Need original saved account stories for clear test');
-  console.log('TALERA_OWNER_REMOVE_METHOD_SOURCE',await page.evaluate(()=>
-    window.TaleraMemories.remove.toString().slice(0,2000)));
-
-  // The user requested DIRECT deletion: no button or confirmation dialogue.
-  // This deliberate one-time query must run in the ordinary SAME-ORIGIN app.
-  let nativeDialogs=0;
-  page.on('dialog',async d=>{nativeDialogs++;await d.dismiss()});
-  await page.goto(origin+'/mijn-leven?wis-alle-verhalen=nu',
-    {waitUntil:'domcontentloaded'});
-  await page.waitForFunction(async()=>
-    location.pathname==='/mijn-leven'&&location.search===''&&
-    !!window.TaleraMemories?.list&&
-    (await window.TaleraMemories.list()).length===0&&
-    /^(nog leeg|still empty)$/i.test(document.getElementById('v17-year-summary')?.textContent?.trim()||''),
-    null,{timeout:20000});
-  assert.equal(nativeDialogs,0,'Direct owner reset cannot require dialogs');
-  // The Home can briefly return an empty pre-hydration catalog during
-  // account-scoped IndexedDB open. Require durable deletion across a fresh
-  // page load, never mistake that transient state for persisted deletion.
-  await page.waitForTimeout(1600);
-  const beforeReload=await page.evaluate(async()=>({
-    url:location.pathname+location.search+location.hash,
-    count:(await window.TaleraMemories.list()).length
-  }));
-  console.log('TALERA_OWNER_CLEAR_BEFORE_RELOAD',JSON.stringify(beforeReload));
+  // The historical automatic cleanup is retired. Verify both former entry
+  // points cannot execute it, with or without a signed-in session.
+  const snapshot=async()=>await page.evaluate(async ids=>{
+    const mem=window.TaleraMemories;
+    const all=(await mem.list()).map(row=>row.id).sort();
+    const records=await Promise.all(ids.map(async id=>{
+      const row=await mem.get(id);
+      if(!row)throw Error('Missing synthetic original '+id);
+      const media=await Promise.all(row.items.map(async item=>{
+        const blob=await mem.blob(item.key);
+        if(!blob)throw Error('Missing synthetic media '+item.key);
+        const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+        return {key:item.key,bytes:blob.size,sha256:[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')};
+      }));
+      return {id:row.id,date:row.date,title:row.title,media};
+    }));
+    return {all,records};
+  },[yearHeroRecords.older,yearHeroRecords.other,yearHeroRecords.newer]);
+  const beforeRetiredReset=await snapshot();
+  assert.ok(beforeRetiredReset.all.length>=3);
+  const formerRoutes=['/mijn-leven?wis-alle-verhalen=nu',
+    '/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c'];
+  for(const route of formerRoutes){
+    const guest=await fetch(origin+route,{redirect:'manual'});
+    assert.equal(guest.status,404,'Retired guest cleanup route must not render Home');
+    const denied=await page.goto(origin+route,{waitUntil:'domcontentloaded'});
+    assert.equal(denied.status(),404,'Retired authenticated cleanup route must not render Home');
+    assert.equal(await page.locator('#talera-owner-delete-on-request').count(),0);
+    await page.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(async ids=>!!window.TaleraMemories?.get&&
+      (await Promise.all(ids.map(id=>window.TaleraMemories.get(id)))).every(Boolean),
+      [yearHeroRecords.older,yearHeroRecords.other,yearHeroRecords.newer],{timeout:20000});
+    assert.deepEqual(await snapshot(),beforeRetiredReset,'Former cleanup URL must preserve all original story IDs and fixture media bytes');
+  }
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.waitForFunction(async()=>
-    !!window.TaleraMemories?.list&&
-    (await window.TaleraMemories.list()).length===0,
-    null,{timeout:15000});
-
-  assert.equal(await page.evaluate(async()=>
-    (await window.TaleraMemories.list()).length),0,
-    'Existing owner reset must delete the local stories, not just hide cards');
-  const afterOwnerClear=await page.evaluate(()=>({
-    photo:document.getElementById('heroImage')?.getAttribute('src'),
-    year:document.getElementById('v17-year-summary')?.textContent?.trim(),
-    examples:window.__taleraReferenceMemories?.length
-  }));
-  assert.equal(afterOwnerClear.photo,null,'A cleared account must show no previous cover');
-  assert.equal(afterOwnerClear.examples,0,'No bundled examples return after clearing stories');
-  console.log('TALERA_OWNER_CONFIRMED_LOCAL_STORY_CLEAR_PASS',
-    JSON.stringify({before:beforeOwnerClear,after:0,accountStoreOnly:true,
-      exampleStories:0,realIphoneAccepted:false}));
+  await page.waitForFunction(async ids=>!!window.TaleraMemories?.get&&
+    (await Promise.all(ids.map(id=>window.TaleraMemories.get(id)))).every(Boolean),
+    [yearHeroRecords.older,yearHeroRecords.other,yearHeroRecords.newer],{timeout:20000});
+  assert.deepEqual(await snapshot(),beforeRetiredReset,'Preservation must survive reload');
+  assert.equal(await page.evaluate(()=>window.__taleraReferenceMemories?.length),0);
+  console.log('TALERA_RETIRED_LOCAL_RESET_PRESERVES_ORIGINALS_PASS',
+    JSON.stringify({stories:beforeRetiredReset.all.length,media:beforeRetiredReset.records.flatMap(r=>r.media).length,byteHashesPreserved:true,realIphoneAccepted:false}));
   assert.deepEqual(errors,[],'Original presentation script runtime errors');
   console.log('TALERA_SAME_FREE_PRESENTATION_BROWSER_OK',JSON.stringify({
     photoAutoVisible:true,tapVisible:true,loop:true,

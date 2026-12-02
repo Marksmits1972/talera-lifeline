@@ -1955,86 +1955,15 @@ function stripBundledExamplePhotoLinks(html){
   'BUILT_IN_SAMPLE_PHOTO_URL_REMAINED');
  return html;
 }
-// Existing per-account IndexedDB records live on the owner's iPhone. An
-// explicit same-origin Home URL fragment lets that one signed-in owner
-// request a confirmed reset without affecting anyone else's account.
-// Do not add this to the signed-out guest HTML.
-// User-requested account-local reset. Accessible from the REAL Home page,
-// not only from a one-time URL fragment or a native browser confirm dialog.
-// Keep all original account IDs, menu, presentation and DB code untouched.
-// Owner-approved ONE-TIME local deletion. The URL is intentionally explicit:
-// ordinary visitors, other accounts and normal app openings are untouched.
-// The current phone must open the URL because Free originals are in its IDB.
-function installOwnerRequestedClearAllStories(html){
- const js=String.raw`(function(){
-  const explicitlyRequested=location.pathname==='/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c'||
-    (location.pathname==='/mijn-leven'&&
-     new URLSearchParams(location.search).get('wis-alle-verhalen')==='nu');
-  if(!explicitlyRequested)return;
-  // Remove the destructive URL FIRST so Back/refresh cannot wipe new stories.
-  history.replaceState(null,'','/mijn-leven');
-  async function execute(){
-   if(document.readyState==='loading')
-    await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
-   const status=document.createElement('div');
-   status.id='talera-own-reset-progress';
-   status.setAttribute('role','status');
-   status.style.cssText='position:fixed;z-index:2147483640;inset:0;'+
-    'padding:35vh 25px 0;text-align:center;background:#f6f5f2;'+
-    'color:#091e43;font:bold 20px/1.5 system-ui;';
-   status.textContent='Je herinneringen worden verwijderd…';
-   document.body.appendChild(status);
-   const onceKey='talera-free-owner-cleanup-cfd3450b58ef9410b64a26cc84c2045c';
-   try{
-    if(localStorage.getItem(onceKey)==='done'){
-     status.textContent='Dit eenmalige wisadres is al gebruikt.';
-     location.replace('/mijn-leven');return;
-    }
-   }catch(_){}
-   for(let i=0;i<180;i++){
-    const s=window.TaleraMemories;
-    if(s?.localOnly===true&&typeof s.list==='function'&&typeof s.remove==='function'){
-     const list=await s.list();
-     if(!Array.isArray(list)||list.some(item=>
-       !item||item.source!=='pwa-local'||typeof item.id!=='string'||
-       !/^local-[a-z0-9-]{8,90}$/i.test(item.id)))
-      throw Error('De lokale verhalenlijst kon niet veilig worden gecontroleerd.');
-     for(const item of list)await s.remove(item.id);
-     const still=await s.list();
-     if(!Array.isArray(still)||still.length!==0)
-      throw Error('Niet alle herinneringen zijn verwijderd.');
-     if(list.length)try{localStorage.setItem(onceKey,'done')}catch(_){}
-     status.textContent='Je herinneringen zijn verwijderd.';
-     location.replace('/mijn-leven');
-     return;
-    }
-    await new Promise(resolve=>setTimeout(resolve,100));
-   }
-   throw Error('De lokale herinneringenopslag is niet bereikbaar.');
-  }
-  void execute().catch(error=>{
-   const message='Wissen is niet gelukt: '+String(error?.message||error);
-   const status=document.getElementById('talera-own-reset-progress');
-   if(status)status.textContent=message;
-   else alert(message);
-  });
- })();`;
- assert.ok(html.includes('window.TaleraMemories=')&&
-   html.includes('</body>')&&!html.includes('id="talera-owner-delete-on-request"'),
-   'OWNER_CLEAR_EXISTING_SAME_ORIGIN_LOCAL_STORE_MISSING');
- return html.replace('</body>',
-  '<script id="talera-owner-delete-on-request">'+js+'</script></body>');
-}
-
 // The logged-out app must never surface unscoped legacy memories or save
 // personal stories without an account. No original IndexedDB bytes change.
-// The existing single-use, same-origin owner cleanup remains available.
+// Anonymous access is closed for every URL, including obsolete links.
 function closeAnonymousPersonalLibrary(html){
  const marker=/window\.TaleraMemories=\{[^\n;]*localOnly:true\};/g;
  const matches=[...html.matchAll(marker)];
  assert.equal(matches.length,1,'GUEST_ORIGINAL_MEMORY_OWNER_MARKER_DRIFT');
  const at=matches[0].index+matches[0][0].length;
- const gate="(function(){\n  const purge=location.pathname==='/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c'||\n    (location.pathname==='/mijn-leven'&&\n      new URLSearchParams(location.search).get('wis-alle-verhalen')==='nu');\n  if(purge)return; // Preserve the existing, explicitly requested one-off cleanup.\n  const original=window.TaleraMemories;\n  if(!original||original.localOnly!==true)\n    throw Error('TALERA_GUEST_LIBRARY_OWNER_MISSING');\n  const signIn=async()=>{throw Error('Meld je aan om herinneringen op te slaan.')};\n  // Normal guest pages must never read or write the historical unscoped store.\n  // An authenticated reload gets the unmodified account-local library.\n  Object.assign(original,{\n    list:async()=>[],get:async()=>null,blob:async()=>null,\n    mediaUrl:async()=>null,displayUrl:async()=>null,\n    save:signIn,remove:signIn,retime:signIn,setTags:signIn,\n    setBirthday:signIn,birthday:()=>null\n  });\n})();";
+ const gate="(function(){\n  const original=window.TaleraMemories;\n  if(!original||original.localOnly!==true)\n    throw Error('TALERA_GUEST_LIBRARY_OWNER_MISSING');\n  const signIn=async()=>{throw Error('Meld je aan om herinneringen op te slaan.')};\n  // Normal guest pages must never read or write the historical unscoped store.\n  // An authenticated reload gets the unmodified account-local library.\n  Object.assign(original,{\n    list:async()=>[],get:async()=>null,blob:async()=>null,\n    mediaUrl:async()=>null,displayUrl:async()=>null,\n    save:signIn,remove:signIn,retime:signIn,setTags:signIn,\n    setBirthday:signIn,birthday:()=>null\n  });\n})();";
  if(html.includes('TALERA_GUEST_LIBRARY_OWNER_MISSING'))
   throw Error('GUEST_LIBRARY_GATE_DUPLICATED');
  return html.slice(0,at)+'\n'+gate+'\n'+html.slice(at);
@@ -2291,9 +2220,6 @@ for(const [route,filename] of Object.entries(routes)){
  }
  if(route==='/mijn-leven'){
    guest=bindHomeCoversToPresentationStart(removeAllBuiltInHomeExamples(showOwnedStoriesOnly(guest)));
-   // The owner's iPhone may show legacy local stories without a valid session.
-   // Apply the one-time reset only on the explicit reset URL in BOTH shells.
-   guest=installOwnerRequestedClearAllStories(guest);
    // No account session: NEVER load or show personal records from an unscoped
    // local library, even if an older iPhone kept stale IndexedDB records.
    const ownRead="rows=(await store.list()).filter(x=>x&&x.source==='pwa-local');";
@@ -2355,7 +2281,6 @@ for(const [route,filename] of Object.entries(routes)){
  if(route==='/mijn-leven')html=showOwnedStoriesOnly(html);
  if(route==='/mijn-leven')html=removeAllBuiltInHomeExamples(html);
  if(route==='/mijn-leven')html=bindHomeCoversToPresentationStart(randomPhotoFromSelectedHomeYear(html));
- if(route==='/mijn-leven')html=installOwnerRequestedClearAllStories(html);
  if(route==='/tell')html=removeLegacyTellSampleImporter(simplifyTellMemoryEditor(polishTellEditorLayout(html)));
  if(route==='/present')html=enableOriginalWhatsAppTouchScroll(html);
  html=stripBundledExamplePhotoLinks(html);

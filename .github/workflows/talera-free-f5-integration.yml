@@ -1972,16 +1972,9 @@ jobs:
                   'Duplicate personal-memory gallery must stay hidden, first-photo cover contract present');
                 assert.ok(html.includes('#myCards,.section-head:has(#myCount)')&&html.includes("representative?.id?'&memory='"),
                   'Exact hidden gallery and decade-cover binding missing');
-                if(collection===referencePages){
-                  assert.ok(html.includes('id="talera-owner-delete-on-request"')&&
-                    html.includes("wis-alle-verhalen")&&
-                    !html.includes("talera-clear-confirm-button"),
-                    'Owner single-use reset missing from signed-in Home');
-                }else{
-                  assert.ok(html.includes('id="talera-owner-delete-on-request"')&&
-                    html.includes("wis-alle-verhalen"),
-                    'Owner one-time same-device reset missing from guest Home');
-                }
+                assert.ok(!html.includes('id="talera-owner-delete-on-request"')&&
+                  !html.includes("wis-alle-verhalen"),
+                  'Retired automatic cleanup must not exist in either Home shell');
               }
               if(route==='/present'){
                 assert.ok(html.includes('const MEMORIES = [];'));
@@ -2193,39 +2186,22 @@ jobs:
             sleep 3
           done
           test "$internal_ready" = 1
-          # The edge may briefly serve the preceding version right after
-          # deployment succeeds. Verify the NEW guest script after propagation,
-          # not on the first subsecond old-cache response.
-          found=0
-          for attempt in $(seq 1 12); do
-            code=$(curl -sS --max-time 25 -o /tmp/talera-guest-wipe.html -w '%{http_code}' \
-              "https://$F5_STAGE_HOST/mijn-leven?wis-alle-verhalen=nu" || echo 000)
-            if [ "$code" = 200 ] && grep -Fq 'id="talera-owner-delete-on-request"' /tmp/talera-guest-wipe.html; then
-              found=1
-              echo "TALERA_REAL_GUEST_RESET_URL_ACTIVE_ATTEMPT=$attempt"
-              break
-            fi
-            echo "TALERA_RESET_EDGE_NOT_YET_VISIBLE_ATTEMPT=$attempt CODE=$code"
-            sleep 3
+          # Retired one-time cleanup routes must be rejected, never render a
+          # signed-out Home with an automatic deletion routine.
+          for retired in '/mijn-leven?wis-alle-verhalen=nu' '/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c'; do
+            found=0
+            for attempt in $(seq 1 12); do
+              code=$(curl -sS --max-time 25 -o /tmp/talera-retired-reset.html -w '%{http_code}' \
+                "https://$F5_STAGE_HOST$retired" || echo 000)
+              if [ "$code" = 404 ] && ! grep -Fq 'talera-owner-delete-on-request' /tmp/talera-retired-reset.html; then
+                found=1
+                break
+              fi
+              sleep 3
+            done
+            test "$found" = 1
           done
-          test "$found" = 1
-          # The distinct PATH cannot be stripped as query or hash by the iPhone
-          # in-app browser. It must render the original TALERA Home with the
-          # exact existing signed-out local-story cleanup script.
-          fresh=0
-          for attempt in $(seq 1 12); do
-            code=$(curl -sS --max-time 25 -o /tmp/talera-cleanup-path.html -w '%{http_code}' \
-              "https://$F5_STAGE_HOST/mijn-leven/opschonen-cfd3450b58ef9410b64a26cc84c2045c" || echo 000)
-            if [ "$code" = 200 ] && grep -Fq "talera-owner-delete-on-request" /tmp/talera-cleanup-path.html &&
-                grep -Fq "talera-free-owner-cleanup-cfd3450b58ef9410b64a26cc84c2045c" /tmp/talera-cleanup-path.html; then
-              fresh=1
-              echo "OWNER_RESET_REAL_PATH_SAME_TALERA_APP_ACTIVE_ATTEMPT=$attempt"
-              break
-            fi
-            echo "OWNER_RESET_PATH_NOT_YET_VISIBLE_ATTEMPT=$attempt CODE=$code"
-            sleep 3
-          done
-          test "$fresh" = 1
+          echo TALERA_RETIRED_RESET_URLS_REJECTED
           # The reported iPhone bug was a one-second white transition.
           # Verify the NEW direct Home menu script on the very SAME origin;
           # plain HTTP 200 or a generic old Home page is insufficient.
@@ -2623,7 +2599,7 @@ jobs:
             const at=tell.indexOf(token);
             if(at>=0)console.log('TALERA_PICKER_SOURCE '+token+'\n'+tell.slice(at,at+3500));
           }
-          assert.ok(html.includes('talera-owner-delete-on-request'),'Owner clear path must be in same signed-in Home');
+          assert.ok(!html.includes('talera-owner-delete-on-request'),'Retired automatic cleanup must be absent');
           // Read ONLY generated anonymous program source. No account records.
           for(const route of ['/tell','/mijn-leven','/present']){
             const src=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages[route],'utf8');
@@ -2925,7 +2901,7 @@ jobs:
           NODE
 
   f5_owner_reset_exact_home_smoke:
-    name: Verify in-app deletion on exact generated TALERA Home, no other app
+    name: Verify retired automatic cleanup and guest library isolation on exact TALERA Home
     needs: f5_candidate_package
     if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
@@ -2959,7 +2935,7 @@ jobs:
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
           echo "TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256=$EXPECTED_ARCHIVE_SHA256 SOURCE=$F5_EXACT_SOURCE_SHA"
-      - name: Exercise actual signed-in Home reset button and link with account-local store
+      - name: Verify retired automatic reset is absent and guest library stays closed
         run: node r20-dev/free-10m-f5/f5-owner-reset-smoke.mjs
 
   restore_official_morning_anchor_20261125:

@@ -148,10 +148,28 @@ try{
     await slider.fill(String(want));await page.waitForFunction(v=>Number(document.getElementById('v17-year-slider').value)===v,want);
     assert.equal((await state(page)).expanded,false);
     // Interrupt an in-progress transition with another deliberate touch.
-    await driver.start(await point(page,'#sheetBody .sheet-title'));await driver.move(0,-24);await driver.end(0,-24);
-    assert.equal((await state(page)).settling,true);
-    await driver.start(await point(page,'#sheetBody .sheet-title'));await driver.move(0,25);await driver.end(0,25);
-    await settled(page,false);
+    // Keep the original movements, hit test, state assertion and timeout.
+    // Only on failure capture the existing native input trace and geometry.
+    const interrupt={firstPoint:null,secondPoint:null,firstState:null};
+    try{
+     interrupt.firstPoint=await point(page,'#sheetBody .sheet-title');
+     await driver.start(interrupt.firstPoint);await driver.move(0,-24);await driver.end(0,-24);
+     interrupt.firstState=await state(page);assert.equal(interrupt.firstState.settling,true);
+     interrupt.secondPoint=await point(page,'#sheetBody .sheet-title');
+     await driver.start(interrupt.secondPoint);await driver.move(0,25);await driver.end(0,25);
+     await settled(page,false);
+    }catch(error){
+     try{
+      const final=await page.evaluate(()=>{
+       const p=window.__taleraSheetProbe?.state(),sheet=document.getElementById('sheet'),area=document.getElementById('sheetBody'),handle=document.getElementById('sheetHandle');
+       return {state:p,aria:handle?.getAttribute('aria-expanded'),sheetClass:sheet?.className,
+        bodyTouchAction:area?getComputedStyle(area).touchAction:null,
+        events:window.__ciHomeInput.slice(-24)};
+      });
+      console.error('TALERA_HOME_SHEET_INTERRUPT_FAILURE',JSON.stringify({engine,...interrupt,final}));
+     }catch(diagnosticError){console.error('TALERA_HOME_SHEET_INTERRUPT_DIAGNOSTIC_UNAVAILABLE',String(diagnosticError?.message||diagnosticError).slice(0,150))}
+     throw error;
+    }
     // Genuine tap still opens the original grip. Expanded content retains
     // native scrolling: real touch gesture in Chromium. Mobile WebKit does not
     // support native automation of scroll gestures or mouse wheel. Verify that

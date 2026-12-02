@@ -28,7 +28,7 @@ import {simplifyTellMemoryEditor} from './f5-editor-clean-layout.mjs';
 import {installMemoryFirstEditor} from './f5-memory-first-editor.mjs';
 import {completePublishedRemovalOnOtherPage,installOriginalPayloadReader} from './f5-library-editor-stable-save.mjs';
 import assert from 'node:assert/strict';
-import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu} from './f5-account-switch-guard.mjs';
+import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {retireLegacySocialArtifacts,retireLegacySocialDemo} from './f5-retire-legacy-social-demo.mjs';
 import {createF5UpstreamLock} from '../free-10m-delivery/approved-source-lock.mjs';
@@ -2412,6 +2412,7 @@ for(const name of paths){
  if(name==='/__clean/menu-integration.mjs'){
    writeFileSync(path.join(generated,'approved-menu-original.mjs'),first.body);
    shipped=rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(first.body))))))));
+   shipped=cancelDepartingInboxReads(shipped);
    shipped=installVideoQualityMenu(shipped);
    shipped=installTvMenu(shipped);
  }

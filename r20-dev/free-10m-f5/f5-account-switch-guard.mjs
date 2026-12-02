@@ -279,3 +279,38 @@ function taleraCleanFreeMenu(){
    throw Error('FREE_MENU_FUNCTIONS_PRESERVATION_FAILED');
  return result;
 }
+
+
+// Optional inbox and contact-list reads must stop before a page is discarded.
+// Preserve the existing account/epoch, same-origin and CSRF header checks;
+// explicit acknowledgements, shares, media and account mutations are separate.
+export function cancelDepartingInboxReads(source){
+ const marker="async function taleraInboxRpc(account,epoch,path,input){\n if(!inboxCurrent(account,epoch))throw Error('ACCOUNT_CHANGED');";
+ const lifetime=`let taleraInboxReadLifetime=new AbortController();
+const stopTaleraInboxReads=()=>taleraInboxReadLifetime.abort();
+window.addEventListener('beforeunload',stopTaleraInboxReads,{capture:true});
+window.addEventListener('pagehide',stopTaleraInboxReads,{capture:true});
+window.addEventListener('pageshow',()=>{if(taleraInboxReadLifetime.signal.aborted)taleraInboxReadLifetime=new AbortController()});
+async function taleraInboxRpc(account,epoch,path,input){
+ const signal=taleraInboxReadLifetime.signal;
+ if(signal.aborted)throw Error('INBOX_READ_CANCELLED');
+ if(!inboxCurrent(account,epoch))throw Error('ACCOUNT_CHANGED');`;
+ const request="const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json','x-talera-expected-account':account},body:JSON.stringify(input)});";
+ const guarded=request.replace("cache:'no-store',","cache:'no-store',signal,");
+ const result="if(!inboxCurrent(account,epoch)||!r.ok||!data?.ok)throw Error('INBOX_UNAVAILABLE');";
+ const guardedResult="if(signal.aborted)throw Error('INBOX_READ_CANCELLED');\n "+result;
+ const edits=[[marker,lifetime],[request,guarded],[result,guardedResult]];
+ let changed=source;
+ for(const [before,after] of edits){
+  if(typeof changed!=='string'||count(changed,before)!==1||changed.includes(after))
+    throw Error('INBOX_READ_LIFETIME_SOURCE_DRIFT');
+  changed=changed.replace(before,after);
+ }
+ let original=changed;
+ for(const [before,after] of edits.slice().reverse()){
+  if(count(original,after)!==1)throw Error('INBOX_READ_LIFETIME_NOT_MINIMAL');
+  original=original.replace(after,before);
+ }
+ if(original!==source)throw Error('INBOX_READ_LIFETIME_NOT_MINIMAL');
+ return changed;
+}

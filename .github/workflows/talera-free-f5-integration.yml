@@ -221,6 +221,7 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
           node --test r20-dev/free-10m-f5/f5-social-index.test.mjs
           node --test r20-dev/free-10m-f5/f5-retire-legacy-social-demo.test.mjs
+          node --test r20-dev/free-10m-f5/f5-inbox-lifecycle.test.mjs
           node --test r20-dev/free-10m-f5/f5-upstream-source-lock.test.mjs
           node --test r20-dev/free-10m-auth-pilot/auth-util.test.mjs
           node --test r20-dev/free-10m-f5/f5-ad-engine.test.mjs

@@ -69,6 +69,27 @@ export function renderTvPresentationFrame(original){
   window.__taleraTvStorageBlocked=true;
  }catch{window.__taleraTvStorageBlocked=false}})();
  </script>`;
+ // Keep the original ordinary and independent narration engines. Only the
+ // TV-generated derivative borrows the receiver's explicitly activated
+ // single audio element; it is never adopted into a short-lived iframe.
+ const audibleNode="    const node=()=>{\n      if(!media){";
+ const audibleClear="    const clear=()=>{if(!media)return;";
+ const audibleOwner="      isOwner(who){return owner===who},";
+ const ordinaryCurrent="  const ordinaryMemory=m=>!!(!document.hidden&&m&&!m._photoLoading&&";
+ const narratorCurrent="  const isCurrent=s=>active===s&&s.generation===generation&&";
+ const narratorStop="    if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);\n    if(s.audio){\n      s.audio.onplay=s.audio.onpause=s.audio.onended=null;";
+ const narratorAttach='layer.appendChild(audio);s.audio=audio;';
+ const narratorDetach='if(s.audio.parentElement!==document.body)document.body.appendChild(s.audio);';
+ const frameCurrent='(!window.__taleraTvFrameAuthorized||!!window.parent.__taleraTvTakeAudible?.(window))';
+ for(const boundary of [audibleNode,audibleClear,audibleOwner,ordinaryCurrent,narratorCurrent,narratorStop,narratorAttach,narratorDetach])
+  if(original.split(boundary).length!==2)throw Error('TV_SHARED_AUDIBLE_SOURCE_DRIFT');
+ const borrowedNode=String.raw`    const node=()=>{
+      if(window.__taleraTvFrameAuthorized){
+        media=window.parent.__taleraTvTakeAudible?.(window);
+        if(!media)throw Error('TV_SHARED_AUDIBLE_UNAVAILABLE');
+        return media;
+      }
+      if(!media){`;
  // The existing one-memory path must select the only active projection,
  // never a default timeline date or a prior owner selection.
  const selected="const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get('pwa:'+wanted):";
@@ -77,7 +98,16 @@ export function renderTvPresentationFrame(original){
  // receiver, even on a browser that refuses a storage API override.
  let html=original.replaceAll('talera-lifeline-dev-local-v1','talera-free-tv-denied-v1')
   .replaceAll('talera-dev-birthyear-v1','talera-free-tv-denied-birthyear-v1')
-  .replace(marker,()=>bridge).replace(controlMarker,()=>tvControl+controlMarker).replace(selected,
+  .replace(marker,()=>bridge).replace(controlMarker,()=>tvControl+controlMarker)
+  .replace(audibleNode,()=>borrowedNode)
+  .replace(audibleClear,"    const clear=()=>{if(!media||!"+frameCurrent+")return;")
+  .replace(audibleOwner,"      isOwner(who){return owner===who&&"+frameCurrent+"},")
+  .replace(ordinaryCurrent,ordinaryCurrent+frameCurrent+"&&")
+  .replace(narratorCurrent,narratorCurrent+frameCurrent+"&&")
+  .replace(narratorStop,"    if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);\n    if(s.audio&&"+frameCurrent+"){\n      s.audio.onplay=s.audio.onpause=s.audio.onended=null;")
+  .replace(narratorAttach,'if(!window.__taleraTvFrameAuthorized)layer.appendChild(audio);s.audio=audio;')
+  .replace(narratorDetach,'if(!window.__taleraTvFrameAuthorized&&s.audio.parentElement!==document.body)document.body.appendChild(s.audio);')
+  .replace(selected,
   "const selected=(receivedProjection||window.__taleraTvFrameAuthorized)?memories[0]:isLocalId(wanted)?map.get('pwa:'+wanted):");
  html=html.replace('<head>',()=>'<head>'+storageGuard+'<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><style>html{background:#102d49}body{visibility:hidden!important}html.talera-tv-visible body{visibility:visible!important}#talera-clean-social,#talera-clean-panel,#talera-clean-overlay,#talera-flow-home,#talera-more-menu,#talera-v5-editor-pencil,#talera-v21-pencil,#talera-capture-place,nav,.talera-context-share,.talera-memory-edit{display:none!important}</style>');
  html=html.replace('</body>',()=>String.raw`<script id="talera-tv-frame-ready">

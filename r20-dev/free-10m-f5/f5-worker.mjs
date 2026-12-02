@@ -1303,7 +1303,7 @@ async function tvPage(request,env){
   return new Response(result.body,{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
  }
  if(path==='/tv')return new Response(tvReceiverPage(),{headers:{...headers,'content-type':'text/html; charset=utf-8',
-  'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
  if(path==='/tv/present'){
   // No account/session lookup, no private scope, no offline preparation.
   // Read only the same verified public presentation template as /present.

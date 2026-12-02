@@ -16,11 +16,40 @@ const by=id=>document.getElementById(id);
 function receiverUi(){
  const t=labels(),status=by('talera-tv-status'),canvas=by('talera-tv-qr'),code=by('talera-tv-code'),confirm=by('talera-tv-confirm'),start=by('talera-tv-start'),stop=by('talera-tv-stop'),stage=by('talera-tv-stage'),wait=by('talera-tv-wait');
  let session=null,library=null,frame=null,epoch=0,confirmation=null,paused=[];
- const clearFrame=()=>{paused=[];if(frame){frame.remove();frame=null}stage.hidden=true;wait.hidden=false};
+ // WebKit grants audible playback per native media element. Keep the one
+ // existing shared output in this receiver document for the whole approved
+ // session, even though each private projection frame is replaced.
+ const audible=el('audio');audible.id='talera-f5-shared-audio';audible.preload='auto';audible.playsInline=true;
+ audible.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+ document.body.appendChild(audible);
+ const clearAudible=()=>{
+  audible.onplay=audible.onpause=audible.onended=audible.ontimeupdate=audible.onloadedmetadata=
+   audible.onplaying=audible.onseeking=audible.onseeked=audible.onerror=null;
+  audible.pause();audible.removeAttribute('src');audible.load();
+ };
+ const clearFrame=()=>{paused=[];const previous=frame;frame=null;previous?.remove();clearAudible();stage.hidden=true;wait.hidden=false};
+ // A short zero-amplitude PCM WAV allows the actual receiver confirmation
+ // click to request playback of this element, without user data or sound.
+ function primeAudible(){
+  const samples=800,buf=new ArrayBuffer(44+samples*2),view=new DataView(buf);
+  const ascii=(at,value)=>{for(let i=0;i<value.length;i++)view.setUint8(at+i,value.charCodeAt(i))};
+  ascii(0,'RIFF');view.setUint32(4,buf.byteLength-8,true);ascii(8,'WAVE');ascii(12,'fmt ');
+  view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+  view.setUint32(24,8000,true);view.setUint32(28,16000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
+  ascii(36,'data');view.setUint32(40,samples*2,true);
+  const url=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+  audible.src=url;audible.muted=false;audible.defaultMuted=false;audible.volume=1;
+  let play;try{play=Promise.resolve(audible.play())}catch(error){play=Promise.reject(error)}
+  let timer;
+  // Always allow the approved pairing to continue if this device refuses
+  // priming; the unchanged existing media-surface gesture recovery can act.
+  return {url,done:Promise.race([play,new Promise(resolve=>{timer=setTimeout(resolve,1500)})]).catch(()=>{}).finally(()=>clearTimeout(timer))};
+ }
  const reset=(message=t[15])=>{library=null;confirmation=null;clearFrame();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
  // Only this one currently attached presentation iframe gets the active
  // read-only projection. A standalone visit has no authorized library.
  Object.defineProperty(window,'__taleraTvTakeLibrary',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?library:null});
+ Object.defineProperty(window,'__taleraTvTakeAudible',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?audible:null});
  const render=()=>{
   clearFrame();if(!library||!session?.approved)return;
   frame=el('iframe');frame.title='TALERA';frame.allow='autoplay';
@@ -39,7 +68,7 @@ function receiverUi(){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo'){
      const gesture=w.__taleraOrdinaryPhotoGesture;if(gesture?.begin(m.id)){gesture.pause(m.id);gesture.end(m.id)}
     }
-    paused=[...d.querySelectorAll('audio,video')].filter(v=>!v.paused&&!v.ended);
+    paused=[...d.querySelectorAll('audio,video'),audible].filter(v=>!v.paused&&!v.ended);
     for(const media of paused)media.pause();
    }else if(name==='resume'){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo')w.__taleraTvOrdinaryControl?.resume(m.id);
@@ -63,7 +92,14 @@ function receiverUi(){
    if(run!==epoch)next.close();else session=next;
   }catch{if(run===epoch)reset(t[8])}
  });
- confirm.addEventListener('click',()=>{if(confirmation){confirmation();confirmation=null;confirm.hidden=true}});
+ confirm.addEventListener('click',()=>{
+  if(!confirmation)return;
+  const approve=confirmation,run=epoch,expected=session;confirmation=null;confirm.hidden=true;
+  let prime;try{prime=primeAudible()}catch{approve();return} // play() executes synchronously inside the genuine click.
+  void prime.done.then(()=>{
+   if(run===epoch&&session===expected){clearAudible();approve()}
+  }).finally(()=>URL.revokeObjectURL(prime.url));
+ });
  stop.addEventListener('click',disconnect);window.addEventListener('pagehide',disconnect);
  window.addEventListener('pageshow',event=>{if(event.persisted)disconnect()});
 }

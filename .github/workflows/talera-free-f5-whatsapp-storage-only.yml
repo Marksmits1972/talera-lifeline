@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -58,7 +58,7 @@ jobs:
         run: |
           mkdir -p r20-dev/free-10m-f5/generated
           printf '%s\n' '{"whatsappSource":"talera-design-cleanup-fase1-test-20261107","uiPreserved":true,"storageIntegration":"tested-locally","iphoneAcceptance":"open","tenMillionCertified":false,"productionSwitched":false}' > r20-dev/free-10m-f5/generated/storage-only-result.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: success()
         with:
           name: talera-free-whatsapp-storage-only-ci

@@ -28,10 +28,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Pin the original verified source and exclude only explicitly unsuitable place categories
@@ -91,10 +91,10 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Retrieve exact already verified public data artifact (not a new download)
@@ -140,11 +140,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Download official public world extract, no keys, preserve existing source
@@ -169,7 +169,7 @@ jobs:
           src=r20-dev/free-10m-f5
           node "$src/f5-offline-world-data-benchmark.mjs" "$RUNNER_TEMP/talera-world" "$src/f5-offline-locality-data.bin" | tee "$RUNNER_TEMP/talera-world/benchmark.log"
       - name: Retain exact public data package for existing TALERA candidate ONLY
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: talera-free-world-geonames-public-data
           path: ${{ runner.temp }}/talera-world/
@@ -189,12 +189,12 @@ jobs:
     env:
       F5_EXACT_SOURCE_SHA: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || '' }}
           persist-credentials: false
           fetch-depth: ${{ github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 2 || 1 }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -239,7 +239,7 @@ jobs:
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
           echo "TALERA_CANDIDATE_ARCHIVE_SHA256=$digest SOURCE=$F5_EXACT_SOURCE_SHA"
       - name: Retain immutable exact candidate for independent tests and explicit release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package/
@@ -258,17 +258,18 @@ jobs:
     env:
       F5_EXACT_SOURCE_SHA: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || '' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - name: Install locked dependencies
         run: npm ci
       - name: Download the same immutable TALERA candidate
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package
@@ -309,10 +310,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -320,7 +321,7 @@ jobs:
           npm ci
           npm install --no-save --no-package-lock playwright@1.56.1
           npx --no-install playwright install --with-deps webkit
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package
@@ -348,22 +349,22 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - run: |
           npm ci
           npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/perf-candidate
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/perf-baseline
@@ -420,20 +421,22 @@ jobs:
     needs: f5_candidate_package
     if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' && needs.f5_candidate_package.result == 'success' && github.event.head_commit.message != 'test-TALERA-free-presentation-only-video-runtime-id-20261128' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    # Browser dependency installation can take >8 minutes on a slow runner.
+    # Keep both real browser runs and every existing assertion.
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/guest-candidate
@@ -467,11 +470,12 @@ jobs:
     env:
       F5_EXACT_SOURCE_SHA: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || '' }}
           fetch-depth: 0 # Required for exact 11-Nov approved restoration commit proof
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -485,7 +489,7 @@ jobs:
         run: node r20-dev/free-10m-f5/f5-public-assets.mjs
       - name: Download the same immutable TALERA candidate
         if: ${{ github.ref_name == 'feature/free-f5-library-boundary-20261117' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package
@@ -730,7 +734,7 @@ jobs:
         run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs
       - name: Archive factual test result only
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: talera-free-f5-local-integration
           path: r20-dev/free-10m-f5/generated/f5-results.json
@@ -751,10 +755,10 @@ jobs:
       F5_INVITE_HASH: d85c9339c034b39bd31a94c94bb92d4970dbe50685f74eb49952b19c79e880a2
       F5_INVITE_EXPIRES: '1794942000000'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -934,10 +938,10 @@ jobs:
       F5_INVITE_HASH: d85c9339c034b39bd31a94c94bb92d4970dbe50685f74eb49952b19c79e880a2
       F5_INVITE_EXPIRES: '1794942000000'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -1173,8 +1177,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - run: npm ci
@@ -1207,10 +1211,10 @@ jobs:
       F5_ACTIVE_VERSION: bd2f8192-739c-407f-a2aa-cc6e862f2877
       F5_RESTORE_VERSION: c085893a-af9c-4d8d-ae6a-2ef81bcfb324
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -1398,10 +1402,10 @@ jobs:
       F5_EXPECTED_LIVE_VERSION: fc19f628-479e-4fd1-9e2e-675c9fa3d9bf
       F5_OFFICIAL_RESTORE_VERSION: 0ff8dd63-f79f-4c86-ae9d-f60ff579da0a
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -1778,7 +1782,7 @@ jobs:
           console.log('SAME_EXISTING_APP_APPROVED_RESTORE_AND_18_IDENTICAL_BINDINGS_GUARDED');
           NODE
       - name: Download only the exact previously tested TALERA software package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           github-token: ${{ github.token }}
@@ -2559,16 +2563,17 @@ jobs:
     env:
       F5_EXACT_SOURCE_SHA: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || '' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
       - name: Download the same immutable TALERA candidate
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package
@@ -2670,11 +2675,11 @@ jobs:
       F5_TESTED_ARTIFACT_ID: '15582612361'
       F5_EXPECTED_DEPLOYMENT_ID: 814e67b6-138b-4f8e-98ee-884dc1f03714
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 3
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Verify the workflow-only request and recover exactly the tested source
@@ -2817,10 +2822,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Prove scoped preparation and release contracts before any remote change
@@ -2910,16 +2915,17 @@ jobs:
     env:
       F5_EXACT_SOURCE_SHA: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'push' && github.event.head_commit.message == 'test-TALERA-free-presentation-only-video-runtime-id-20261128' && 'ebaff8d61273d5b4c8b25ea8ac89a4350082e39a' || '' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
       - name: Download the same immutable TALERA candidate
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: talera-free-f5-candidate-package
           path: ${{ runner.temp }}/talera-candidate-package
@@ -2954,7 +2960,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Verify exact morning source and protected rollback binding compatibility

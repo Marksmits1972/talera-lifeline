@@ -119,11 +119,12 @@ test('version gate fails closed on wrong artifact, old rollback, missing or diff
 const {verifyGreenCandidate,CANDIDATE_BRANCH}=await import('./f5-whatsapp-r2-release-preflight.mjs');
 const candidate={candidateSha:'1'.repeat(40),archiveSha256:'2'.repeat(64),zipSha256:'3'.repeat(64),runId:'123',artifactId:'456'};
 function githubFixture(fault){
- const checks=['Build and archive the exact TALERA Free candidate once','F5 - real local Worker, seven DOs, existing PWA anonymous shell','Audit original local story delete method in same TALERA code','Diagnose real TALERA account confirmation button in SAME app','Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)','Verify in-app deletion on exact generated TALERA Home, no other app','Verify secure guest playback in the same Free package (Chromium and WebKit)'];
+ const checks=['Build and archive the exact TALERA Free candidate once','F5 - real local Worker, seven DOs, existing PWA anonymous shell','Audit original local story delete method in same TALERA code','Diagnose real TALERA account confirmation button in SAME app','Verify exact existing Mine sheet swipe, Chromium and WebKit (no publish)','Verify retired automatic cleanup and guest library isolation on exact TALERA Home','Verify secure guest playback in the same Free package (Chromium and WebKit)'];
  const marker=i=>i===0?'TALERA_CANDIDATE_ARCHIVE_SHA256':i===4?'TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256':'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256';
- const steps=['Archive allowlisted anonymous software outputs and bind to exact commit','Retain immutable exact candidate for independent tests and explicit release','Verify exact commit and package SHA256 before independent tests','Verify the exact built archive before actual same-origin Home gestures','Verify same local Worker WhatsApp R2 transition and rollback'];
- const jobs=checks.map((name,i)=>({name,id:i+100,status:'completed',conclusion:fault==='red-job'&&i===2?'failure':'success',steps:steps.map(name=>({name,conclusion:fault==='no-r2'&&name===steps[4]?'skipped':'success'}))}));
+ const steps=['Archive allowlisted anonymous software outputs and bind to exact commit','Retain immutable exact candidate for independent tests and explicit release','Verify exact commit and package SHA256 before independent tests','Verify the exact built archive before actual same-origin Home gestures','Verify same local Worker WhatsApp R2 transition and rollback','Verify same TALERA TV pairing with normal Chromium autoplay and WebKit'];
+ const jobs=checks.map((name,i)=>({name,id:i+100,status:'completed',conclusion:fault==='red-job'&&i===2?'failure':'success',steps:steps.map(name=>({name,conclusion:(fault==='no-r2'&&name===steps[4]||fault==='no-tv'&&name===steps[5])?'skipped':'success'}))}));
  jobs.push({name:'Publish exact GREEN Free candidate on SAME approved QA origin',status:'completed',conclusion:fault==='published'?'success':'skipped'});
+ jobs.push({name:'Prepare exact green R2 and TV version pair without deploying',status:'completed',conclusion:fault==='uploaded'?'success':'skipped'});
  if(fault==='missing-job')jobs.splice(2,1);
  let n=0;const calls=[];
  const get=async(path,raw=false)=>{
@@ -139,8 +140,8 @@ test('exact seven green jobs and same unexpired artifact allow only read-only ve
  const {get,calls}=githubFixture();const r=await verifyGreenCandidate(get,candidate);
  assert.equal(r.greenJobs,7);assert.equal(r.workerDeployed,false);assert.equal(r.runId,candidate.runId);assert.equal(calls.filter(s=>s.endsWith('/logs')).length,7);
 });
-test('red or incomplete regression, mismatched artifact, missing R2 proof and rerun race all block a future switch',async()=>{
- for(const fault of ['red-run','red-job','missing-job','wrong-source','wrong-zip','expired','published','no-r2','printed-command','race']){
+test('red or incomplete regression, mismatched artifact, missing R2/TV proof, unintended uploads and rerun race all block a future switch',async()=>{
+ for(const fault of ['red-run','red-job','missing-job','wrong-source','wrong-zip','expired','published','uploaded','no-r2','no-tv','printed-command','race']){
   await assert.rejects(verifyGreenCandidate(githubFixture(fault).get,candidate),fault);
  }
 });

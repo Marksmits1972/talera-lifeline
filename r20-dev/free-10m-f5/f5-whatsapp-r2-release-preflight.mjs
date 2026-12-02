@@ -201,7 +201,7 @@ const REQUIRED_JOBS=[
  ['Audit original local story delete method in same TALERA code',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
  ['Diagnose real TALERA account confirmation button in SAME app',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
  [HOME_JOB,'Verify the exact built archive before actual same-origin Home gestures','TALERA_HOME_SHEET_EXACT_CANDIDATE_SHA256'],
- ['Verify in-app deletion on exact generated TALERA Home, no other app',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
+ ['Verify retired automatic cleanup and guest library isolation on exact TALERA Home',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
  ['Verify secure guest playback in the same Free package (Chromium and WebKit)',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256']
 ];
 export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId}){
@@ -223,7 +223,7 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
  ]);
  assert.equal(jobs.length,jobCount,'Incomplete job evidence');assert.equal(artifactCount,1);assert.equal(artifacts.length,1);
  assert.ok(jobs.every(j=>j.status==='completed'&&['success','skipped'].includes(j.conclusion)),'Red or incomplete job');
- assert.ok(jobs.filter(j=>/^(Publish|Restore|Prepare only the empty private)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');
+ assert.ok(jobs.filter(j=>/^(Publish|Restore|Prepare only the empty private|Complete exact green R2|Prepare exact green R2 and TV)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');
  const artifact=artifacts[0];
  assert.equal(artifact.name,'talera-free-f5-candidate-package');assert.equal(String(artifact.id),String(artifactId));
  assert.equal(artifact.expired,false);assert.equal(artifact.digest,'sha256:'+zipSha256);
@@ -232,7 +232,10 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
   const found=jobs.filter(j=>j.name===name);assert.equal(found.length,1,'Missing or duplicate job: '+name);
   const j=found[0];assert.equal(j.conclusion,'success',name);
   assert.equal(j.steps?.find(s=>s.name===step)?.conclusion,'success',name+' exact archive verification');
-  if(name===PRIMARY_JOB)assert.equal(j.steps?.find(s=>s.name==='Verify same local Worker WhatsApp R2 transition and rollback')?.conclusion,'success','Missing R2 integration');
+  if(name===PRIMARY_JOB){
+   assert.equal(j.steps?.find(s=>s.name==='Verify same local Worker WhatsApp R2 transition and rollback')?.conclusion,'success','Missing R2 integration');
+   assert.equal(j.steps?.find(s=>s.name==='Verify same TALERA TV pairing with normal Chromium autoplay and WebKit')?.conclusion,'success','Missing TV integration');
+  }
   if(name===PACKAGE_JOB)assert.equal(j.steps?.find(s=>s.name==='Retain immutable exact candidate for independent tests and explicit release')?.conclusion,'success');
   const log=await get('/actions/jobs/'+j.id+'/logs',true);
   // Match actual emitted log output, not the shell command printed beforehand.

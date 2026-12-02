@@ -179,7 +179,7 @@ jobs:
 
   f5_candidate_package:
     name: Build and archive the exact TALERA Free candidate once
-    if: ${{ github.event.head_commit.message != 'prepare-TALERA-R2-version-pair-no-deploy-20261202' && github.event.head_commit.message != 'complete-TALERA-R2-version-pair-no-deploy-20261202' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.event.head_commit.message != 'prepare-TALERA-R2-version-pair-no-deploy-20261202' && github.event.head_commit.message != 'prepare-exact-TALERA-R2-TV-version-pair-no-deploy-20261202' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     permissions:
@@ -2657,8 +2657,8 @@ jobs:
 
 
   prepare_whatsapp_r2_version_pair_no_deploy:
-    name: Complete exact green R2 and verified existing recovery version without deploying
-    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'complete-TALERA-R2-version-pair-no-deploy-20261202' }}
+    name: Prepare exact green R2 and TV version pair without deploying
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'prepare-exact-TALERA-R2-TV-version-pair-no-deploy-20261202' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     concurrency:
@@ -2668,11 +2668,11 @@ jobs:
       contents: read
       actions: read
     env:
-      F5_TESTED_SOURCE_SHA: ea3dac66015178cdfcf5954dc503be5fd951d03e
-      F5_TESTED_ARCHIVE_SHA256: 95aff247fb708a7c2418fc14f9b00d5f3500263d54a5024aaac57a08abf33732
-      F5_TESTED_ZIP_SHA256: 1bb82ac6342726fdd810a96578e38800097da84e7cf74f9b13a291ac796e6848
-      F5_TESTED_RUN_ID: '46837177559'
-      F5_TESTED_ARTIFACT_ID: '15582612361'
+      F5_TESTED_SOURCE_SHA: fed25106edd0e04884e4c5f4f7e2f4786f4b1eda
+      F5_TESTED_ARCHIVE_SHA256: 79ea2c951cdb4f899fd26888bae91f276b6782b9b457b18a295958f7ae9d8391
+      F5_TESTED_ZIP_SHA256: 6227e5c2527f3e2c79399ffc82eacbd7e9e8731d74775aedf6d8bba174888ba9
+      F5_TESTED_RUN_ID: '46871487820'
+      F5_TESTED_ARTIFACT_ID: '15599210341'
       F5_EXPECTED_DEPLOYMENT_ID: 814e67b6-138b-4f8e-98ee-884dc1f03714
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -2687,7 +2687,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 2212d4166a4b3701209029f2522a3094837d1034
+          test "$(git rev-parse HEAD^)" = fed25106edd0e04884e4c5f4f7e2f4786f4b1eda
           test "$(git diff --name-only "$F5_TESTED_SOURCE_SHA" HEAD)" = "$(printf '%s\n' .github/workflows/talera-free-f5-integration.yml r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs)"
           src=r20-dev/free-10m-f5
           cp "$src/f5-whatsapp-r2-release-preflight.mjs" "$src/f5-whatsapp-r2-release-preflight.test.mjs" "$RUNNER_TEMP/"
@@ -2711,7 +2711,7 @@ jobs:
           echo "$F5_TESTED_ARCHIVE_SHA256  $out/candidate.tar.gz" | sha256sum -c -
           (cd "$out" && sha256sum -c archive.sha256)
           tar -xzf "$out/candidate.tar.gz"
-      - name: Reuse the verified legacy version, upload only R2 and verify both without traffic
+      - name: Upload two new exact versions and verify both without traffic
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -2739,7 +2739,7 @@ jobs:
           };
           const sorted=a=>[...a].sort((a,b)=>a.name.localeCompare(b.name));
           const branch=()=>assert.equal(execFileSync('gh',['api','repos/'+e.GITHUB_REPOSITORY+'/git/ref/heads/'+e.GITHUB_REF_NAME,'--jq','.object.sha'],{encoding:'utf8'}).trim(),e.GITHUB_SHA,'Shared source changed');
-          const legacyId='b915f8ec-5250-412d-986f-a450f990e7b0';
+          const historicalLatest='94b30c58-9d44-4788-90a8-2e38f80fe7f2';
           const protect=async(expectedLatest)=>{
             branch();
             const [sub,d,s,v,versions,latest]=await Promise.all([api('GET',root+'/subdomain'),api('GET',root+'/deployments'),api('GET',root+'/settings'),api('GET',root+'/versions/'+ACTIVE_VERSION),api('GET',root+'/versions'),api('GET',root+'/versions/'+expectedLatest)]);
@@ -2751,12 +2751,11 @@ jobs:
             assert.deepEqual(sorted(s.bindings),sorted(latest.resources.bindings),'Settings must match the latest uploaded version');
             return sorted(v.resources.bindings);
           };
-          const before=await protect(legacyId);
-          const legacy=await api('GET',root+'/versions/'+legacyId);
-          for(const [k,val] of Object.entries(versionEvidence(e.F5_TESTED_SOURCE_SHA,e.F5_TESTED_ARCHIVE_SHA256,'legacy')))
-            assert.equal(legacy.annotations?.[k],val,'Existing compatible version must match exact candidate');
-          assertR2ReleaseBindings(before,legacy.resources.bindings,'legacy');
-          console.log('TALERA_R2_EXISTING_LEGACY_REUSED',legacyId);
+          const before=await protect(historicalLatest);
+          const historic=await api('GET',root+'/versions/'+historicalLatest);
+          for(const [k,val] of Object.entries(versionEvidence('ea3dac66015178cdfcf5954dc503be5fd951d03e','95aff247fb708a7c2418fc14f9b00d5f3500263d54a5024aaac57a08abf33732','r2')))
+            assert.equal(historic.annotations?.[k],val,'Unexpected historical latest version');
+          assertR2ReleaseBindings(before,historic.resources.bindings,'r2');
           const bucket=await verifyExistingPrivateBucket(api);
           assert.equal(bucket.workerDeployed,false);
           assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),e.F5_TESTED_SOURCE_SHA);
@@ -2782,28 +2781,35 @@ jobs:
             // Do not dump CLI binding values or private configuration in logs.
             if(x.status!==0)throw Error('Wrangler '+(dry?'dry-run':'version upload')+' '+mode+' failed; exit='+x.status+' signal='+x.signal+' (inspect remote version metadata before any retry)');
           }
-          assert.deepEqual(await protect(legacyId),before);
-          command('r2',true);
-          assert.deepEqual(await protect(legacyId),before);
-          console.log('TALERA_R2_VERSION_DRY_RUN_PASS','r2');
-          const ids=async()=>new Set((await api('GET',root+'/versions')).items.map(v=>v.id));
-          const prior=await ids();
-          assert.deepEqual(await protect(legacyId),before);
-          command('r2',false);
-          let fresh=[];
-          for(let attempt=0;attempt<12;attempt++){
-            fresh=[...(await ids())].filter(id=>!prior.has(id));
-            if(fresh.length)break;
-            await new Promise(resolve=>setTimeout(resolve,1500));
+          for(const mode of ['legacy','r2']){
+            assert.deepEqual(await protect(historicalLatest),before);
+            command(mode,true);
+            assert.deepEqual(await protect(historicalLatest),before);
+            console.log('TALERA_R2_VERSION_DRY_RUN_PASS',mode);
           }
-          assert.equal(fresh.length,1,'Expected precisely one new inactive version');
-          const v=await api('GET',root+'/versions/'+fresh[0]);assert.equal(v.id,fresh[0]);
-          for(const [k,val] of Object.entries(versionEvidence(e.F5_TESTED_SOURCE_SHA,e.F5_TESTED_ARCHIVE_SHA256,'r2')))
-            assert.equal(v.annotations?.[k],val,'Version artifact annotation differs');
-          assertR2ReleaseBindings(before,v.resources.bindings,'r2');
-          assert.deepEqual(await protect(v.id),before);
-          const versions={legacy:legacyId,r2:v.id};
-          console.log('TALERA_R2_INACTIVE_VERSION_VERIFIED','r2',v.id);
+          const ids=async()=>new Set((await api('GET',root+'/versions')).items.map(v=>v.id));
+          const versions={};
+          let latest=historicalLatest;
+          for(const mode of ['legacy','r2']){
+            assert.deepEqual(await protect(latest),before);
+            const prior=await ids();
+            assert.deepEqual(await protect(latest),before);
+            command(mode,false);
+            let fresh=[];
+            for(let attempt=0;attempt<12;attempt++){
+              fresh=[...(await ids())].filter(id=>!prior.has(id));
+              if(fresh.length)break;
+              await new Promise(resolve=>setTimeout(resolve,1500));
+            }
+            assert.equal(fresh.length,1,'Expected precisely one new inactive version');
+            const v=await api('GET',root+'/versions/'+fresh[0]);assert.equal(v.id,fresh[0]);
+            for(const [k,val] of Object.entries(versionEvidence(e.F5_TESTED_SOURCE_SHA,e.F5_TESTED_ARCHIVE_SHA256,mode)))
+              assert.equal(v.annotations?.[k],val,'Version artifact annotation differs');
+            assertR2ReleaseBindings(before,v.resources.bindings,mode);
+            assert.deepEqual(await protect(v.id),before);
+            latest=v.id;versions[mode]=v.id;
+            console.log('TALERA_R2_INACTIVE_VERSION_VERIFIED',mode,v.id);
+          }
           const plan=await verifyR2VersionPair(api,{candidateSha:e.F5_TESTED_SOURCE_SHA,archiveSha256:e.F5_TESTED_ARCHIVE_SHA256,
             r2Version:versions.r2,legacyVersion:versions.legacy,expectedDeploymentId:expected});
           assert.deepEqual(await protect(versions.r2),before);

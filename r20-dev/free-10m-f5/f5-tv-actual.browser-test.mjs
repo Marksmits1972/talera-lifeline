@@ -92,6 +92,17 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    return {id:a.id,keys:a.items.map(x=>x.key),other:b.id,otherKey:b.items[0].key,
     videoId:c.id,videoKey:c.items[0].key,narratedId:d.id,narratedVideoKey:visual[2],voiceKey,cues:row.narrationCues};
   },{movie:movie.toString('base64'),voice:voice.toString('base64')});
+  // The handoff route does not grant anonymous visitors the owner controller.
+  // Leave the actual TV context pristine for its persistent-storage assertion.
+  const anonymous=await browser.newContext({...mobileDevice,locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:headers});
+  try{
+   const guest=await anonymous.newPage();
+   assert.equal((await guest.goto(origin+'/present?talera_menu=tv')).status(),200);
+   await guest.waitForFunction(()=>window.__taleraMoreMenu?.ready&&document.documentElement.dataset.taleraAuth==='signed-out');
+   assert.equal(await guest.locator('#talera-more-menu [data-view="tv"]').count(),0);
+   assert.equal(await guest.locator('#talera-tv-controller').count(),0);
+   assert.equal(await guest.evaluate(()=>typeof window.__taleraTvControllerOpen),'undefined');
+  }finally{await anonymous.close()}
   assert.equal((await tv.goto(origin+'/tv/present')).status(),200,'Original TV frame route must build successfully');
   await tv.waitForFunction(()=>typeof window.TaleraLibrary?.list==='function');
   assert.equal(await tv.evaluate(()=>window.__taleraTvFrameAuthorized),false);
@@ -100,11 +111,9 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await tv.locator('#talera-tv-start').click();
   await tv.locator('#talera-tv-qr').waitFor({state:'visible',timeout:30000});
   const qr=await tv.locator('#talera-tv-qr').evaluate(c=>c.toDataURL('image/png'));
-  assert.equal((await phone.goto(origin+'/present?memory='+encodeURIComponent(fixtures.id))).status(),200);
-  await phone.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&typeof window.__taleraTvControllerOpen==='function'&&Boolean(window.__taleraMoreMenu?.state?.()?.accountId),fixtures.id,{timeout:30000});
   // Supply camera pixels for the real scanner. Keep the actual QR decoder,
   // signalling API, browser WebRTC and approval buttons untouched.
-  await phone.evaluate(async qr=>{
+  const installCamera=()=>phone.evaluate(async qr=>{
    const image=new Image();image.src=qr;await image.decode();
    const c=document.createElement('canvas');c.width=image.width;c.height=image.height;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
@@ -124,8 +133,32 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     paint();frames++;return stream;
    },configurable:true});
   },qr);
-  // Exercise the existing authenticated menu entry, not a bypass of it.
+  // Test actual Home navigation and Settings entry, including the handoff
+  // to the existing presenter. The camera fixture must be restored after
+  // navigation, so the real media pairing below uses the selected memory.
+  assert.equal((await phone.goto(origin+'/mijn-leven')).status(),200);
+  await phone.waitForFunction(()=>Boolean(window.__taleraMoreMenu?.state?.()?.accountId));
+  await phone.locator('#navMore').click();
+  await phone.locator('#talera-more-menu [data-view="settings"]').waitFor({state:'visible'});
+  assert.equal(await phone.locator('#talera-more-menu [data-view="tv"]').count(),0,'No TV in the main menu');
+  await phone.locator('#talera-more-menu [data-view="settings"]').click();
+  await phone.locator('#talera-more-menu [data-view="tv"]').waitFor({state:'visible'});
+  assert.equal(await phone.locator('#talera-more-menu [data-view="tv"] strong').textContent(),'Presenteren');
+  await phone.locator('#talera-more-menu [data-view="tv"]').click();
+  await phone.locator('#talera-tv-controller').waitFor({state:'visible',timeout:30000});
+  assert.equal(new URL(phone.url()).pathname,'/present');
+  assert.equal(new URL(phone.url()).search,'','One-time handoff was consumed');
+  assert.ok((await phone.locator('#talera-tv-controller').innerText()).includes('talera.app/tv'));
+  assert.ok(!(await phone.locator('#talera-tv-controller').innerText()).includes('workers.dev'));
+  await phone.locator('#talera-tv-controller button').filter({hasText:'Sluiten'}).click();
+  assert.equal(await phone.locator('#talera-tv-controller').count(),0);
+  console.log('TALERA_TV_HOME_SETTINGS_HANDOFF_PASS');
+  assert.equal((await phone.goto(origin+'/present?memory='+encodeURIComponent(fixtures.id))).status(),200);
+  await phone.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&typeof window.__taleraTvControllerOpen==='function'&&Boolean(window.__taleraMoreMenu?.state?.()?.accountId),fixtures.id,{timeout:30000});
+  await installCamera();
   await phone.evaluate(()=>window.__taleraMoreMenu.open());
+  assert.equal(await phone.locator('#talera-more-menu [data-view="tv"]').count(),0);
+  await phone.locator('#talera-more-menu [data-view="settings"]').click();
   await phone.locator('#talera-more-menu [data-view="tv"]').click();
   await phone.locator('#talera-tv-controller').waitFor({state:'visible'});
   await phone.locator('#talera-tv-controller button').filter({hasText:'Scan de QR-code'}).click();

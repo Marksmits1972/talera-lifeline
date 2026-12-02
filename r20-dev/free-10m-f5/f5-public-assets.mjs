@@ -2416,6 +2416,9 @@ for(const name of paths){
    shipped=installVideoQualityMenu(shipped);
    shipped=installTvMenu(shipped);
  }
+ // Canonicalize the existing branded guest link only, without modifying
+ // the return fragment, guest authorization, or original source pin.
+ if(name==='/__clean/guest-presentation-v55.js')shipped=rewriteWelcomeLink(shipped);
  if(name==='/__clean/share-controller.mjs'){
    // Only the guest-link controller: seven days is the fixed duration.
    const fixedDuration=shipped.replace(/\[\s*1\s*,\s*24\s*,\s*168\s*,\s*720\s*\]/g,'[168]');

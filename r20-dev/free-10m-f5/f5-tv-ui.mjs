@@ -147,7 +147,7 @@ function controllerUi(){
   overlay=el('section');overlay.id='talera-tv-controller';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');
   overlay.style.cssText='position:fixed;inset:0;z-index:2147482001;background:#102d49ed;color:white;display:grid;place-items:center;padding:16px';
   const panel=el('div');panel.style.cssText='width:min(100%,420px);text-align:center;max-height:90vh;overflow:auto';
-  const heading=el('h2',t[0]),hint=el('p',t[1]),address=el('p',location.origin+'/tv'),status=el('p',''),video=el('video');
+  const heading=el('h2',t[0]),hint=el('p',t[1]),address=el('p','talera.app/tv'),status=el('p',''),video=el('video');
   status.setAttribute('role','status');video.hidden=true;video.playsInline=true;video.muted=true;video.style.cssText='width:100%;max-height:45vh;object-fit:contain';
   const approve=button(t[9],()=>{});approve.hidden=true;
   const scan=button(t[2],()=>scanner.start());
@@ -168,6 +168,7 @@ function controllerUi(){
  }
  window.__taleraTvMenuText=()=>labels()[0];
  window.__taleraTvControllerOpen=open;
+ document.dispatchEvent(new Event('talera:tv-controller-ready'));
  window.addEventListener('pagehide',disconnect);
  window.addEventListener('pageshow',event=>{if(event.persisted)disconnect()});
  document.addEventListener('talera:auth-ready',()=>{if(owner&&!current())disconnect()});

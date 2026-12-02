@@ -96,16 +96,71 @@ test('guard failure does not connect even when parent offers a library',async()=
  assert.equal(accessed,false);
  assert.equal((await context.TaleraLibrary.list()).length,0);
 });
-test('renderer fails closed on source drift, menu patch only adds authenticated present entry',()=>{
+test('renderer fails closed on source drift, menu patch only adds authenticated Settings entry',()=>{
  assert.throws(()=>renderTvPresentationFrame(original.replace('  function ordinarySoundHint(show){','function wrong(){')));
  assert.throws(()=>renderTvPresentationFrame(original.replace('localOnly:true','localOnly:false')));
  assert.throws(()=>renderTvPresentationFrame(original.replace('id="photoStage"','id="other"')));
- const menu='function render(){body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;}function click(button){if(button.dataset.view){go(button.dataset.view);return}}';
+ const menu=`function render(){body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;}function click(button){if(button.dataset.view){go(button.dataset.view);return}}
+ if(['hub','account','login','privacy','messages','settings','people','mine','shared','subscription','help','language','storage'].includes(requestedMenu))open(requestedMenu);
+ document.documentElement.dataset.taleraMoreMenu='mounted';`;
  const next=installTvMenu(menu);
- assert.ok(next.includes("location.pathname==='/present'"));assert.ok(next.includes("state.account"));
- assert.ok(next.includes("has('received')"));assert.ok(next.includes("option('tv'"));assert.ok(next.includes("close();window.__taleraTvControllerOpen();return"));
+ assert.ok(next.includes("state.view==='settings'"));assert.ok(next.includes("state.account"));
+ assert.ok(next.includes("has('received')"));assert.ok(next.includes("option('tv'"));assert.ok(next.includes("close();window.__taleraTvControllerOpen()"));
+ assert.ok(next.includes("location.assign('/present?talera_menu=tv')"));
+ assert.ok(next.includes("talera:tv-controller-ready"));
+ assert.ok(!next.includes('[data-view="mine"]'));
+ assert.doesNotThrow(()=>new vm.Script(next));
  assert.throws(()=>installTvMenu('unrecognized source'));
  assert.match(attachTvController('<body></body>'),/f5-tv-ui\.mjs/);
+});
+
+test('Settings TV visibility and handoff are account-, route- and readiness-bound',()=>{
+ const fixture=String.raw`
+ function render(){if(!state.open)return;body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;}
+ function click(button){if(button.dataset.view){go(button.dataset.view);return}}
+ const requestedMenu=new URLSearchParams(location.search).get('talera_menu');
+ if(['hub','account','login','privacy','messages','settings','people','mine','shared','subscription','help','language','storage'].includes(requestedMenu))open(requestedMenu);
+ document.documentElement.dataset.taleraMoreMenu='mounted';
+ `;
+ function setup(path,search='',account=null,ready=false){
+  const events=new Map(),calls=[];
+  const storage={after(node){body.rows.push(node)}};
+  const state={open:true,view:'hub',account};
+  const body={rows:[],set innerHTML(value){this.rows=[]},querySelector:selector=>selector==='[data-view="storage"]'&&state.view==='settings'?storage:null};
+  const location={pathname:path,search,assign:url=>calls.push(['navigate',url])};
+  const cx=vm.createContext({state,location,URLSearchParams,body,html:'',notice:()=>'',taleraCleanFreeMenu(){},taleraRenderPeopleView(){},taleraRenderInbox(){},
+   option:(view,icon,label,sub)=>[view,icon,label,sub],go:view=>{state.view=view;calls.push(['go',view]);vm.runInContext('render()',cx)},
+   open:view=>{state.view=view;state.open=true;vm.runInContext('render()',cx)},close:()=>{state.open=false;calls.push(['close'])},
+   history:{state:null,replaceState(_,title,url){location.search='';calls.push(['replace',url])}},
+   document:{documentElement:{dataset:{}},createElement:()=>({content:{},set innerHTML(value){this.content.firstElementChild=value}}),
+    addEventListener:(name,fn)=>events.set(name,fn)},
+   TaleraI18n:{language:'nl'},TaleraLibrary:{},__taleraMoreMenu:{state:()=>({accountId:state.account?.id||null})}
+  });
+  vm.runInContext('window=globalThis',cx);
+  if(ready)cx.__taleraTvControllerOpen=()=>calls.push(['controller']);
+  vm.runInContext(installTvMenu(fixture),cx);
+  return {state,body,calls,location,cx,render:()=>vm.runInContext('render()',cx),click:view=>vm.runInContext('click({dataset:{view:'+JSON.stringify(view)+'}})',cx),event:name=>events.get(name)?.(),ready:()=>{cx.__taleraTvControllerOpen=()=>calls.push(['controller']);events.get('talera:tv-controller-ready')?.()}};
+ }
+ const own={id:'owner'};
+ const home=setup('/mijn-leven','',own);
+ assert.deepEqual(home.body.rows,[]);
+ home.click('settings');
+ assert.equal(home.body.rows.length,1);assert.equal(home.body.rows[0][0],'tv');assert.equal(home.body.rows[0][2],'Presenteren');
+ home.click('tv');assert.deepEqual(home.calls.at(-1),['navigate','/present?talera_menu=tv']);
+ const guest=setup('/mijn-leven');guest.click('settings');assert.equal(guest.body.rows.length,0);
+ guest.click('tv');assert.ok(!guest.calls.some(c=>c[0]==='navigate'));
+ const received=setup('/present','?received='+'a'.repeat(64),own,true);received.click('settings');
+ assert.equal(received.body.rows.length,0);received.click('tv');assert.ok(!received.calls.some(c=>c[0]==='controller'));
+ const present=setup('/present','',own);present.click('settings');assert.equal(present.body.rows.length,0);
+ present.ready();assert.equal(present.body.rows[0][2],'Presenteren');present.click('tv');
+ assert.deepEqual(present.calls.slice(-2),[['close'],['controller']]);
+ const handoff=setup('/present','?talera_menu=tv');
+ handoff.ready();assert.ok(!handoff.calls.some(c=>c[0]==='controller'));
+ handoff.state.account=own;handoff.render(); // load(settings) can win the auth-ready race
+ assert.deepEqual(handoff.calls,[['replace','/present'],['close'],['controller']]);
+ handoff.event('talera:auth-ready');handoff.ready();assert.equal(handoff.calls.filter(c=>c[0]==='controller').length,1);
+ const canceled=setup('/present','?talera_menu=tv',own);canceled.state.open=false;canceled.ready();
+ assert.ok(!canceled.calls.some(c=>c[0]==='controller'));
 });
 
 test('TV-only controls clear the existing ordinary pause and resume without skipping',()=>{

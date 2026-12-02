@@ -119,19 +119,57 @@ export function renderTvPresentationFrame(original){
  </script></body>`);
  return html;
 }
-// The existing More-menu renderer and click dispatcher remain the only entry.
-// No option on signed-out, guest, received-memory, or other app routes.
+// Keep the existing More/Settings menu and presenter. Home has the same
+// menu, but not the presentation engine; enter the existing /present route
+// only after the user deliberately chooses Presenteren in Settings.
 export function installTvMenu(source){
  const mount="body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;";
  const click="if(button.dataset.view){go(button.dataset.view);return}";
- if(typeof source!=='string'||source.split(mount).length!==2||source.split(click).length!==2)throw Error('TV_MENU_SOURCE_DRIFT');
- return source.replace(mount,()=>mount+String.raw`
- if(location.pathname==='/present'&&!new URLSearchParams(location.search).has('received')&&state.account&&window.__taleraTvControllerOpen&&body.querySelector('[data-view="mine"]')){
-  const own=body.querySelector('[data-view="mine"]');
-  const template=document.createElement('template');template.innerHTML=option('tv','▣',window.__taleraTvMenuText(),'');
-  if(template.content.firstElementChild)own.after(template.content.firstElementChild);
- }`).replace(click,()=>String.raw`if(button.dataset.view==='tv'&&location.pathname==='/present'&&!new URLSearchParams(location.search).has('received')&&state.account&&window.__taleraTvControllerOpen){close();window.__taleraTvControllerOpen();return}
- `+click);
+ const boot="document.documentElement.dataset.taleraMoreMenu='mounted';";
+ const requested="if(['hub','account','login','privacy','messages','settings','people','mine','shared','subscription','help','language','storage'].includes(requestedMenu))open(requestedMenu);";
+ if(typeof source!=='string'||[mount,click,boot,requested].some(marker=>source.split(marker).length!==2))throw Error('TV_MENU_SOURCE_DRIFT');
+ return source.replace(mount,()=>mount+`
+ if(state.view==='settings'&&taleraTvMenuEligible()&&(location.pathname!=='/present'||typeof window.__taleraTvControllerOpen==='function')){
+  const storage=body.querySelector('[data-view="storage"]');
+  if(storage){
+   const menuLabels={nl:'Presenteren',en:'Present',de:'Präsentieren',fr:'Présenter',es:'Presentar'};
+   const language=String(window.TaleraI18n?.language||'en').slice(0,2);
+   const icon='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="M8 21h8M12 17v4M10 7l5 3-5 3z"/></svg>';
+   const template=document.createElement('template');template.innerHTML=option('tv',icon,menuLabels[language]||menuLabels.en,'');
+   if(template.content.firstElementChild)storage.after(template.content.firstElementChild);
+  }
+  taleraTvMaybeEnter();
+ }`).replace(click,()=>`if(button.dataset.view==='tv'){
+  if(state.view==='settings'&&taleraTvMenuEligible()){
+   if(location.pathname==='/present'){
+    if(typeof window.__taleraTvControllerOpen==='function'){close();window.__taleraTvControllerOpen()}
+   }else location.assign('/present?talera_menu=tv');
+  }
+  return;
+ }
+ `+click).replace(requested,()=>requested+`
+ // Show the existing Settings screen during an explicit Home-to-TV handoff.
+ if(location.pathname==='/present'&&location.search==='?talera_menu=tv')open('settings');
+ `).replace(boot,()=>boot+`
+ function taleraTvMenuEligible(){
+  return Boolean(state.account&&['/mijn-leven','/meldingen','/present'].includes(location.pathname)&&!new URLSearchParams(location.search).has('received'));
+ }
+ function taleraTvMaybeEnter(){
+  if(!state.open||state.view!=='settings'||location.pathname!=='/present'||location.search!=='?talera_menu=tv'||!taleraTvMenuEligible()||
+     typeof window.__taleraTvControllerOpen!=='function'||!window.TaleraLibrary||
+     window.__taleraMoreMenu?.state?.()?.accountId!==state.account.id)return;
+  // Consume the navigation intent; reload/back never starts a second session.
+  history.replaceState(history.state,'','/present');
+  if(state.open)close();
+  window.__taleraTvControllerOpen();
+ }
+ function taleraTvEntryReady(){
+  if(state.open&&state.view==='settings')render();
+ }
+ document.addEventListener('talera:tv-controller-ready',taleraTvEntryReady);
+ document.addEventListener('talera:auth-ready',taleraTvEntryReady);
+ taleraTvEntryReady();
+ `);
 }
 export function attachTvController(html){
  if(typeof html!=='string'||html.split('</body>').length!==2)throw Error('TV_CONTROLLER_SHELL_DRIFT');

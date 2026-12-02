@@ -3,9 +3,9 @@
 // The existing exact /s/<43> redirect and existing Worker remain authoritative.
 export const LEGACY_WELCOME_URL='https://talera-website.pages.dev/welkom/';
 export const CUSTOM_WELCOME_URL='https://talera.app/welkom/';
-// Switch to CUSTOM_WELCOME_URL only after owner approval of the exact public
-// welcome route, its required assets and the separately tested release.
-export const WELCOME_URL=LEGACY_WELCOME_URL;
+// Owner approved the exact public welcome page and eight public images on
+// 02 December 2026; the app origin and return/claim route remain unchanged.
+export const WELCOME_URL=CUSTOM_WELCOME_URL;
 
 // Self-contained: this identical function is embedded into the browser
 // share adapter and used for server Open Graph metadata. Do not map a new

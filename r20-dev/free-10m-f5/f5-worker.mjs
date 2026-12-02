@@ -149,7 +149,7 @@ function shieldHomeWhileOpeningExistingMenu(html,requestUrl){
 // same original menu DOM, route, click handlers, account and local media.
 function preventHomeMenuPresentationFlash(html,requestUrl){
  const url=new URL(requestUrl);
- if(url.pathname!=='/present'||url.search!=='?talera_menu=hub')return html;
+ if(url.pathname!=='/present'||!['?talera_menu=hub','?talera_menu=tv'].includes(url.search))return html;
  if(typeof html!=='string'||html.split('<head>').length!==2||
     !html.includes('id="photoStage"')||!html.includes('</head>'))
    throw Error('TALERA_ORIGINAL_HOME_MENU_ENTRY_SOURCE_DRIFT');
@@ -316,9 +316,9 @@ function allowedLocalUiSearch(url){
   const [key,id]=pairs[0];
   // The approved Mijn leven bottom-bar "Meer" points to exactly this
   // SAME-ORIGIN original presentation/menu. It was incorrectly rejected
-  // by F5's local-memory-only query filter (real iPhone 404). Permit only
-  // the literal original hub entry, with no extra parameters or redirects.
-  if(url.pathname==='/present'&&key==='talera_menu'&&id==='hub')return true;
+  // by F5's local-memory-only query filter (real iPhone 404). The only
+  // additional literal is the Settings-to-TV handoff; no extra parameters.
+  if(url.pathname==='/present'&&key==='talera_menu'&&(id==='hub'||id==='tv'))return true;
   // The already-approved home has shortcut URLs for year browsing and its
   // original sample memories. Do not invent a new timeline or open any API:
   // validate ONLY those literal existing first-party presentation selectors.

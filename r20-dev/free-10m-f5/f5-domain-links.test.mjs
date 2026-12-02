@@ -14,10 +14,14 @@ test('Only the exact existing redirect is canonicalized; claim and media stay fi
  assert.equal(browser(app,path),publicGuestUrl(app,path));
  assert.equal(browser('https://app.talera.app',path),'https://app.talera.app'+path);
 });
-test('Welcome activation remains explicit and restricted; original menu route is preserved',()=>{
+test('Owner-approved welcome links use the real domain; preserve return fragments and restrict rewrites',()=>{
  const menu='<a href="'+LEGACY_WELCOME_URL+'" rel="noopener noreferrer">Ontdek TALERA</a>';
- assert.equal(WELCOME_URL,LEGACY_WELCOME_URL,'No live website access change before owner approval');
- assert.equal(rewriteWelcomeLink(menu),menu);
+ assert.equal(WELCOME_URL,CUSTOM_WELCOME_URL);
+ assert.equal(rewriteWelcomeLink(menu),menu.replace(LEGACY_WELCOME_URL,CUSTOM_WELCOME_URL));
+ assert.equal(rewriteWelcomeLink(menu,LEGACY_WELCOME_URL),menu,'Legacy fallback remains explicit');
+ const suffix='?via=gedeeld&v=2#terug='+encodeURIComponent(app+path);
+ const guest='brandLink.href='+JSON.stringify(LEGACY_WELCOME_URL+suffix)+';';
+ assert.equal(rewriteWelcomeLink(guest),'brandLink.href='+JSON.stringify(CUSTOM_WELCOME_URL+suffix)+';');
  assert.equal(rewriteWelcomeLink(menu,CUSTOM_WELCOME_URL),menu.replace(LEGACY_WELCOME_URL,CUSTOM_WELCOME_URL));
  assert.throws(()=>rewriteWelcomeLink(menu,'https://evil.example/welkom/'),/NOT_APPROVED/);
  assert.throws(()=>rewriteWelcomeLink(menu+menu),/SOURCE_DRIFT/);

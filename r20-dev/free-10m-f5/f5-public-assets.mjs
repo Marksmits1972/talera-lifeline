@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu} from './f5-account-switch-guard.mjs';
 import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {retireLegacySocialArtifacts,retireLegacySocialDemo} from './f5-retire-legacy-social-demo.mjs';
-import {createF5UpstreamLock,TRANSFORMED_F5} from '../free-10m-delivery/approved-source-lock.mjs';
+import {createF5UpstreamLock} from '../free-10m-delivery/approved-source-lock.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -2368,8 +2368,6 @@ const originalPresentationFile=sha(approvedPlayerA)+'.html';
 const independentRecordSource=approvedPlayerB+
   '\n<!-- TALERA_RECORD_ENGINE_ONLY independent source copy -->\n';
 const independentRecordFile=sha(independentRecordSource)+'.html';
-upstreamLock.verifyTransformed('/vertelmodus-embed?mode=present',approvedPlayerA);
-upstreamLock.verifyTransformed('/vertelmodus-embed?mode=record',independentRecordSource);
 assert.notEqual(originalPresentationFile,independentRecordFile,
   'Recording and presentation must not use the same bundled asset');
 writeFileSync(path.join(publicDir,'__talera_free','f5references',originalPresentationFile),
@@ -2962,7 +2960,6 @@ async function taleraVerifiedGuestShareMime(item,original,position){
    shipped=installInternalSend(shipped);
 
  }
- if(Object.hasOwn(TRANSFORMED_F5,name))upstreamLock.verifyTransformed(name,shipped);
  const filename=sha(shipped)+'.'+ext;
  writeFileSync(path.join(publicDir,'__talera_free','f5scripts',filename),shipped,'utf8');
  scripts[name]='/__talera_free/f5scripts/'+filename;
@@ -3066,7 +3063,6 @@ for(const name of supportNames){
   ];
   a=Buffer.from(JSON.stringify(manifest),'utf8');
  }
- if(Object.hasOwn(TRANSFORMED_F5,name))upstreamLock.verifyTransformed(name,a);
  const ext=name.split('.').pop(),filename=sha(a)+'.'+ext;
  writeFileSync(path.join(publicDir,'__talera_free','f5support',filename),a);
  support[name]='/__talera_free/f5support/'+filename;

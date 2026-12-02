@@ -496,6 +496,37 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    assert.ok(coverBatch.state.frames>0&&coverBatch.state.maxPending===1,'Only one pending post-render native-cover scan per frame');
    assert.ok(coverBatch.state.loads>=6&&coverBatch.state.maxActiveAttempts<=2,'At most two active native load/capture attempts across the six original videos');
    assert.equal(coverBatchError,null,'All six original video tiles must show an actual decoded blue frame');
+   // Read-only failure diagnostics on the same synthetic six-video editor.
+   // No changed click, timeout, manifest, redirect, or success criterion.
+   const nav=[];
+   const onNavigate=frame=>{
+    if(frame===page.mainFrame()){
+     const url=new URL(frame.url());
+     nav.push({route:url.pathname,publishedExpected:url.searchParams.get('published')===manyVideos.id});
+    }
+   };
+   page.on('framenavigated',onNavigate);
+   await page.evaluate(()=>{
+    document.addEventListener('click',event=>{
+     if(event.target instanceof Element&&event.target.closest('#publish')){
+      try{sessionStorage.setItem('talera-ci-native-cover-save-click',JSON.stringify({trusted:event.isTrusted,disabled:!!document.querySelector('#publish')?.disabled}))}catch(_){}
+     }
+    },{capture:true,once:true});
+   });
+   const saveSnapshot=()=>page.evaluate(async ({id,keys})=>{
+    const b=document.getElementById('publish'),mem=window.TaleraMemories,locationBase={route:location.pathname,publishedExpected:new URLSearchParams(location.search).get('published')===id};
+    let click=null;try{click=JSON.parse(sessionStorage.getItem('talera-ci-native-cover-save-click')||'null')}catch(_){}
+    const state={...locationBase,click,gateway:!!mem?.blob,button:b?{disabled:b.disabled,busy:b.getAttribute('aria-busy')}:null};
+    if(!mem?.blob)return state;
+    try{
+     const data=await Promise.race([Promise.all([mem.blob('talera-v4-work:manifest'),mem.get(id)]),new Promise(resolve=>setTimeout(()=>resolve(null),3000))]);
+     if(!data)return {...state,dbReadTimedOut:true};
+     const [manifest,row]=data;
+     return {...state,pending:Array.isArray(manifest)?manifest.filter(g=>g.existing===id).length:null,
+      storyPresent:!!row,originalKeysIntact:!!row&&JSON.stringify(row.items?.map(i=>i.key))===JSON.stringify(keys)};
+    }catch(error){return {...state,dbError:String(error?.message||error).slice(0,200)}}
+   },manyVideos).catch(error=>({snapshotError:String(error?.message||error).slice(0,200)}));
+   try{
    await page.locator('#publish').click();
    await pollDb(async id=>{
     const mem=window.TaleraMemories;if(!mem?.blob)return false;
@@ -504,6 +535,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    // Wait for the real Save redirect, not only the earlier IndexedDB commit.
    // The test must not interrupt the product's own navigation.
    await page.waitForURL(url=>url.pathname==='/mijn-leven'&&url.searchParams.get('published')===manyVideos.id,{waitUntil:'domcontentloaded',timeout:20000});
+   }catch(error){
+    console.log('TALERA_EDITOR_NATIVE_COVER_SAVE_FAILURE',JSON.stringify({browser:browser.browserType().name(),nav:nav.slice(-10),
+     after:await saveSnapshot(),pageErrors:errors.slice(-6).map(e=>({message:e.message.slice(0,200),route:new URL(e.route).pathname})),
+     diagnosticOnly:true}));
+    throw error;
+   }finally{page.off('framenavigated',onNavigate)}
+
    await go('/tell');
   }
   // An existing story can be reopened before its Home decoder completed.

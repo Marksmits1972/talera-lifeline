@@ -119,6 +119,42 @@ function runnerMemoryDiagnostic(){
  return result;
 }
 
+// Diagnostic only after a failed original product playback: hold every
+// encoded video packet constant, change the container, and compare the
+// native decoder on the same existing /tv route. Never replaces the test.
+function remuxSameEncodedLargeVideo(generated,original){
+ const file=path.join(generated,'video-187500000-same-stream.mp4'),size=187500000;
+ assert.equal(statSync(original).size,size);
+ execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-i',original,'-map','0:v:0',
+  '-c','copy','-movflags','+faststart',file],{timeout:30000,stdio:'ignore'});
+ const encodedBytes=statSync(file).size;
+ assert.ok(encodedBytes>=185000000&&encodedBytes<=size-8,'Same-stream fixture must contain almost entirely encoded media');
+ const fd=openSync(file,'r+'),header=Buffer.alloc(8);
+ header.writeUInt32BE(size-encodedBytes,0);header.write('free',4);
+ try{writeSync(fd,header,0,8,encodedBytes);ftruncateSync(fd,size)}finally{closeSync(fd)}
+ assert.equal(statSync(file).size,size);
+ const packetHash=source=>execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-i',source,
+  '-map','0:v:0','-c','copy','-f','hash','-hash','sha256','-'],{timeout:30000,encoding:'utf8'}).trim();
+ const originalPacketHash=packetHash(original),remuxPacketHash=packetHash(file);
+ assert.match(originalPacketHash,/^SHA256=[a-f0-9]{64}$/i);
+ assert.equal(remuxPacketHash,originalPacketHash,'Container-only control must preserve the encoded video packets');
+ const decode=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-xerror','-i',file,'-f','null','-'],
+  {timeout:120000,encoding:'utf8',maxBuffer:4*1024*1024});
+ if(decode.error)throw decode.error;
+ assert.equal(decode.status,0,'Same-stream fixture full decode failed: '+decode.stderr);
+ return {file,encodedBytes,size,paddingBytes:size-encodedBytes,packetHash:remuxPacketHash};
+}
+async function diagnoseSameEncodedLargeVideo(page,origin,generated,original){
+ try{
+  const remux=remuxSameEncodedLargeVideo(generated,original);
+  const results=[];
+  for(const [format,file] of [['mov',original],['mp4',remux.file],['mp4',remux.file],['mov',original]])
+   results.push({format,probe:await diagnoseFreshNativeInput(page,origin,file),runner:runnerMemoryDiagnostic()});
+  console.log('TALERA_LARGE_NATIVE_SAME_STREAM_CONTAINER_COMPARISON',JSON.stringify({encodedBytes:remux.encodedBytes,
+   size:remux.size,paddingBytes:remux.paddingBytes,packetHash:remux.packetHash,results,diagnosticOnly:true}));
+ }catch(error){console.log('TALERA_LARGE_NATIVE_SAME_STREAM_CONTAINER_COMPARISON_ERROR',JSON.stringify({message:error.message.slice(0,200),diagnosticOnly:true}))}
+}
+
 // Additional diagnostic only: a second, fully decoded source of the same size
 // compares native playback across two encoding profiles without replacing the original acceptance test.
 function generateAlternateLargeVideo(generated){
@@ -437,6 +473,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
      reopenMs=performance.now()-start;
     }catch(error){reopenError=error.message.slice(0,160)}
     console.log('TALERA_187500000_REOPEN_PRODUCT_DIAGNOSTIC',JSON.stringify({webkit,reopenMs,reopenError,trace:await page.evaluate(()=>window.__taleraLargeNativeTrace||[]).catch(()=>[])}));
+    await diagnoseSameEncodedLargeVideo(page,origin,generated,large);
     await diagnoseAlternateLargeVideo(page,origin,generated,large);
    }
   }

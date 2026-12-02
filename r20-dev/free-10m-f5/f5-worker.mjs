@@ -14,7 +14,7 @@ import {passwordResetPage} from './f5-password-reset-page.mjs';
 import {GUEST_HOURS,GUEST_DURATION_HOURS,PREVIEW_LIMIT,validCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {handleSocialRequest} from '../free-10m-social-do/social-worker.mjs';
 import {
-  readSessionCookie,sessionCookie,shaHex,safeEqualHex,json,sameOrigin,body
+  readSessionCookie,sessionCookie,shaHex,safeEqualHex,json,sameOrigin,body,readBoundedBytes,readBoundedText
 } from '../free-10m-auth-pilot/auth-util.mjs';
 import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
@@ -788,8 +788,8 @@ async function legacyShareApi(request,env){
   if(m!=='POST')return deny(405,'Methode niet toegestaan');
   if(Number(request.headers.get('content-length')||0)>16500)
    return deny(413,'Herinnering te groot om te delen');
-  const raw=await request.text();
-  if(raw.length>16500)return deny(413,'Herinnering te groot om te delen');
+  let raw;try{raw=await readBoundedText(request,16500)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Herinnering te groot om te delen');throw e}
   let info;
   try{info=JSON.parse(raw)}catch{return deny(400,'Ongeldige aanvraag')}
   if(!info||info.consent!==true||!FREE_SHARE_ID.test(info.localMemoryId||''))
@@ -812,7 +812,7 @@ async function legacyShareApi(request,env){
   if(Number(request.headers.get('content-length')||0)>1000)
    return deny(413,'Aanvraag te groot');
   let payload;
-  try{const raw=await request.text();if(raw.length>1000)throw Error();
+  try{const raw=await readBoundedText(request,1000);
     payload=JSON.parse(raw)}catch{return deny(400,'Ongeldige aanvraag')}
   if(!payload||payload.consent!==true||!GUEST_HOURS.includes(Number(payload.hours)))
    return deny(400,'Toestemming of geldigheidsduur ontbreekt');
@@ -841,7 +841,8 @@ async function legacyShareApi(request,env){
   const hash=await shaHex(upload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
   if(!storyId)return deny(403,'Deze deellink hoort niet bij dit account');
-  const bytes=new Uint8Array(await request.arrayBuffer());
+  let bytes;try{bytes=await readBoundedBytes(request,limit)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Media te groot voor veilige tijdelijke deelopslag');throw e}
   if(!bytes.byteLength||bytes.byteLength>limit)
    return deny(413,'Media te groot voor veilige tijdelijke deelopslag');
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
@@ -862,7 +863,8 @@ async function legacyShareApi(request,env){
   const hash=await shaHex(posterUpload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
   if(!storyId)return deny(403,'Deze miniatuur hoort niet bij dit account');
-  const bytes=new Uint8Array(await request.arrayBuffer());
+  let bytes;try{bytes=await readBoundedBytes(request,1500000)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Video-miniatuur is te groot');throw e}
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
   try{await socialMemoryHome(env,storyId).saveSharePoster(actor.id,hash,
     Number(posterUpload[2]),mime,bytes)}
@@ -877,7 +879,8 @@ async function legacyShareApi(request,env){
   const hash=await shaHex(partUpload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
   if(!storyId)return deny(403,'Dit deelbestand hoort niet bij dit account');
-  const bytes=new Uint8Array(await request.arrayBuffer());
+  let bytes;try{bytes=await readBoundedBytes(request,1048576)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Een onderdeel is te groot');throw e}
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
   try{
    await socialMemoryHome(env,storyId).saveSharePart(actor.id,hash,
@@ -890,8 +893,8 @@ async function legacyShareApi(request,env){
   if(m!=='POST')return deny(405,'Methode niet toegestaan');
   if(Number(request.headers.get('content-length')||0)>30000)
    return deny(413,'Deeloverzicht te groot');
-  const raw=await request.text();
-  if(raw.length>30000)return deny(413,'Deeloverzicht te groot');
+  let raw;try{raw=await readBoundedText(request,30000)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Deeloverzicht te groot');throw e}
   const hash=await shaHex(finalize[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
   if(!storyId)return deny(403,'Dit deeloverzicht hoort niet bij dit account');
@@ -1004,7 +1007,9 @@ async function publicWhatsAppMemory(request,env){
   if(!gate.protected||request.method!=='POST'||!sameOrigin(request)||
      request.headers.get('content-type')!=='application/json'||!sessionHash)return deny(403,'Geen toegang');
   if(Number(request.headers.get('content-length')||0)>16)return deny(413,'Aanvraag te groot');
-  if(await request.text()!=='{}')return deny(400,'Ongeldige aanvraag');
+  let raw;try{raw=await readBoundedText(request,16)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Aanvraag te groot');throw e}
+  if(raw!=='{}')return deny(400,'Ongeldige aanvraag');
   const claimed=await home.browserGate(hash,sessionHash,true);
   return json({ok:claimed.allowed===true},claimed.allowed?200:409);
  }
@@ -1146,8 +1151,8 @@ async function publicGuestFeedback(request,env){
  let payload={};
  if(action!=='feedback'){
   if(Number(request.headers.get('content-length')||0)>2400)return guestDeny(413,'guest.api.headerTooLarge');
-  const raw=await request.text();
-  if(raw.length>2400)return guestDeny(413,'guest.api.bodyTooLarge');
+  let raw;try{raw=await readBoundedText(request,2400)}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return guestDeny(413,'guest.api.bodyTooLarge');throw e}
   try{payload=JSON.parse(raw)}catch{return guestDeny(400,'guest.api.invalidJson')}
   if(!payload||typeof payload!=='object'||Array.isArray(payload))
    return guestDeny(400,'guest.api.invalidObject');

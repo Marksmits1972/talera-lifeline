@@ -222,6 +222,7 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-social-index.test.mjs
           node --test r20-dev/free-10m-f5/f5-retire-legacy-social-demo.test.mjs
           node --test r20-dev/free-10m-f5/f5-upstream-source-lock.test.mjs
+          node --test r20-dev/free-10m-auth-pilot/auth-util.test.mjs
           node --test r20-dev/free-10m-f5/f5-ad-engine.test.mjs
           node --test r20-dev/free-10m-f5/tests/f5-tv-page.test.mjs r20-dev/free-10m-f5/tests/f5-tv-pairing.test.mjs r20-dev/free-10m-f5/tests/f5-tv-peer.test.mjs r20-dev/free-10m-f5/tests/f5-tv-presentation.test.mjs
       - name: Archive allowlisted anonymous software outputs and bind to exact commit

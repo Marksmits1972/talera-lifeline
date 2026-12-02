@@ -2,7 +2,7 @@
 // QA authentication only: not a replacement for official TALERA sessions.
 // NO production social / account D1 and NO customer media are linked.
 import {GUEST_HOURS,GUEST_DURATION_HOURS} from './guest-preview-policy.mjs';
-import {shaHex,safeEqualHex} from '../free-10m-auth-pilot/auth-util.mjs';
+import {shaHex,safeEqualHex,readBoundedText} from '../free-10m-auth-pilot/auth-util.mjs';
 import {verifyStoryId,verifyAccountId,FreeSocialMemory,FreeSocialSharePointer} from './social-objects.mjs';
 export {FreeSocialMemory,FreeSocialSharePointer} from './social-objects.mjs';
 
@@ -27,10 +27,7 @@ async function shareHash(req){
  return /^[a-f0-9]{64}$/.test(token||'')?shaHex(token):null;
 }
 async function parse(req){
- const length=Number(req.headers.get('content-length')||0);
- if(length>4096)throw Error('BODY_TOO_LARGE');
- const raw=await req.text();
- if(raw.length>4096)throw Error('BODY_TOO_LARGE');
+ const raw=await readBoundedText(req,4096);
  return raw?JSON.parse(raw):{};
 }
 function testNamespace(env,name){

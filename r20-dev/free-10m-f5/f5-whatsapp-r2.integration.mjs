@@ -32,6 +32,13 @@ async function req(method,route,{cookie,body,mime='application/json',headers={}}
  return worker.dispatchFetch(origin+route,{method,headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.11',...(cookie?{cookie}:{}),...(body===undefined?{}:{'content-type':mime}),...headers},
   body:body===undefined?undefined:mime==='application/json'?JSON.stringify(body):body,redirect:'manual'});
 }
+// Synthetic bounded-input regression on the same local Worker. The stream
+// deliberately has no declared Content-Length; it contains no account data.
+async function oversized(route,max,{cookie,mime='application/json'}={}){
+ const body=new ReadableStream({start(controller){controller.enqueue(new Uint8Array(max+1));controller.close()}});
+ const r=await worker.dispatchFetch(origin+route,{method:'POST',headers:{origin,'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.11','content-type':mime,...(cookie?{cookie}:{})},body,duplex:'half',redirect:'manual'});
+ return r.status;
+}
 async function ok(r){assert.equal(r.status,200,(await r.clone().text()).slice(0,400));return r}
 async function account(suffix){
  const r=await ok(await req('POST','/api/register',{body:{email:'r2-'+nonce+suffix+'@example.invalid',username:'r2'+nonce+suffix,displayName:'Synthetic owner',password:'Synthetic_R2_Test_123456!',birthDate:'1974-04-02'}}));
@@ -46,10 +53,11 @@ async function create(cookie,local){
 const photo=Uint8Array.from([255,216,42,255,217]),audio=Uint8Array.of(3,4,5),poster=Uint8Array.of(8,7,6);
 const video=Uint8Array.from({length:1048576},(_,i)=>i&255);
 const item=(kind,mime,parts)=>({kind,mime,size:parts.reduce((n,x)=>n+x.length,0),parts:parts.length,hashes:parts.map(sha)});
-async function claim(link){
+async function claim(link,probe=false){
  const entry=await ok(await req('GET',link.route));
  const cookie=/__Host-talera_g_[a-f0-9]{24}=[a-f0-9]{64}/.exec(entry.headers.get('set-cookie')||'')?.[0];
  assert.ok(cookie);assert.match(entry.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
+ if(probe)assert.equal(await oversized(link.route+'/claim',16,{cookie}),413);
  await ok(await req('POST',link.route+'/claim',{cookie,body:{}}));return cookie;
 }
 async function matched(link,part,cookie,bytes){
@@ -73,10 +81,20 @@ try {
   }
  }
  console.log('TALERA_RETIRED_LOCAL_RESET_REAL_WORKER_ROUTES_PASS');
+ // Oversized streams fail before valid storage/registration; normal valid
+ // requests immediately following them still work.
+ assert.equal(await oversized('/api/login',16000),400);
+ assert.equal(await oversized('/api/pwa/memory-link',16500,{cookie:owner}),413);
  const old=await create(owner,'old-'+nonce);
+ assert.equal(await oversized(old.upload+'/photo-full',1800000,{cookie:owner,mime:'image/jpeg'}),413);
+ assert.equal(await oversized(old.upload+'/poster/0',1500000,{cookie:owner,mime:'image/jpeg'}),413);
+ assert.equal(await oversized(old.upload+'/media/0/0',1048576,{cookie:owner,mime:'image/jpeg'}),413);
+ assert.equal(await oversized(old.upload+'/manifest',30000,{cookie:owner}),413);
  await ok(await req('POST',old.upload+'/media/0/0',{cookie:owner,mime:'image/jpeg',body:photo}));
  await ok(await req('POST',old.upload+'/manifest',{cookie:owner,body:{version:1,items:[item('photo','image/jpeg',[photo])],narrationCues:[],narrationDurationMs:0}}));
- const oldGuest=await claim(old);await matched(old,'/media/0/0',oldGuest,photo);
+ const oldGuest=await claim(old,true);await matched(old,'/media/0/0',oldGuest,photo);
+ assert.equal(await oversized(old.route+'/heart',2400,{cookie:oldGuest}),413);
+ console.log('TALERA_LOCAL_STREAM_BYTE_LIMITS_PASS',JSON.stringify({routes:8,normalClaimAndExactMediaPreserved:true,synthetic:true}));
  await stop();await start('r2');
  await matched(old,'/media/0/0',oldGuest,photo);
  const fresh=await create(owner,'r2-'+nonce),t=performance.now(),before=requests;

@@ -1,22 +1,12 @@
 // One existing F5 Worker, two existing account/memory DO namespaces.
 // Internal share IDs are locators, NEVER capabilities; every media request
 // requires the current recipient session, account-local inbox, and live ACL.
-import {validAccountId,shaHex,json,sameOrigin} from '../free-10m-auth-pilot/auth-util.mjs';
+import {validAccountId,shaHex,json,sameOrigin,readBoundedBytes} from '../free-10m-auth-pilot/auth-util.mjs';
 const H=/^[a-f0-9]{64}$/,LOCAL=/^[A-Za-z0-9_.:-]{8,160}$/;
 const is=(re,v)=>typeof v==='string'&&re.test(v);
 const fields=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===k.split(',').sort().join(',');
 const bad=(status=409,reason='unavailable')=>json({ok:false,reason},status);
-async function readBounded(req,max){
- const expected=Number(req.headers.get('content-length')||0);
- if(expected>max)throw Error('REQUEST_TOO_LARGE');
- const reader=req.body?.getReader();
- if(!reader)return new Uint8Array();
- const chunks=[];let size=0;
- try{
-  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error('REQUEST_TOO_LARGE')}chunks.push(value)}
- }finally{reader.releaseLock()}
- const bytes=new Uint8Array(size);let n=0;for(const chunk of chunks){bytes.set(chunk,n);n+=chunk.length}return bytes;
-}
+const readBounded=(req,max)=>readBoundedBytes(req,max,'REQUEST_TOO_LARGE');
 const boundedJson=async req=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBounded(req,65536)));
 const group=async (list,fn)=>{
  const result=[];for(let i=0;i<list.length;i+=20)result.push(...await Promise.all(list.slice(i,i+20).map(fn)));return result;

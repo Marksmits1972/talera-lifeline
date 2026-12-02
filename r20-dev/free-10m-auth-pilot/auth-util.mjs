@@ -65,9 +65,37 @@ export function json(data,status=200){
  }});
 }
 export function sameOrigin(req){return req.headers.get('origin')===new URL(req.url).origin}
+// Accumulate no more than the existing byte budget, even when
+// Content-Length is absent or inaccurate. Discard an oversized chunk.
+export async function readBoundedBytes(req,max,errorCode='BODY_TOO_LARGE'){
+ if(!Number.isSafeInteger(max)||max<0)throw Error('INVALID_BODY_LIMIT');
+ if(Number(req.headers.get('content-length')||0)>max)throw Error(errorCode);
+ const reader=req.body?.getReader();
+ if(!reader)return new Uint8Array();
+ // A bounded growing buffer also avoids one retained object per tiny chunk.
+ let bytes=new Uint8Array(Math.min(max,4096)),size=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if(value.byteLength>max-size){
+    // Cleanup is best effort; cancellation must not postpone rejection.
+    void reader.cancel(errorCode).catch(()=>undefined);
+    throw Error(errorCode);
+   }
+   const next=size+value.byteLength;
+   if(next>bytes.byteLength){
+    const grown=new Uint8Array(Math.min(max,Math.max(next,bytes.byteLength*2)));
+    grown.set(bytes.subarray(0,size));bytes=grown;
+   }
+   bytes.set(value,size);size=next;
+  }
+ }finally{reader.releaseLock()}
+ return size===bytes.byteLength?bytes:bytes.slice(0,size);
+}
+export async function readBoundedText(req,max){
+ return new TextDecoder().decode(await readBoundedBytes(req,max));
+}
 export async function body(req){
- if(Number(req.headers.get('content-length')||0)>16000)throw Error('BODY_TOO_LARGE');
- const text=await req.text();
- if(text.length>16000)throw Error('BODY_TOO_LARGE');
- return JSON.parse(text);
+ return JSON.parse(await readBoundedText(req,16000));
 }

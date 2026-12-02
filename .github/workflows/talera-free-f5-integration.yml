@@ -179,7 +179,7 @@ jobs:
 
   f5_candidate_package:
     name: Build and archive the exact TALERA Free candidate once
-    if: ${{ github.event.head_commit.message != 'prepare-TALERA-R2-version-pair-no-deploy-20261202' && github.event.head_commit.message != 'publish-owner-approved-exact-TALERA-R2-TV-existing-origin-20261202' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
+    if: ${{ github.event.head_commit.message != 'prepare-TALERA-R2-version-pair-no-deploy-20261202' && github.event.head_commit.message != 'verify-live-TALERA-R2-TV-exact-read-only-20261202' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     permissions:
@@ -2657,99 +2657,63 @@ jobs:
 
 
   prepare_whatsapp_r2_version_pair_no_deploy:
-    name: Publish exact owner-approved R2 and TV on existing QA origin
-    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'publish-owner-approved-exact-TALERA-R2-TV-existing-origin-20261202' }}
+    name: Verify live exact R2 and TV and compatible recovery (read-only)
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'verify-live-TALERA-R2-TV-exact-read-only-20261202' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 10
     concurrency:
       group: talera-free-f5-storage-only-iphone-qa-20261109
       cancel-in-progress: false
     permissions:
       contents: read
-      actions: read
-    env:
-      F5_TESTED_SOURCE_SHA: fed25106edd0e04884e4c5f4f7e2f4786f4b1eda
-      F5_TESTED_ARCHIVE_SHA256: 79ea2c951cdb4f899fd26888bae91f276b6782b9b457b18a295958f7ae9d8391
-      F5_TESTED_ZIP_SHA256: 6227e5c2527f3e2c79399ffc82eacbd7e9e8731d74775aedf6d8bba174888ba9
-      F5_TESTED_RUN_ID: '46871487820'
-      F5_TESTED_ARTIFACT_ID: '15599210341'
-      F5_EXPECTED_DEPLOYMENT_ID: 814e67b6-138b-4f8e-98ee-884dc1f03714
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Guard workflow-only activation and verify exact tested source and immutable candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 5c06b37094dd4e9c9956239cfc11e8644e1d6d3e
-          test "$(git rev-parse HEAD^^)" = "$F5_TESTED_SOURCE_SHA"
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/talera-free-f5-integration.yml
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46876403397" --jq '.head_sha+" "+.status+" "+.conclusion')" = "5c06b37094dd4e9c9956239cfc11e8644e1d6d3e completed success"
-          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
-          node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-candidate
-      - name: Verify both prepared versions, activate exact R2 version once and verify compatible recovery
+      - name: Confirm live deployment identity and recovery without any state change
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3bce281b512d164387d6d9c9f6360efaef1d68ed
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/talera-free-f5-integration.yml
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import {execFileSync} from 'node:child_process';
-          import {WORKER,ACTIVE_VERSION,verifyR2VersionPair} from './r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs';
+          import {WORKER,ACTIVE_VERSION,assertR2ReleaseBindings,verifyR2VersionPair} from './r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs';
           const e=process.env,account=String(e.CLOUDFLARE_ACCOUNT_ID||'').trim();
           assert.equal(account,'6a396704721632d6d1889be48213c3a0');
-          assert.ok(e.CLOUDFLARE_API_TOKEN&&e.GH_TOKEN);
-          const root='/workers/scripts/'+WORKER, path=root+'/deployments';
-          const branch=()=>assert.equal(execFileSync('gh',['api','repos/'+e.GITHUB_REPOSITORY+'/git/ref/heads/'+e.GITHUB_REF_NAME,'--jq','.object.sha'],{encoding:'utf8'}).trim(),e.GITHUB_SHA,'Shared source changed');
-          const request=async(method,path,body,jurisdiction)=>{
-            assert.ok(method==='GET'||(method==='POST'&&path===root+'/deployments'&&!jurisdiction));
+          assert.ok(e.CLOUDFLARE_API_TOKEN);
+          const root='/workers/scripts/'+WORKER;
+          const api=async(method,path,body,jurisdiction)=>{
+            assert.equal(method,'GET');assert.equal(body,undefined);
             const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+path,
-              {method,headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,...(jurisdiction?{'cf-r2-jurisdiction':jurisdiction}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(60000)});
-            const j=await r.json();assert.ok(r.ok&&j.success,'Cloudflare '+method+' '+path+' HTTP '+r.status+'; check live state before any retry');
-            return j.result;
+              {headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN,...(jurisdiction?{'cf-r2-jurisdiction':jurisdiction}:{})},signal:AbortSignal.timeout(30000)});
+            const j=await r.json();assert.ok(r.ok&&j.success,'Read-only Cloudflare check HTTP '+r.status);return j.result;
           };
-          const api=(method,p,body,jurisdiction)=>{assert.equal(method,'GET');assert.equal(body,undefined);return request(method,p,body,jurisdiction)};
-          const intent={candidateSha:e.F5_TESTED_SOURCE_SHA,archiveSha256:e.F5_TESTED_ARCHIVE_SHA256,
-            r2Version:'a6453416-9749-4b20-a5ac-838766af6d17',legacyVersion:'73700c39-13b9-426a-97ad-d72e509236ad',expectedDeploymentId:e.F5_EXPECTED_DEPLOYMENT_ID};
-          branch();
-          const plan=await verifyR2VersionPair(api,intent);
-          assert.equal(plan.workerDeployed,false);
-          assert.equal(plan.expectedActive,ACTIVE_VERSION);
-          assert.deepEqual(plan.deployment,{strategy:'percentage',versions:[{version_id:intent.r2Version,percentage:100}]});
-          console.log('TALERA_R2_TV_SWITCH_GATE_PASS',JSON.stringify(plan));
-          branch();
-          const live=(await api('GET',path)).deployments[0];
-          assert.equal(live.id,intent.expectedDeploymentId);
-          assert.deepEqual(live.versions,[{version_id:ACTIVE_VERSION,percentage:100}]);
-          // One authorized mutation only. No rebuild, upload, deletion or settings change.
-          const deployment=await request('POST',path,{...plan.deployment,annotations:{'workers/message':'Owner approved exact TALERA R2 and TV controlled QA activation from '+intent.candidateSha}});
-          assert.match(deployment.id,/^[a-f0-9-]{36}$/);
-          assert.deepEqual(deployment.versions,plan.deployment.versions);
-          console.log('TALERA_R2_TV_DEPLOYMENT_ACCEPTED',JSON.stringify({id:deployment.id,versions:deployment.versions}));
-          let actual;
-          for(let n=0;n<12;n++){
-            actual=(await api('GET',path)).deployments[0];
-            if(actual.id===deployment.id)break;
-            assert.equal(actual.id,intent.expectedDeploymentId,'Unexpected concurrent deployment; inspect');
-            await new Promise(resolve=>setTimeout(resolve,1500));
+          const intent={candidateSha:'fed25106edd0e04884e4c5f4f7e2f4786f4b1eda',archiveSha256:'79ea2c951cdb4f899fd26888bae91f276b6782b9b457b18a295958f7ae9d8391',
+            r2Version:'a6453416-9749-4b20-a5ac-838766af6d17',legacyVersion:'73700c39-13b9-426a-97ad-d72e509236ad',expectedDeploymentId:'86e5b81d-0489-4255-b963-c81905947d5d',phase:'recover'};
+          const base=await api('GET',root+'/versions/'+ACTIVE_VERSION);
+          for(const [mode,id] of [['legacy',intent.legacyVersion],['r2',intent.r2Version]]){
+            const v=await api('GET',root+'/versions/'+id);assertR2ReleaseBindings(base.resources.bindings,v.resources.bindings,mode);
           }
-          assert.equal(actual.id,deployment.id);
-          assert.deepEqual(actual.versions,plan.deployment.versions);
-          const recovery=await verifyR2VersionPair(api,{...intent,expectedDeploymentId:deployment.id,phase:'recover'});
-          assert.deepEqual(recovery.deployment,plan.compatibleRecovery);
+          const recovery=await verifyR2VersionPair(api,intent);
           assert.equal(recovery.expectedActive,intent.r2Version);
-          console.log('TALERA_R2_TV_LIVE_VERIFIED',JSON.stringify({deployment:deployment.id,active:intent.r2Version,compatibleRecovery:intent.legacyVersion,activeBindings:20,workerDeployed:true,physicalDeviceAccepted:false}));
+          assert.deepEqual(recovery.deployment,{strategy:'percentage',versions:[{version_id:intent.legacyVersion,percentage:100}]});
+          console.log('TALERA_R2_TV_LIVE_READ_ONLY_RECONCILED',JSON.stringify({deployment:intent.expectedDeploymentId,active:intent.r2Version,recovery:intent.legacyVersion,activeBindings:20,workerDeployed:true,newMutation:false,physicalDeviceAccepted:false}));
+          const origin='https://talera-free-f5-storage-qa-20261109.mark-a39.workers.dev';
+          for(const path of ['/mijn-leven','/api/version','/tv']){
+            const res=await fetch(origin+path,{redirect:'manual',signal:AbortSignal.timeout(30000)});
+            assert.ok(res.status<500,'Existing origin returned '+res.status+' on '+path);
+            console.log('TALERA_LIVE_ROUTE_READ_ONLY_STATUS',JSON.stringify({path,status:res.status}));
+          }
           NODE
 
   prepare_private_whatsapp_r2_no_deploy:

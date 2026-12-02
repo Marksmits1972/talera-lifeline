@@ -67,6 +67,22 @@ async function matched(link,part,cookie,bytes){
 try {
  await start('legacy');
  const owner=await account('a'),other=await account('b');
+ // Historical QA entrypoints remain retired for both signed-out and
+ // synthetic authenticated browsers. They cannot issue access cookies.
+ for(const route of ['/__f5/start','/__f5/entry'])for(const cookie of [undefined,owner,other]){
+  const redirect=await req('GET',route,{cookie});
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),'/mijn-leven');
+  assert.equal(redirect.headers.get('cache-control'),'no-store');
+  assert.equal(redirect.headers.get('set-cookie'),null);
+  for(const method of ['HEAD','POST']){
+   const denied=await req(method,route,{cookie,body:method==='POST'?{}:undefined});
+   assert.equal(denied.status,410);
+   assert.equal(denied.headers.get('location'),null);
+   assert.equal(denied.headers.get('set-cookie'),null);
+  }
+ }
+ console.log('TALERA_RETIRED_QA_ACCESS_ROUTES_PASS');
  // The same real local Worker must reject retired cleanup routes before
  // loading either public or private Home, regardless of account or method.
  for(const route of ['/mijn-leven?wis-alle-verhalen=nu',

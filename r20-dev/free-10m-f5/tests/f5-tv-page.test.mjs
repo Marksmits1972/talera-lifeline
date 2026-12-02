@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiverPage,installTvMenu,attachTvController} from '../f5-tv-page.mjs';
 const baseOriginal='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>const active={id:"m1"};let controls=[];const currentMemory=()=>active,ordinaryMemory=()=>true,ordinaryPhotoEligible=()=>true,clearOrdinaryUserPause=()=>controls.push("clear"),showPhoto=(m,i,manual)=>controls.push([m.id,i,manual]),scheduleAuto=m=>controls.push(["resume",m.id]);  function ordinarySoundHint(show){}</script><script></script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
 // Minimal exact source boundaries used by the authentic generated presenter.
@@ -137,4 +138,60 @@ test('TV frame uses only the approved receiver audio, leaves it in the parent an
  const missing=frame({__taleraTvTakeLibrary:()=>library}).context;
  assert.throws(()=>vm.runInContext('fixtureAudio()',missing),/TV_SHARED_AUDIBLE_UNAVAILABLE/);
  assert.throws(()=>renderTvPresentationFrame(original.replace('layer.appendChild(audio);s.audio=audio;','return;')),/TV_SHARED_AUDIBLE_SOURCE_DRIFT/);
+});
+
+test('receiver retires the actual session audio and revokes source URLs even if currentSrc stays stale',async()=>{
+ const source=readFileSync(new URL('../f5-tv-ui.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('function receiverUi(){'),end=source.indexOf('function controllerUi(){');
+ assert.ok(start>=0&&end>start,'Actual receiver source boundary');
+ class Node {
+  constructor(tag){this.tagName=tag;this.children=[];this.handlers=new Map();this.attrs=new Map();this.style={};this.paused=true;this.ended=false;this.currentSrc='';this.plays=0;this.contentWindow={}}
+  addEventListener(name,fn){this.handlers.set(name,fn)}
+  async fire(name){await this.handlers.get(name)?.({isTrusted:true})}
+  appendChild(node){node.parent=this;this.children.push(node);return node}
+  append(node){this.appendChild(node)}
+  remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}}
+  get isConnected(){return !!this.parent}
+  set src(value){this.attrs.set('src',value);this.currentSrc=value}
+  get src(){return this.attrs.get('src')??''}
+  getAttribute(name){return this.attrs.get(name)??null}
+  hasAttribute(name){return this.attrs.has(name)}
+  removeAttribute(name){this.attrs.delete(name)}
+  pause(){this.paused=true}
+  play(){this.paused=false;this.plays++;return Promise.resolve()}
+  // Deliberately model a browser that keeps the historical currentSrc string.
+  load(){}
+  querySelectorAll(){return []}
+ }
+ const body=new Node('body'),nodes=Object.fromEntries(['status','qr','code','confirm','start','stop','stage','wait'].map(n=>['talera-tv-'+n,new Node(n)]));
+ const revoked=new Set(),library={},labels=()=>Array.from({length:16},(_,i)=>'label'+i);
+ let callbacks,serial=0;
+ const session={approved:false,close(){this.approved=false;callbacks.onClosed()}};
+ const ctx=vm.createContext({document:{body,addEventListener(){}},addEventListener(){},labels,el:tag=>new Node(tag),by:id=>nodes[id],
+  Blob,setTimeout,clearTimeout,URL:{createObjectURL:()=> 'blob:prime-'+(++serial),revokeObjectURL:url=>revoked.add(url)},
+  openTvPresentationReceiver:async options=>(callbacks=options,session),drawTvPairingQR(){}});
+ vm.runInContext('window=globalThis',ctx);
+ vm.runInContext(source.slice(start,end)+'\nreceiverUi();',ctx);
+ assert.equal(body.children.length,0,'No receiver audio before explicit confirmation');
+ await nodes['talera-tv-start'].fire('click');
+ callbacks.onVerification('123456',()=>{session.approved=true;callbacks.onReady(library);callbacks.onSelection()});
+ await nodes['talera-tv-confirm'].fire('click');
+ await new Promise(resolve=>setImmediate(resolve));
+ const audio=body.children[0],stage=nodes['talera-tv-stage'],first=stage.children[0];
+ assert.equal(audio.tagName,'audio');assert.equal(audio.plays,1);
+ assert.ok(revoked.has('blob:prime-1'));assert.equal(audio.hasAttribute('src'),false);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow),audio);
+ audio.src='blob:memory-one';audio.paused=false;callbacks.onSelection();
+ const second=stage.children[0];
+ assert.notEqual(first,second);assert.equal(first.isConnected,false);
+ assert.equal(body.children[0],audio,'Keep the same native element across active memories');
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow),null);
+ assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow),audio);
+ assert.ok(revoked.has('blob:memory-one'));assert.equal(audio.paused,true);assert.equal(audio.hasAttribute('src'),false);
+ audio.src='blob:memory-two';audio.paused=false;
+ await nodes['talera-tv-stop'].fire('click');
+ assert.ok(revoked.has('blob:memory-two'));assert.equal(audio.paused,true);
+ assert.equal(audio.hasAttribute('src'),false);assert.equal(audio.isConnected,false);
+ assert.equal(body.children.length,0);assert.equal(stage.children.length,0);
+ assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow),null);
 });

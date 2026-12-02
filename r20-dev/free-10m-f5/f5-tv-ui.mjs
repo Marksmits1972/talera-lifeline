@@ -19,18 +19,31 @@ function receiverUi(){
  // WebKit grants audible playback per native media element. Keep the one
  // existing shared output in this receiver document for the whole approved
  // session, even though each private projection frame is replaced.
- const audible=el('audio');audible.id='talera-f5-shared-audio';audible.preload='auto';audible.playsInline=true;
- audible.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
- document.body.appendChild(audible);
+ let audible=null;
+ function ensureAudible(){
+  if(!audible){
+   audible=el('audio');audible.id='talera-f5-shared-audio';audible.preload='auto';audible.playsInline=true;
+   audible.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+   document.body.appendChild(audible);
+  }
+  return audible;
+ }
  const clearAudible=()=>{
+  if(!audible)return;
+  // Do not rely on currentSrc becoming empty in every browser after load().
+  // Revoke the exact old Blob URLs before dropping the native resource.
+  const urls=new Set([audible.getAttribute('src'),audible.currentSrc]);
   audible.onplay=audible.onpause=audible.onended=audible.ontimeupdate=audible.onloadedmetadata=
    audible.onplaying=audible.onseeking=audible.onseeked=audible.onerror=null;
   audible.pause();audible.removeAttribute('src');audible.load();
+  for(const url of urls)if(typeof url==='string'&&url.startsWith('blob:'))URL.revokeObjectURL(url);
  };
- const clearFrame=()=>{paused=[];const previous=frame;frame=null;previous?.remove();clearAudible();stage.hidden=true;wait.hidden=false};
+ const clearFrame=()=>{paused=[];const previous=frame;frame=null;clearAudible();previous?.remove();stage.hidden=true;wait.hidden=false};
+ const retireAudible=()=>{const previous=audible;audible=null;previous?.remove()};
  // A short zero-amplitude PCM WAV allows the actual receiver confirmation
  // click to request playback of this element, without user data or sound.
  function primeAudible(){
+  ensureAudible();
   const samples=800,buf=new ArrayBuffer(44+samples*2),view=new DataView(buf);
   const ascii=(at,value)=>{for(let i=0;i<value.length;i++)view.setUint8(at+i,value.charCodeAt(i))};
   ascii(0,'RIFF');view.setUint32(4,buf.byteLength-8,true);ascii(8,'WAVE');ascii(12,'fmt ');
@@ -45,7 +58,7 @@ function receiverUi(){
   // priming; the unchanged existing media-surface gesture recovery can act.
   return {url,done:Promise.race([play,new Promise(resolve=>{timer=setTimeout(resolve,1500)})]).catch(()=>{}).finally(()=>clearTimeout(timer))};
  }
- const reset=(message=t[15])=>{library=null;confirmation=null;clearFrame();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
+ const reset=(message=t[15])=>{library=null;confirmation=null;clearFrame();retireAudible();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
  // Only this one currently attached presentation iframe gets the active
  // read-only projection. A standalone visit has no authorized library.
  Object.defineProperty(window,'__taleraTvTakeLibrary',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?library:null});
@@ -68,7 +81,7 @@ function receiverUi(){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo'){
      const gesture=w.__taleraOrdinaryPhotoGesture;if(gesture?.begin(m.id)){gesture.pause(m.id);gesture.end(m.id)}
     }
-    paused=[...d.querySelectorAll('audio,video'),audible].filter(v=>!v.paused&&!v.ended);
+    paused=[...d.querySelectorAll('audio,video'),audible].filter(v=>v&&!v.paused&&!v.ended);
     for(const media of paused)media.pause();
    }else if(name==='resume'){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo')w.__taleraTvOrdinaryControl?.resume(m.id);

@@ -17,6 +17,11 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   // handling of a rejected play promise for the product: return it unchanged.
   await receiver.addInitScript(()=>{
    if(!['/tv','/tv/present'].includes(location.pathname))return;
+   if(location.pathname==='/tv'){
+    const revoked=new Set();window.__taleraTvTestRevoked=revoked;
+    const revoke=URL.revokeObjectURL;
+    URL.revokeObjectURL=function(value){revoked.add(value);return revoke.call(this,value)};
+   }
    const trace=[];window.__taleraTvTestMediaTrace=trace;
    const state=m=>({tag:m.tagName,id:m.id||null,cls:m.className||null,paused:m.paused,
     muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,
@@ -250,6 +255,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   }
   assert.equal(await narrated.evaluate(()=>document.querySelectorAll('#talera-f5-shared-audio').length),0,'No second audio element in the frame');
   assert.notEqual(await tv.evaluate(()=>window.__taleraTvTestAudible.currentSrc),oldAudibleSource,'Previous memory audio source was replaced');
+  assert.equal(await tv.evaluate(url=>window.__taleraTvTestRevoked.has(url),oldAudibleSource),true,'Previous native audio Blob URL was explicitly revoked');
   assert.equal(await narrated.evaluate(async()=>{
    const a=window.__taleraF5SharedAudible.get();
    const bytes=await (await fetch(a.currentSrc)).arrayBuffer();
@@ -279,9 +285,26 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   console.log('TALERA_TV_FULL_NARRATION_CYCLE_ORIGINAL_SOUND_PASS');
   assert.ok(post.filter(p=>p.url==='/api/tv-pairing').every(p=>p.bytes<=16000));
   assert.equal(post.filter(p=>p.paired&&p.url==='/api/tv-pairing').length,0,'Presentation sends no central signalling traffic after pairing');
+  const lastAudibleSource=await tv.evaluate(()=>window.__taleraTvTestAudible.currentSrc);
+  assert.ok(lastAudibleSource.startsWith('blob:'));
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Stoppen'}).click();
   await tv.locator('#talera-tv-stage iframe').waitFor({state:'detached',timeout:20000});
-  await tv.waitForFunction(()=>{const a=window.__taleraTvTestAudible;return a?.isConnected&&a.paused&&!a.hasAttribute('src')&&!a.currentSrc&&window.__taleraTvTakeAudible(window)===null});
+  try{
+   await tv.waitForFunction(url=>{const a=window.__taleraTvTestAudible;
+    return a&&!a.isConnected&&a.paused&&!a.hasAttribute('src')&&
+     document.querySelectorAll('#talera-f5-shared-audio').length===0&&
+     window.__taleraTvTestRevoked.has(url)&&window.__taleraTvTakeAudible(window)===null;
+   },lastAudibleSource,{timeout:15000});
+  }catch(error){
+   console.error('TALERA_TV_DISCONNECT_AUDIO_DIAGNOSTIC',JSON.stringify(await tv.evaluate(url=>{
+    const a=window.__taleraTvTestAudible;
+    return {connected:a?.isConnected,paused:a?.paused,hasSrc:a?.hasAttribute('src'),
+     browserStillReportsOldCurrentSrc:a?.currentSrc===url,revoked:window.__taleraTvTestRevoked.has(url),
+     nodeCount:document.querySelectorAll('#talera-f5-shared-audio').length,bridgeClosed:window.__taleraTvTakeAudible(window)===null};
+   },lastAudibleSource)));
+   throw error;
+  }
+  console.log('TALERA_TV_DISCONNECT_NATIVE_AUDIO_RETIRED_SOURCE_REVOKED_PASS');
   assert.deepEqual(await phone.evaluate(async()=> (await window.TaleraMemories.list()).map(r=>r.id).sort()),[fixtures.id,fixtures.other,fixtures.videoId,fixtures.narratedId].sort());
   assert.equal(await tv.evaluate(async()=> (await indexedDB.databases()).length),0,'Receiver has no persistent library');
   console.log('TALERA_TV_ACTUAL_BROWSER_PASS',{samePackage:true,qrDecoded:true,bothApprovals:true,activeMemoryOnly:true,nativeBlob:true,disconnected:true,realDevicesAccepted:false});

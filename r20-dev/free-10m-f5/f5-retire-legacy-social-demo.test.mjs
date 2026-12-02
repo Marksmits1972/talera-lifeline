@@ -5,7 +5,7 @@ import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
-import {retireLegacySocialDemo,keptNavigation,legacyDemoAsset} from './f5-retire-legacy-social-demo.mjs';
+import {retireLegacySocialDemo,keptNavigation,legacyDemoAsset,retireLegacyTellPrototype,keptTellLayout} from './f5-retire-legacy-social-demo.mjs';
 import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 
@@ -67,6 +67,53 @@ test('legacy asset is absent from both public directory and allow-list; scan eve
     const content=readFileSync(file,'utf8');
     assert.doesNotMatch(content,/id="v25-social-script"|\/api\/v25\/social\/|\bsocialDemo\b/,file);
     assert.ok(!content.includes(legacyDemoAsset),file);
+   }
+  }
+ }
+ inspect(root);
+});
+
+const oldTellTag=source('/tell').match(/<script id=talera-editor-share-controller>[\s\S]*?<\/script>/)[0];
+test('exact raw editor retires only the verified historical controller',()=>{
+ const raw=source('/tell');
+ const cleaned=retireLegacyTellPrototype(raw);
+ assert.equal(cleaned,raw.replace(oldTellTag,()=>keptTellLayout));
+ assert.equal(cleaned.replace(keptTellLayout,()=>oldTellTag),raw);
+ assert.ok(Buffer.byteLength(oldTellTag)-Buffer.byteLength(keptTellLayout)>63000);
+});
+test('editor source drift, absence, duplication and repeated transformation all fail closed',()=>{
+ const raw=source('/tell');
+ assert.throws(()=>retireLegacyTellPrototype(raw.replace(oldTellTag,'')),/MARKER_DRIFT/);
+ assert.throws(()=>retireLegacyTellPrototype(raw.replace(oldTellTag,oldTellTag.replace('const isEditor','const  isEditor'))),/SOURCE_DRIFT/);
+ assert.throws(()=>retireLegacyTellPrototype(raw+oldTellTag),/MARKER_DRIFT/);
+ assert.throws(()=>retireLegacyTellPrototype(retireLegacyTellPrototype(raw)),/ALREADY_REWRITTEN/);
+});
+for(const [pathname,expected] of [['/tell',true],['/tell/',true],['/present',false],['/mijn-leven',false]]){
+ test('only original editor layout class is retained: '+pathname,()=>{
+  const seen=[];
+  const document={body:{classList:{add(x){seen.push(x)}}}};
+  const window={};
+  vm.runInNewContext(body(keptTellLayout),{document,window,location:{pathname,search:'?talera_demo=recipient-story'}});
+  assert.deepEqual(seen,expected?['talera-editor-share-mode']:[]);
+  assert.deepEqual(Object.keys(window),[]);
+ });
+}
+test('all three existing editor variants are content-addressed and only the old controller is absent',()=>{
+ for(const pages of [anonymousShells,referencePages,guestPages]){
+  const uri=pages['/tell'],html=read(uri);
+  assert.equal(hash(html)+'.html',path.basename(uri));
+  assert.equal(html.split(keptTellLayout).length,2);
+  assert.match(html,/body\.talera-editor-share-mode/);
+  assert.doesNotMatch(html,/talera-editor-share-controller|talera-share-prototype-v1|__taleraSharePrototype|__taleraShareOpenContacts|\btalera_demo\b/);
+ }
+});
+test('no retired editor prototype is shipped in any public HTML or JS',()=>{
+ function inspect(dir){
+  for(const entry of readdirSync(dir,{withFileTypes:true})){
+   const file=path.join(dir,entry.name);
+   if(entry.isDirectory())inspect(file);
+   else if(/\.(?:html|js|mjs)$/.test(entry.name)){
+    assert.doesNotMatch(readFileSync(file,'utf8'),/talera-editor-share-controller|talera-share-prototype-v1|__taleraSharePrototype|__taleraShareOpenContacts|\btalera_demo\b/,file);
    }
   }
  }

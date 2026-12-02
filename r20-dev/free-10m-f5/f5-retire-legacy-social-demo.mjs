@@ -58,3 +58,45 @@ export function retireLegacySocialArtifacts({delivery,approvedAssets,anonymousSh
  unlinkSync(retired);
  return {shells,allowed,removed:1,replacedShells:2};
 }
+
+// The historical /tell prototype is not an active Free sharing route. It
+// exposes a demo controller, listeners, state and deprecated navigation.
+// Keep only its existing editor-layout class, after all localization passes.
+// Reject unexpected or duplicated source, rather than deleting arbitrary JS.
+const tellPrototypeHashes=Object.freeze([
+ '63c4c1e7e75ad5ad3107acf509432768f07312e052c2486f03b1c4974c4f8d91',
+ 'c251aacf8ca29d316664fdd28cf99b4ffd267491546d95d6e248fe01f8bfa044'
+]);
+const tellPrototypePattern=/<script id=talera-editor-share-controller>[\s\S]*?<\/script>/g;
+export const keptTellLayout='<script id="talera-editor-share-layout-boundary">\nif(location.pathname===\'/tell\'||location.pathname===\'/tell/\')document.body.classList.add(\'talera-editor-share-mode\');\n</script>';
+export function retireLegacyTellPrototype(html){
+ assert.ok(!html.includes(keptTellLayout),'TELL_PROTOTYPE_ALREADY_REWRITTEN');
+ const matches=[...html.matchAll(tellPrototypePattern)];
+ assert.equal(matches.length,1,'TELL_PROTOTYPE_MARKER_DRIFT');
+ assert.ok(tellPrototypeHashes.includes(sha(matches[0][0])),'TELL_PROTOTYPE_SOURCE_DRIFT');
+ const output=html.replace(matches[0][0],()=>keptTellLayout);
+ assert.doesNotMatch(output,/talera-editor-share-controller|talera-share-prototype-v1|__taleraSharePrototype|__taleraShareOpenContacts|\btalera_demo\b/,'TELL_PROTOTYPE_STILL_PRESENT');
+ return output;
+}
+// The earlier demo-cleanup stage already verified every base-shell hash.
+// Validate the unchanged /tell shell again, replace only that entry and never
+// alter the original upstream reference (used by exact source/parity tests).
+export function retireLegacyTellBaseShell({delivery,shells}){
+ const uri=shells['/tell'];
+ assert.match(uri,/^\/__talera_free\/shell\/[a-f0-9]{64}\.html$/);
+ const file=path.join(delivery,'public',uri.slice(1));
+ const original=readFileSync(file,'utf8');
+ assert.equal(sha(original)+'.html',path.basename(uri),'TELL_BASE_SHELL_CONTENT_HASH_DRIFT');
+ const cleaned=retireLegacyTellPrototype(original);
+ const name=sha(cleaned)+'.html',next=path.join(path.dirname(file),name);
+ assert.ok(!existsSync(next),'TELL_BASE_SHELL_OUTPUT_EXISTS');
+ const map=path.join(delivery,'generated','approved-assets.mjs');
+ const originalMap=readFileSync(map,'utf8');
+ assert.equal(originalMap.split(JSON.stringify(uri)).length,2,'TELL_BASE_SHELL_MAP_DRIFT');
+ const nextUri='/__talera_free/shell/'+name;
+ const nextMap=originalMap.replace(JSON.stringify(uri),()=>JSON.stringify(nextUri));
+ writeFileSync(next,cleaned,'utf8');
+ writeFileSync(map,nextMap,'utf8');
+ unlinkSync(file);
+ return nextUri;
+}

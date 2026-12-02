@@ -30,7 +30,7 @@ import {completePublishedRemovalOnOtherPage,installOriginalPayloadReader} from '
 import assert from 'node:assert/strict';
 import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
-import {retireLegacySocialArtifacts,retireLegacySocialDemo} from './f5-retire-legacy-social-demo.mjs';
+import {retireLegacySocialArtifacts,retireLegacySocialDemo,retireLegacyTellPrototype,retireLegacyTellBaseShell} from './f5-retire-legacy-social-demo.mjs';
 import {createF5UpstreamLock} from '../free-10m-delivery/approved-source-lock.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import path from 'node:path';
@@ -118,7 +118,8 @@ for(const [route,pinnedAsset] of Object.entries(approvedShellLock)){
 
 // The original upstream shells have been verified against the immutable pins.
 // Now remove the obsolete demo asset from the public F5 package only.
-retireLegacySocialArtifacts({delivery,approvedAssets,anonymousShells});
+const retiredSocial=retireLegacySocialArtifacts({delivery,approvedAssets,anonymousShells});
+retireLegacyTellBaseShell({delivery,shells:retiredSocial.shells});
 
 mkdirSync(generated,{recursive:true});
 mkdirSync(path.join(publicDir,'__talera_free','f5references'),{recursive:true});
@@ -2258,7 +2259,7 @@ for(const [route,filename] of Object.entries(routes)){
  guest=alignHomePhotoEdge(guest,route);
  guest=localizeCore(guest,route);
  guest=improveExistingHomeSheet(guest,route);
- if(route==='/tell')guest=installMemoryFirstEditor(guest,{authenticated:false});
+ if(route==='/tell')guest=retireLegacyTellPrototype(installMemoryFirstEditor(guest,{authenticated:false}));
  const guestFile=sha(guest)+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',guestFile),guest,'utf8');
  guestPages[route]='/__talera_free/f5references/'+guestFile;
@@ -2333,6 +2334,7 @@ for(const [route,filename] of Object.entries(routes)){
  if(route==='/mijn-leven')html=optimizeExistingHome(html);
  html=improveExistingHomeSheet(html,route);
  if(route==='/present')html=optimizeExistingPresentation(html);
+ if(route==='/tell')html=retireLegacyTellPrototype(html);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
  refs[route]='/__talera_free/f5references/'+file;

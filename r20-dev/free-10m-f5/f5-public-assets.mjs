@@ -29,7 +29,8 @@ import {installMemoryFirstEditor} from './f5-memory-first-editor.mjs';
 import {completePublishedRemovalOnOtherPage,installOriginalPayloadReader} from './f5-library-editor-stable-save.mjs';
 import assert from 'node:assert/strict';
 import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu} from './f5-account-switch-guard.mjs';
-import {anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
+import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
+import {retireLegacySocialArtifacts,retireLegacySocialDemo} from './f5-retire-legacy-social-demo.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -112,6 +113,10 @@ for(const [route,pinnedAsset] of Object.entries(approvedShellLock)){
  assert.equal(anonymousShells[route],pinnedAsset,
   'APPROVED_FREE_UI_SOURCE_DRIFT_ABORT: '+route);
 }
+
+// The original upstream shells have been verified against the immutable pins.
+// Now remove the obsolete demo asset from the public F5 package only.
+retireLegacySocialArtifacts({delivery,approvedAssets,anonymousShells});
 
 mkdirSync(generated,{recursive:true});
 mkdirSync(path.join(publicDir,'__talera_free','f5references'),{recursive:true});
@@ -2193,7 +2198,7 @@ const guestPages={};
 const languageAssets=new Set();
 function localizeCore(html,route){const result=centralizeCoreLanguage(html,route);writeFileSync(path.join(publicDir,'__talera_free','assets',result.asset),result.engine,'utf8');languageAssets.add(result.asset);return result.html;}
 for(const [route,filename] of Object.entries(routes)){
- let raw=stripLegacyDesignOpenGraph(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'));
+ let raw=stripLegacyDesignOpenGraph(retireLegacySocialDemo(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'),route));
  if(route==='/present'){
    // The original fresh Tell button appended an obsolete slash/query to the
    // already canonical same-origin /tell URL. The current editor starts a new

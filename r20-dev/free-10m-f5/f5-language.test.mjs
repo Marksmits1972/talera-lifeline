@@ -12,6 +12,7 @@ import {referencePages,guestPages,verifiedPublicScripts} from './generated/publi
 import {localizeApprovedMenu} from './f5-menu-language-build.mjs';
 import {installVideoQualityMenu} from './f5-video-quality-build.mjs';
 import {installTvMenu} from './f5-tv-page.mjs';
+import {rewriteWelcomeLink} from './f5-domain-links.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {keepOnlyFunctionalFreeMenu,removeInactiveDisplayMenu,removeInactiveAccessibilityMenu,connectExistingStorageBackup,secureAccountMenuTransitions,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 const langs=['nl','en','de','fr','es'];
@@ -110,7 +111,7 @@ test('password reset executes submit handler for every language with safe keyed 
 test('specific menu texts are compiled from the exact original, never from personal strings',()=>{
  const original=fs.readFileSync(new URL('./generated/approved-menu-original.mjs',import.meta.url),'utf8');
  const approved=keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(original)))));
- const output=installTvMenu(installVideoQualityMenu(cancelDepartingInboxReads(installMyPeopleMenu(localizeApprovedMenu(approved)))));
+ const output=installTvMenu(installVideoQualityMenu(cancelDepartingInboxReads(rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(approved))))));
  assert.equal(output,fs.readFileSync('r20-dev/free-10m-delivery/public'+verifiedPublicScripts['/__clean/menu-integration.mjs'],'utf8'));
  new vm.Script(output);
  assert.throws(()=>localizeApprovedMenu(approved+' '),/TALERA_MENU_LANGUAGE_SOURCE_DRIFT/);

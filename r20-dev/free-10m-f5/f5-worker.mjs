@@ -12,7 +12,7 @@ import {tvModule,TV_MODULE_PATH,tvReceiverPage,renderTvPresentationFrame,TV_FRAM
 import {internalShareApi} from './f5-internal-share-api.mjs';
 import {passwordResetPage} from './f5-password-reset-page.mjs';
 import {GUEST_HOURS,GUEST_DURATION_HOURS,PREVIEW_LIMIT,validCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
-import socialPilot from '../free-10m-social-do/social-worker.mjs';
+import {handleSocialRequest} from '../free-10m-social-do/social-worker.mjs';
 import {
   readSessionCookie,sessionCookie,shaHex,safeEqualHex,json,sameOrigin,body
 } from '../free-10m-auth-pilot/auth-util.mjs';
@@ -649,32 +649,20 @@ async function socialApi(request,env){
     headers.set('x-qa-account',actor.id);
     headers.set('x-qa-signature',await signActor(env.DEMO_IDENTITY_KEY,actor.id));
   }
-  const response=await socialPilot.fetch(new Request(request,{headers}),env);
-  // Every successful social mutation is first authorized and persisted by
-  // SOCIAL_MEMORY. Index only metadata after success in the EXISTING owner DO.
-  // Re-read the social DO for actual grants/revocation when listing.
-  if(actor&&request.method==='POST'&&response.ok){
-    const match=/^\/__social\/memory\/([A-Za-z0-9_-]{8,80})\/(init|share)$/
-      .exec(new URL(request.url).pathname);
-    if(match){
-      const [,storyId,operation]=match,account=accountHome(env,actor.id);
-      if(operation==='init'){
-        await account.rememberSocialStory(storyId);
-      }else{
-        const data=await response.clone().json();
-        const token=/^\/__social\/shared\/([a-f0-9]{64})$/.exec(data.link||'')?.[1];
-        if(!token)throw Error('INVALID_SOCIAL_SHARE_RESPONSE');
-        const hash=await shaHex(token);
-        try{await account.rememberSocialStory(storyId);
-          await account.rememberSocialShare(hash,storyId)}
-        catch(e){
-          // No successful-looking unindexed link may remain active after
-          // partial index failure; attempt to withdraw this synthetic link.
-          try{await socialMemoryHome(env,storyId).revokeShare(actor.id,hash)}catch{}
-          throw e;
-        }
-      }
+  const response=await handleSocialRequest(new Request(request,{headers}),env,{
+    indexShare:async({actorId,storyId,tokenHash})=>{
+      if(!actor||actorId!==actor.id)throw Error('AUTH_REQUIRED');
+      const account=accountHome(env,actor.id);
+      if(await account.rememberSocialStory(storyId)!==true)throw Error('SOCIAL_INDEX_UNAVAILABLE');
+      if(await account.rememberSocialShare(tokenHash,storyId)!==true)throw Error('SOCIAL_INDEX_UNAVAILABLE');
     }
+  });
+  // Initialization still indexes only a successfully authorized story. A
+  // share itself is indexed before activation by the internal handler above.
+  if(actor&&request.method==='POST'&&response.ok){
+    const match=/^\/__social\/memory\/([A-Za-z0-9_-]{8,80})\/init$/
+      .exec(new URL(request.url).pathname);
+    if(match)await accountHome(env,actor.id).rememberSocialStory(match[1]);
   }
   return response;
 }

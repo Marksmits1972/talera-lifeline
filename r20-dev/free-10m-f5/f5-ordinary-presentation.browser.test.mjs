@@ -571,7 +571,7 @@ backupRegression: try{
       },{brokenKey:broken&&!fixture.deleteTest?seed.items[0].key:null,originalSize:readFileSync(file).length});
       assert.ok(published.bytesIdentical&&published.priorInvalidPreserved&&published.priorMemoryRetained,'Picker original or historical alias altered: '+JSON.stringify(published));
       console.log('TALERA_ACTUAL_PICKER_IMPORT_PASS',JSON.stringify({webkit:webkitPickerOnly,file:path.basename(file),originalBytesIdentical:true,priorSharedOriginals:true,brokenPriorAlias:broken,...published}));
-      if(!broken&&file===videoPath)await verifyVideoQuality({page:pickerPage,origin,generated,sourcePath:file,priorPhotoKey:seed.items[0].key,webkit:webkitPickerOnly});
+      if(!broken&&file===videoPath)await verifyVideoQuality({page:pickerPage,origin,generated,sourcePath:file,priorPhotoKey:seed.items[0].key,webkit:webkitPickerOnly,nativeGate:gate});
       assert.deepEqual(pickerErrors,[],'Picker JS error');
     }finally{await pickerCtx.close()}
   }

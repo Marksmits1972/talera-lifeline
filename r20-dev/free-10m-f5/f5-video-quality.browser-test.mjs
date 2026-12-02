@@ -2,9 +2,10 @@
 // in the existing disposable picker context, no live account or second app.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
+import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {webkit as webkitEngine,devices} from 'playwright';
 
 // Only after the real product player has failed. This is a native control
 // inside the exact same authenticated /present document and account, not an
@@ -155,6 +156,52 @@ async function diagnoseSameEncodedLargeVideo(page,origin,generated,original){
  }catch(error){console.log('TALERA_LARGE_NATIVE_SAME_STREAM_CONTAINER_COMPARISON_ERROR',JSON.stringify({message:error.message.slice(0,200),diagnosticOnly:true}))}
 }
 
+// Read bounded native media diagnostics for the isolated synthetic test.
+// Never print complete GStreamer logs, URLs, or account/session information.
+function summarizeNativeMediaLogs(generated){
+ const matches=readdirSync(generated).filter(name=>/^talera-native-gst-\d+\.log$/.test(name)).sort().slice(-8);
+ const redacted=line=>line.replace(/(?:https?|blob|file):[^\s"'<>]+/gi,'[media-url]').replace(/\b[a-f0-9]{32,}\b/gi,'[id]').slice(0,320);
+ const files=[];
+ for(const name of matches){
+  const file=path.join(generated,name),bytes=statSync(file).size,max=Math.min(bytes,2*1024*1024);
+  const fd=openSync(file,'r'),buf=Buffer.alloc(max);
+  let length=0;
+  try{length=readSync(fd,buf,0,max,bytes-max)}finally{closeSync(fd)}
+  const lines=buf.subarray(0,length).toString('utf8').split(/\r?\n/);
+  const relevant=lines.filter(line=>/\b(?:ERROR|WARN|CRITICAL)\b/i.test(line)||
+   /not[- ]negotiated|missing plugin|no suitable decoder|decode error|internal data stream error|resource error/i.test(line));
+  files.push({name,bytes,tailBytes:length,matches:relevant.length,messages:relevant.slice(-18).map(redacted)});
+ }
+ return files;
+}
+// After a failed mandatory product assertion, use the same local Worker,
+// original file and native check in a fresh WebKit process. This can neither
+// pass the product assertion nor change browser sandbox/dependency settings.
+async function diagnoseFreshWebKitProcess(origin,generated,original,nativeGate){
+ let browser=null,ctx=null;
+ const report={diagnosticOnly:true,processIsolated:true,probes:[]};
+ try{
+  assert.equal(new URL(origin).hostname,'127.0.0.1','Diagnostic only on existing local candidate');
+  assert.equal(typeof nativeGate,'string');
+  browser=await webkitEngine.launch({headless:true,env:{...process.env,
+   GST_DEBUG:'3,webkit*:5',GST_DEBUG_NO_COLOR:'1',
+   GST_DEBUG_FILE:path.join(generated,'talera-native-gst-%p.log')}});
+  report.engine=browser.version();
+  ctx=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',serviceWorkers:'block',
+   extraHTTPHeaders:{'x-talera-f5-key':nativeGate}});
+  const seed=await ctx.newPage();
+  for(let i=0;i<2;i++){
+   report.probes.push({attempt:i+1,probe:await diagnoseFreshNativeInput(seed,origin,original),runner:runnerMemoryDiagnostic()});
+  }
+ }catch(error){report.error=String(error?.message||error).slice(0,200)}
+ finally{
+  if(ctx)await ctx.close().catch(()=>{});
+  if(browser)await browser.close().catch(()=>{});
+  try{report.nativeLogs=summarizeNativeMediaLogs(generated)}catch(error){report.logError=String(error?.message||error).slice(0,200)}
+  console.log('TALERA_FRESH_WEBKIT_PROCESS_NATIVE_LOGS',JSON.stringify(report));
+ }
+}
+
 // Additional diagnostic only: a second, fully decoded source of the same size
 // compares native playback across two encoding profiles without replacing the original acceptance test.
 function generateAlternateLargeVideo(generated){
@@ -192,7 +239,7 @@ async function diagnoseAlternateLargeVideo(page,origin,generated,original){
  }catch(error){console.log('TALERA_LARGE_NATIVE_PROFILE_COMPARISON_ERROR',JSON.stringify({message:error.message.slice(0,200),diagnosticOnly:true}))}
 }
 
-export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){
+export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit,nativeGate}){
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
   if(!await page.locator('#taleraV9AddMediaInput').count()){
@@ -473,6 +520,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
      reopenMs=performance.now()-start;
     }catch(error){reopenError=error.message.slice(0,160)}
     console.log('TALERA_187500000_REOPEN_PRODUCT_DIAGNOSTIC',JSON.stringify({webkit,reopenMs,reopenError,trace:await page.evaluate(()=>window.__taleraLargeNativeTrace||[]).catch(()=>[])}));
+    await diagnoseFreshWebKitProcess(origin,generated,large,nativeGate);
     await diagnoseSameEncodedLargeVideo(page,origin,generated,large);
     await diagnoseAlternateLargeVideo(page,origin,generated,large);
    }

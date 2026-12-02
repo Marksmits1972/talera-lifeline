@@ -218,10 +218,23 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.equal(await originalDigest(narrated,fixtures.voiceKey),digest(voice),'Original recorded voice bytes preserved');
   assert.equal(await originalDigest(narrated,fixtures.narratedVideoKey),digest(movie));
   assert.deepEqual(await narrated.evaluate(async id=>(await window.TaleraLibrary.get(id)).narrationCues,fixtures.narratedId),fixtures.cues.map(({t,index,mediaId,videoAtMs})=>({t,index,mediaId,...(videoAtMs===undefined?{}:{videoAtMs})})));
-  await narrated.waitForFunction(()=>{
-   const a=document.querySelector('.talera-independent-narrator-layer audio');
-   return a&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
-  },null,{timeout:15000});
+  try{
+   await narrated.waitForFunction(()=>{
+    const a=document.querySelector('.talera-independent-narrator-layer audio');
+    return a&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
+   },null,{timeout:15000});
+  }catch(error){
+   const media=await narrated.evaluate(()=>({
+    trace:window.__taleraTvTestMediaTrace||[],
+    nodes:[...document.querySelectorAll('audio,video')].map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
+    soundEnabled:window.__taleraAudioControls?.isEnabled?.(),authorized:window.__taleraTvFrameAuthorized,
+    activation:navigator.userActivation?{active:navigator.userActivation.isActive,everActive:navigator.userActivation.hasBeenActive}:null,
+    currentStory:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId,
+    narratorLayers:document.querySelectorAll('.talera-independent-narrator-layer').length
+   })).catch(e=>({diagnosticError:e.message.slice(0,200)}));
+   console.error('TALERA_TV_NARRATED_NATIVE_MEDIA_FAILURE',JSON.stringify({media,signal,assetFailures}));
+   throw error;
+  }
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
   await narrated.waitForFunction(()=>document.querySelector('.talera-independent-narrator-layer audio')?.paused===true);
   const voiceAt=await narrated.evaluate(()=>document.querySelector('.talera-independent-narrator-layer audio').currentTime);

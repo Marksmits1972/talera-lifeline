@@ -501,6 +501,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
     const mem=window.TaleraMemories;if(!mem?.blob)return false;
     return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
    },manyVideos.id,20000,'Actual normal Save left the multi-video fixture in the pending queue');
+   // Wait for the real Save redirect, not only the earlier IndexedDB commit.
+   // The test must not interrupt the product's own navigation.
+   await page.waitForURL(url=>url.pathname==='/mijn-leven'&&url.searchParams.get('published')===manyVideos.id,{waitUntil:'domcontentloaded',timeout:20000});
    await go('/tell');
   }
   // An existing story can be reopened before its Home decoder completed.

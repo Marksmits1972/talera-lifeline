@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {BUCKET,WORKER,ACTIVE_VERSION,preparePrivateBucket,assertR2ReleaseBindings} from './f5-whatsapp-r2-release-preflight.mjs';
+import {prepareR2ReleaseConfig} from './f5-whatsapp-r2-release-preflight.mjs';
 const base=Array.from({length:18},(_,i)=>({name:'original'+i,type:'plain_text',text:'old'+i}));
 const target=mode=>[...base,{name:'R2_WHATSAPP_MEDIA',type:'r2_bucket',bucket_name:BUCKET,jurisdiction:'eu'},{name:'WHATSAPP_MEDIA_WRITE_MODE',type:'plain_text',text:mode}];
 test('both release and compatible rollback preserve every original binding',()=>{
@@ -9,6 +11,35 @@ test('both release and compatible rollback preserve every original binding',()=>
  assert.throws(()=>assertR2ReleaseBindings(base,target('r2').slice(1),'r2'));
  assert.throws(()=>assertR2ReleaseBindings(base,target('r2').map(b=>b.name==='original0'?{...b,text:'changed'}:b),'r2'));
  assert.throws(()=>assertR2ReleaseBindings(base,target('r2').map(b=>b.name==='R2_WHATSAPP_MEDIA'?{...b,jurisdiction:'default'}:b),'r2'));
+});
+const stageConfig=JSON.parse(readFileSync(new URL('./wrangler.staging.jsonc',import.meta.url),'utf8'));
+const knownLive=[
+ {name:'ASSETS',type:'assets'},
+ ...stageConfig.durable_objects.bindings.map((b,i)=>({name:b.name,type:'durable_object_namespace',class_name:b.class_name,namespace_id:String(i).padStart(32,'0')})),
+ ...['AUTH_NAMESPACE_KEY','DEMO_IDENTITY_KEY','GEONAMES_USERNAME','STAGING_ACCESS_KEY','STAGING_F5_KEY','STAGING_SOCIAL_KEY'].map(name=>({name,type:'secret_text'})),
+ ...['AUTH_STORAGE_JURISDICTION','SOCIAL_STORAGE_JURISDICTION','F5_EASY_INVITE_SHA256','F5_EASY_INVITE_EXPIRES'].map(name=>({name,type:'plain_text',text:name.endsWith('JURISDICTION')?'eu':'synthetic-approved-live-value'}))
+];
+test('prepare two configs of exactly the existing worker with the same EU R2 binding and original variables',()=>{
+ const original=JSON.stringify(stageConfig),live=JSON.stringify(knownLive);
+ const a=prepareR2ReleaseConfig(stageConfig,knownLive,'legacy'),b=prepareR2ReleaseConfig(stageConfig,knownLive,'r2');
+ assert.equal(a.name,WORKER);
+ assert.deepEqual(a.r2_buckets,[{binding:'R2_WHATSAPP_MEDIA',bucket_name:BUCKET,jurisdiction:'eu',remote:false}]);
+ assert.deepEqual(a.durable_objects,stageConfig.durable_objects);
+ assert.equal(a.migrations[0].tag,'free-f5-storage-iphone-qa-20261109-v1');
+ assert.deepEqual(a.vars,{...Object.fromEntries(knownLive.filter(x=>x.type==='plain_text').map(x=>[x.name,x.text])),WHATSAPP_MEDIA_WRITE_MODE:'legacy'});
+ assert.equal(a.send_email,undefined);assert.equal(a.vars.TALERA_RESET_FROM,undefined);
+ assert.equal(a.keep_vars,true);
+ assert.deepEqual(b,{...a,vars:{...a.vars,WHATSAPP_MEDIA_WRITE_MODE:'r2'}});
+ assert.equal(JSON.stringify(stageConfig),original);assert.equal(JSON.stringify(knownLive),live);
+});
+test('config preparation refuses changed original identities, missing secret, unknown service, non-EU bucket or unexpected mode',()=>{
+ assert.throws(()=>prepareR2ReleaseConfig(stageConfig,knownLive.slice(1),'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig(stageConfig,knownLive.map(x=>x.name==='SOCIAL_MEMORY'?{...x,class_name:'wrong'}:x),'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig(stageConfig,knownLive.map(x=>x.name==='AUTH_NAMESPACE_KEY'?{...x,type:'plain_text'}:x),'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig(stageConfig,knownLive.map(x=>x.name==='SOCIAL_STORAGE_JURISDICTION'?{...x,text:'default'}:x),'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig({...stageConfig,d1_databases:[{binding:'wrong'}]},knownLive,'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig({...stageConfig,r2_buckets:[{...stageConfig.r2_buckets[0],jurisdiction:'default'}]},knownLive,'r2'));
+ assert.throws(()=>prepareR2ReleaseConfig(stageConfig,knownLive,'off'));
 });
 function fixture({exists=false,publicAccess=false,version=ACTIVE_VERSION,wrongBucket=false}={}){
  const calls=[];let created=exists,rules=[];

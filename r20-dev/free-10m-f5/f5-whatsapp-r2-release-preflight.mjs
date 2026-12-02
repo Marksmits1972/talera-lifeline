@@ -25,6 +25,52 @@ export function assertR2ReleaseBindings(before,after,mode){
  assert.deepEqual(sorted(after.filter(b=>!extra.includes(b))),sorted(before),'Every original binding must be preserved exactly');
 }
 const expectedExtras=mode=>[{type:'r2_bucket',name:'R2_WHATSAPP_MEDIA',bucket_name:BUCKET,jurisdiction:'eu'},{type:'plain_text',name:'WHATSAPP_MEDIA_WRITE_MODE',text:mode}];
+// Pure configuration preparation for both versions of the SAME immutable
+// package. No deployment, network call, or secret value. The final API
+// resources must still pass assertR2ReleaseBindings before any traffic switch.
+export function prepareR2ReleaseConfig(source,original,mode){
+ assert.ok(['legacy','r2'].includes(mode),'Unsupported WhatsApp write mode');
+ const c=structuredClone(source);
+ assert.deepEqual(Object.keys(c).sort(),['name','main','compatibility_date','workers_dev','send_email','assets','r2_buckets','durable_objects','migrations','vars'].sort(),'Unexpected staging configuration change');
+ assert.equal(c.name,'talera-free-f5-combined-stage-20261108');
+ assert.equal(c.main,'./f5-worker.mjs');
+ assert.equal(c.assets?.binding,'ASSETS');
+ assert.equal(c.assets.directory,'../free-10m-delivery/public');
+ assert.ok(!c.d1_databases?.length&&!c.services?.length,'Unexpected data service');
+ const classes={AUTH_ACCOUNTS:'FreeAuthAccount',AUTH_EMAILS:'FreeAuthEmail',
+  AUTH_HANDLES:'FreeAuthHandle',AUTH_SESSIONS:'FreeAuthSession',AUTH_RATES:'FreeAuthRate',
+  SOCIAL_MEMORY:'FreeSocialMemory',SOCIAL_POINTER:'FreeSocialSharePointer'};
+ const vars=['AUTH_STORAGE_JURISDICTION','SOCIAL_STORAGE_JURISDICTION','F5_EASY_INVITE_SHA256','F5_EASY_INVITE_EXPIRES'];
+ const secrets=['AUTH_NAMESPACE_KEY','DEMO_IDENTITY_KEY','GEONAMES_USERNAME','STAGING_ACCESS_KEY','STAGING_F5_KEY','STAGING_SOCIAL_KEY'];
+ const schema={ASSETS:'assets',...Object.fromEntries(Object.keys(classes).map(n=>[n,'durable_object_namespace'])),
+  ...Object.fromEntries(vars.map(n=>[n,'plain_text'])),...Object.fromEntries(secrets.map(n=>[n,'secret_text']))};
+ assert.equal(original.length,18);
+ assert.equal(new Set(original.map(x=>x.name)).size,18);
+ assert.deepEqual(original.map(x=>[x.name,x.type]).sort(),Object.entries(schema).sort());
+ const by=Object.fromEntries(original.map(x=>[x.name,x]));
+ assert.deepEqual(c.durable_objects?.bindings?.map(x=>[x.name,x.class_name]).sort(),Object.entries(classes).sort());
+ for(const [name,className] of Object.entries(classes)){
+  assert.equal(by[name].class_name,className);
+  assert.ok(by[name].namespace_id,'Missing original Durable Object namespace');
+ }
+ for(const name of vars)assert.ok(typeof by[name].text==='string'&&by[name].text.length,'Missing approved live variable');
+ assert.equal(by.AUTH_STORAGE_JURISDICTION.text,'eu');
+ assert.equal(by.SOCIAL_STORAGE_JURISDICTION.text,'eu');
+ assert.deepEqual(Object.keys(c.vars).sort(),[...vars,'WHATSAPP_MEDIA_WRITE_MODE','TALERA_RESET_FROM'].sort());
+ assert.deepEqual(c.send_email?.map(x=>x.name),['EMAIL']);
+ assert.equal(c.r2_buckets?.length,1);
+ const bucket=c.r2_buckets[0];
+ assert.equal(bucket.binding,'R2_WHATSAPP_MEDIA');
+ assert.equal(bucket.bucket_name,BUCKET);
+ assert.equal(bucket.jurisdiction,'eu');
+ // The existing QA Worker already owns its DO namespaces and migration tag.
+ c.name=WORKER;delete c.send_email;
+ c.vars={...Object.fromEntries(vars.map(n=>[n,by[n].text])),WHATSAPP_MEDIA_WRITE_MODE:mode};
+ c.migrations=[{tag:'free-f5-storage-iphone-qa-20261109-v1',new_sqlite_classes:Object.values(classes)}];
+ c.keep_vars=true;
+ assertR2ReleaseBindings(original,[...original,...expectedExtras(mode)],mode);
+ return c;
+}
 export async function preparePrivateBucket(api,{create=false}={}){
  const worker='/workers/scripts/'+WORKER,root='/r2/buckets',bucket=root+'/'+BUCKET;
  async function state(){

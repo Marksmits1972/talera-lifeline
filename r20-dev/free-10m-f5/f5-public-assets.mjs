@@ -31,6 +31,7 @@ import assert from 'node:assert/strict';
 import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu} from './f5-account-switch-guard.mjs';
 import {anonymousShells,approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {retireLegacySocialArtifacts,retireLegacySocialDemo} from './f5-retire-legacy-social-demo.mjs';
+import {createF5UpstreamLock,TRANSFORMED_F5} from '../free-10m-delivery/approved-source-lock.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -38,6 +39,7 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const delivery=path.resolve(here,'../free-10m-delivery');
 const publicDir=path.join(delivery,'public');
 const generated=path.join(here,'generated');
+const upstreamLock=createF5UpstreamLock();
 const origin='https://talera-design-cleanup-fase1-test-20261107.mark-a39.workers.dev';
 const routes={'/mijn-leven':'mijn-leven','/present':'present','/tell':'tell'};
 const sha=buf=>createHash('sha256').update(buf).digest('hex');
@@ -2354,6 +2356,7 @@ async function fetchApprovedPlayer(mode){
  for(const word of ['taleraZero','READY','INIT','VIDEO','voice','postMessage']){
   assert.ok(html.includes(word),'Missing original zero-player marker: '+word);
  }
+ upstreamLock.observeRaw('/vertelmodus-embed?mode='+mode,html);
  return html;
 }
 const approvedPlayerA=localizeEmbeddedPlayer(await fetchApprovedPlayer('present'),'present');
@@ -2365,6 +2368,8 @@ const originalPresentationFile=sha(approvedPlayerA)+'.html';
 const independentRecordSource=approvedPlayerB+
   '\n<!-- TALERA_RECORD_ENGINE_ONLY independent source copy -->\n';
 const independentRecordFile=sha(independentRecordSource)+'.html';
+upstreamLock.verifyTransformed('/vertelmodus-embed?mode=present',approvedPlayerA);
+upstreamLock.verifyTransformed('/vertelmodus-embed?mode=record',independentRecordSource);
 assert.notEqual(originalPresentationFile,independentRecordFile,
   'Recording and presentation must not use the same bundled asset');
 writeFileSync(path.join(publicDir,'__talera_free','f5references',originalPresentationFile),
@@ -2399,11 +2404,11 @@ async function getPublic(name){
 for(const name of paths){
  const first=await getPublic(name),second=await getPublic(name);
 
- // Optional older public scripts are not needed until a real page references them.
- if(first.status===404&&second.status===404)continue;
+ // Every approved baseline source must exist and match the verified build.
  assert.equal(first.status,200,'F5 public script must exist: '+name);
  assert.equal(second.status,200,'F5 public script repeat must exist: '+name);
  assert.equal(first.body,second.body,'Unstable/possibly personalized public JS: '+name);
+ upstreamLock.observeRaw(name,first.body);
  const ext=name.endsWith('.mjs')?'mjs':'js';
  let shipped=first.body;
  if(name==='/__clean/menu-integration.mjs'){
@@ -2957,6 +2962,7 @@ async function taleraVerifiedGuestShareMime(item,original,position){
    shipped=installInternalSend(shipped);
 
  }
+ if(Object.hasOwn(TRANSFORMED_F5,name))upstreamLock.verifyTransformed(name,shipped);
  const filename=sha(shipped)+'.'+ext;
  writeFileSync(path.join(publicDir,'__talera_free','f5scripts',filename),shipped,'utf8');
  scripts[name]='/__talera_free/f5scripts/'+filename;
@@ -3027,8 +3033,8 @@ for(const name of supportNames){
  const iconSize=approvedPwaIcons[name];
  let a=iconSize?await getApprovedLogo(iconSize):await get();
  const b=iconSize?await getApprovedLogo(iconSize):await get();
- if(!a&&!b)continue;
- assert.ok(a&&b&&a.equals(b),'Unstable public PWA resource '+name);
+ assert.ok(a&&b&&a.equals(b),'Missing or unstable approved public PWA resource '+name);
+ upstreamLock.observeRaw(name,a);
  if(name==='/sw.js'){
   // Extend only the verified SAME original worker; never cache private HTML
   // unencrypted, or store original photos, audio, video or user stories here.
@@ -3060,6 +3066,7 @@ for(const name of supportNames){
   ];
   a=Buffer.from(JSON.stringify(manifest),'utf8');
  }
+ if(Object.hasOwn(TRANSFORMED_F5,name))upstreamLock.verifyTransformed(name,a);
  const ext=name.split('.').pop(),filename=sha(a)+'.'+ext;
  writeFileSync(path.join(publicDir,'__talera_free','f5support',filename),a);
  support[name]='/__talera_free/f5support/'+filename;
@@ -3078,6 +3085,7 @@ const report={result:'BUILT (not browser-certified)',source:origin,
   privateDataRequested:false,customerDatabaseTouched:false,
   referencePages:Object.keys(refs),verifiedScriptRoutes:Object.keys(scripts),
   verifiedPwaSupportRoutes:Object.keys(support),
+  upstreamRawSourceDigests:upstreamLock.finish(),
   stagingOnly:true,fullFreePwaCertified:false};
 writeFileSync(path.join(generated,'f5-build-report.json'),JSON.stringify(report,null,2)+'\n');
 console.log('TALERA_F5_PUBLIC_REFERENCE_BUILD',JSON.stringify(report));

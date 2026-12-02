@@ -7,6 +7,7 @@ import {mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {candidates,assetizeHtml} from './rewrite.mjs';
+import {verifyAnonymousShell} from './approved-source-lock.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const STATIC=path.join(here,'public');
 const GENERATED=path.join(here,'generated');
@@ -21,6 +22,7 @@ async function fetchPublic(pathname){
  assert.ok(!res.headers.get('set-cookie'),'Refuse any response issuing login/session cookies');
  const source=await res.text();
  assert.ok(source.length>50000,'Unexpectedly short TALERA page: '+pathname);
+ verifyAnonymousShell(pathname,source);
  return source;
 }
 const snapshots=[];

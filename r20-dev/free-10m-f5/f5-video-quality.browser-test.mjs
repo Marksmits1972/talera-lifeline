@@ -1,7 +1,7 @@
 // Same authenticated candidate /present menu and /tell editor. Synthetic media
 // in the existing disposable picker context, no live account or second app.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -222,9 +222,13 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.equal(statSync(large).size,size);
   // Decode the exact file that the product picker will receive, including
   // the final free atom. Keep the original media/byte/playback requirements.
-  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-xerror','-i',large,'-f','null','-'],{timeout:120000,stdio:'ignore'});
-  const info=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,profile,level,width,height,duration,pix_fmt:format=duration,size,format_name:format_tags=major_brand,compatible_brands','-of','json',large],{timeout:30000,encoding:'utf8'}));
-  console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({codec:info.streams?.[0],format:info.format,runner:runnerMemoryDiagnostic()}));
+  // CI provides FFmpeg (including its npm static fallback), not necessarily ffprobe.
+  // Read metadata from the SAME successful full-decode process, with no second dependency.
+  const decode=spawnSync('ffmpeg',['-hide_banner','-loglevel','info','-nostats','-xerror','-i',large,'-f','null','-'],{timeout:120000,encoding:'utf8',maxBuffer:4*1024*1024});
+  if(decode.error)throw decode.error;
+  assert.equal(decode.status,0,'Exact padded fixture full decode failed: '+decode.stderr);
+  const info=decode.stderr.split(/\r?\n/).filter(line=>/Input #|Duration:|Stream #.*Video:|major_brand|compatible_brands/.test(line));
+  console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({ffmpeg:info,runner:runnerMemoryDiagnostic()}));
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);
   await awaitDraft(3);
   // The picker/provider's original object is no longer alive after reload.

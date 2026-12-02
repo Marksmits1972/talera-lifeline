@@ -119,6 +119,43 @@ function runnerMemoryDiagnostic(){
  return result;
 }
 
+// Additional diagnostic only: a second, fully decoded source of the same size
+// compares native playback across two encoding profiles without replacing the original acceptance test.
+function generateAlternateLargeVideo(generated){
+ const file=path.join(generated,'video-187500000-alternate.mp4'),size=187500000;
+ execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
+  '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=90','-vf','noise=alls=15:allf=t+u',
+  '-c:v','libx264','-preset','ultrafast','-profile:v','main','-x264-params','cabac=1:bframes=2',
+  '-b:v','35M','-maxrate','40M','-bufsize','40M','-pix_fmt','yuv420p','-threads','4',
+  '-c:a','aac','-b:a','128k','-movflags','+faststart','-fs','186000000',file],{timeout:120000,stdio:'ignore'});
+ const encodedBytes=statSync(file).size;
+ assert.ok(encodedBytes>=185000000&&encodedBytes<=size-8,'Alternate fixture must contain almost entirely encoded media');
+ const fd=openSync(file,'r+'),header=Buffer.alloc(8);
+ header.writeUInt32BE(size-encodedBytes,0);header.write('free',4);
+ try{writeSync(fd,header,0,8,encodedBytes);ftruncateSync(fd,size)}finally{closeSync(fd)}
+ assert.equal(statSync(file).size,size);
+ const decode=spawnSync('ffmpeg',['-hide_banner','-loglevel','info','-nostats','-xerror','-i',file,'-f','null','-'],{timeout:120000,encoding:'utf8',maxBuffer:4*1024*1024});
+ if(decode.error)throw decode.error;
+ assert.equal(decode.status,0,'Alternate fixture full decode failed: '+decode.stderr);
+ const info=decode.stderr.split(/\r?\n/).filter(line=>/Input #|Duration:|Stream #.*Video:|Stream #.*Audio:|major_brand|compatible_brands/.test(line));
+ return {file,encodedBytes,size,paddingBytes:size-encodedBytes,info};
+}
+async function diagnoseAlternateLargeVideo(page,origin,generated,original){
+ // Same browser process, exact same files, fresh existing /tv documents,
+ // sequential decoding; counterbalanced order to expose transient failures.
+ // These controls cannot turn a failed product test into a pass.
+ try{
+  const alternate=generateAlternateLargeVideo(generated);
+  console.log('TALERA_ALTERNATE_LARGE_FIXTURE_VALIDATE',JSON.stringify({encodedBytes:alternate.encodedBytes,size:alternate.size,paddingBytes:alternate.paddingBytes,ffmpeg:alternate.info}));
+  const results=[];
+  for(const [format,file] of [['mov',original],['mp4',alternate.file],['mp4',alternate.file],['mov',original]]){
+   const probe=await diagnoseFreshNativeInput(page,origin,file);
+   results.push({format,probe,runner:runnerMemoryDiagnostic()});
+  }
+  console.log('TALERA_LARGE_NATIVE_PROFILE_COMPARISON',JSON.stringify({results,diagnosticOnly:true}));
+ }catch(error){console.log('TALERA_LARGE_NATIVE_PROFILE_COMPARISON_ERROR',JSON.stringify({message:error.message.slice(0,200),diagnosticOnly:true}))}
+}
+
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
@@ -400,6 +437,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
      reopenMs=performance.now()-start;
     }catch(error){reopenError=error.message.slice(0,160)}
     console.log('TALERA_187500000_REOPEN_PRODUCT_DIAGNOSTIC',JSON.stringify({webkit,reopenMs,reopenError,trace:await page.evaluate(()=>window.__taleraLargeNativeTrace||[]).catch(()=>[])}));
+    await diagnoseAlternateLargeVideo(page,origin,generated,large);
    }
   }
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});

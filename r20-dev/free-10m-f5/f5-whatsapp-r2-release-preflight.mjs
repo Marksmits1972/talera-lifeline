@@ -120,49 +120,68 @@ export function versionEvidence(candidateSha,archiveSha256,mode){
  assert.ok(['legacy','r2'].includes(mode));
  return {'workers/tag':'talera-r2-'+candidateSha+'-'+mode,'workers/message':'talera-archive-sha256='+archiveSha256};
 }
-export async function verifyR2VersionPair(api,{candidateSha,archiveSha256,r2Version,legacyVersion,expectedDeploymentId,phase='switch'}){
- const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
- for(const id of [r2Version,legacyVersion,expectedDeploymentId])assert.match(id,uuid);
- assert.equal(new Set([ACTIVE_VERSION,r2Version,legacyVersion]).size,3,'Two distinct R2-aware versions required');
- assert.ok(['switch','recover'].includes(phase));
- const worker='/workers/scripts/'+WORKER,root='/r2/buckets/'+BUCKET;
- const expectedActive=phase==='switch'?ACTIVE_VERSION:r2Version;
- const target=phase==='switch'?r2Version:legacyVersion;
- async function live(){
-  const d=(await api('GET',worker+'/deployments')).deployments?.[0];
-  assert.equal(d?.id,expectedDeploymentId,'Live deployment changed; stop');
-  assert.deepEqual(d.versions,[{version_id:expectedActive,percentage:100}],'Unexpected active version or traffic split');
- }
- await live();
- const [base,r2,legacy,settings,bucket,managed,custom,lifecycle]=await Promise.all([
-  phase==='switch'?api('GET',worker+'/versions/'+ACTIVE_VERSION):Promise.resolve(null),api('GET',worker+'/versions/'+r2Version),
-  api('GET',worker+'/versions/'+legacyVersion),api('GET',worker+'/settings'),
-  api('GET',root,undefined,'eu'),api('GET',root+'/domains/managed',undefined,'eu'),
-  api('GET',root+'/domains/custom',undefined,'eu'),api('GET',root+'/lifecycle',undefined,'eu')
+// Read-only existing bucket verification is also used after a version upload.
+// The initial creation guard above intentionally remains restricted to an
+// untouched Worker with its original 18 settings.
+export async function verifyExistingPrivateBucket(api){
+ const root='/r2/buckets',bucketPath=root+'/'+BUCKET;
+ const [def,eu,bucket,managed,custom,lifecycle]=await Promise.all([
+  api('GET',root,undefined,'default'),api('GET',root,undefined,'eu'),
+  api('GET',bucketPath,undefined,'eu'),api('GET',bucketPath+'/domains/managed',undefined,'eu'),
+  api('GET',bucketPath+'/domains/custom',undefined,'eu'),api('GET',bucketPath+'/lifecycle',undefined,'eu')
  ]);
- if(phase==='switch')assert.equal(base?.id,ACTIVE_VERSION);
- assert.equal(r2.id,r2Version);assert.equal(legacy.id,legacyVersion);
- // A later recovery must not depend on retention of the old DO-only
- // software version. The currently active verified R2 version is its anchor.
- const original=phase==='switch'?base?.resources?.bindings:settings.bindings?.filter(b=>!['R2_WHATSAPP_MEDIA','WHATSAPP_MEDIA_WRITE_MODE'].includes(b.name));
- assert.ok(Array.isArray(original),'Original version bindings unavailable');
- for(const [mode,version] of [['legacy',legacy],['r2',r2]]){
-  const wanted=versionEvidence(candidateSha,archiveSha256,mode);
-  for(const [key,value] of Object.entries(wanted))assert.equal(version.annotations?.[key],value,'Artifact tag/message mismatch');
-  assertR2ReleaseBindings(original,version.resources?.bindings,mode);
- }
- if(phase==='switch')assert.deepEqual(sorted(settings.bindings),sorted(original),'Original live settings changed');
- else assertR2ReleaseBindings(original,settings.bindings,'r2');
+ assert.ok(Array.isArray(def.buckets)&&Array.isArray(eu.buckets));
+ assert.ok(!def.buckets.some(b=>b.name===BUCKET&&b.jurisdiction!=='eu'),'Conflicting non-EU bucket');
+ assert.ok(eu.buckets.some(b=>b.name===BUCKET),'Dedicated EU bucket missing');
  assert.equal(bucket.name,BUCKET);assert.equal(bucket.jurisdiction,'eu');assert.equal(bucket.storage_class,'Standard');
  assert.equal(managed.enabled,false,'Private bucket required');assert.deepEqual(custom.domains,[]);
  const rule=lifecycle.rules?.find(r=>r.id===RULE.id);
  assert.equal(rule?.enabled,true);assert.equal(rule.conditions?.prefix,PREFIX);
  assert.deepEqual(rule.deleteObjectsTransition?.condition,RULE.deleteObjectsTransition.condition);
  assert.ok(lifecycle.rules.every(r=>!r.storageClassTransitions?.length),'No transition to infrequent access');
- await live();
+ return {bucket:BUCKET,jurisdiction:'eu',storageClass:'Standard',publicAccess:false,lifecycleDays:7,workerDeployed:false};
+}
+export async function verifyR2VersionPair(api,{candidateSha,archiveSha256,r2Version,legacyVersion,expectedDeploymentId,phase='switch'}){
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ for(const id of [r2Version,legacyVersion,expectedDeploymentId])assert.match(id,uuid);
+ assert.equal(new Set([ACTIVE_VERSION,r2Version,legacyVersion]).size,3,'Two distinct R2-aware versions required');
+ assert.ok(['switch','recover'].includes(phase));
+ const worker='/workers/scripts/'+WORKER;
+ const expectedActive=phase==='switch'?ACTIVE_VERSION:r2Version;
+ const target=phase==='switch'?r2Version:legacyVersion;
+ async function live(){
+  const [deployment,sub,versions]=await Promise.all([api('GET',worker+'/deployments'),api('GET',worker+'/subdomain'),api('GET',worker+'/versions')]);
+  const d=deployment.deployments?.[0];
+  assert.equal(d?.id,expectedDeploymentId,'Live deployment changed; stop');
+  assert.deepEqual(d.versions,[{version_id:expectedActive,percentage:100}],'Unexpected active version or traffic split');
+  assert.equal(sub.enabled,true);assert.equal(sub.previews_enabled,false,'Extra version URLs must remain disabled');
+  const latest=versions.items?.[0]?.id;
+  assert.ok([r2Version,legacyVersion].includes(latest),'Unrecognized latest uploaded version');
+  return latest;
+ }
+ const latest=await live();
+ const [base,r2,legacy,settings]=await Promise.all([
+  phase==='switch'?api('GET',worker+'/versions/'+ACTIVE_VERSION):Promise.resolve(null),api('GET',worker+'/versions/'+r2Version),
+  api('GET',worker+'/versions/'+legacyVersion),api('GET',worker+'/settings')
+ ]);
+ if(phase==='switch')assert.equal(base?.id,ACTIVE_VERSION);
+ assert.equal(r2.id,r2Version);assert.equal(legacy.id,legacyVersion);
+ // Deployment determines active software, not the general settings endpoint.
+ // That endpoint reflected the most recently uploaded (inactive) version
+ // in the actual Cloudflare preparation on 02-12-2026.
+ const original=phase==='switch'?base?.resources?.bindings:r2.resources?.bindings?.filter(b=>!['R2_WHATSAPP_MEDIA','WHATSAPP_MEDIA_WRITE_MODE'].includes(b.name));
+ assert.ok(Array.isArray(original),'Original version bindings unavailable');
+ for(const [mode,version] of [['legacy',legacy],['r2',r2]]){
+  const wanted=versionEvidence(candidateSha,archiveSha256,mode);
+  for(const [key,value] of Object.entries(wanted))assert.equal(version.annotations?.[key],value,'Artifact tag/message mismatch');
+  assertR2ReleaseBindings(original,version.resources?.bindings,mode);
+ }
+ assert.deepEqual(sorted(settings.bindings),sorted((latest===r2Version?r2:legacy).resources.bindings),'Latest uploaded version settings changed');
+ await verifyExistingPrivateBucket(api);
+ assert.equal(await live(),latest,'New version appeared during verification');
  // Only a plan, no POST/PUT/rollback. The authorized release must re-run
  // this gate immediately before its existing deployment call.
- return {phase,worker:WORKER,expectedDeploymentId,expectedActive,verifiedVersions:{r2:r2Version,legacy:legacyVersion},
+ return {phase,worker:WORKER,expectedDeploymentId,expectedActive,latestUploaded:latest,verifiedVersions:{r2:r2Version,legacy:legacyVersion},
   deployment:{strategy:'percentage',versions:[{version_id:target,percentage:100}]},
   compatibleRecovery:{strategy:'percentage',versions:[{version_id:legacyVersion,percentage:100}]},
   originalBindings:18,targetBindings:20,workerDeployed:false};

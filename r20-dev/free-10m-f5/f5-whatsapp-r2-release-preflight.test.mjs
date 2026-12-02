@@ -69,7 +69,7 @@ test('fail closed for missing authorization, changed live version, non-EU or pub
 const {verifyR2VersionPair,versionEvidence}=await import('./f5-whatsapp-r2-release-preflight.mjs');
 const r2Version='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',legacyVersion='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',expectedDeploymentId='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const intent={candidateSha:'d'.repeat(40),archiveSha256:'e'.repeat(64),r2Version,legacyVersion,expectedDeploymentId};
-function versionsFixture({phase='switch',fault}={}){
+function versionsFixture({phase='switch',fault,latest=r2Version}={}){
  const calls=[];let reads=0;
  const legacy={id:legacyVersion,annotations:versionEvidence(intent.candidateSha,intent.archiveSha256,'legacy'),resources:{bindings:target('legacy')}};
  const r2={id:r2Version,annotations:versionEvidence(intent.candidateSha,intent.archiveSha256,'r2'),resources:{bindings:target('r2')}};
@@ -83,7 +83,10 @@ function versionsFixture({phase='switch',fault}={}){
   if(path.endsWith('/versions/'+ACTIVE_VERSION)){assert.equal(phase,'switch','Recovery must not require retained DO-only version');return {id:ACTIVE_VERSION,resources:{bindings:base}}}
   if(path.endsWith('/versions/'+r2Version))return r2;
   if(path.endsWith('/versions/'+legacyVersion)){if(fault==='missing-version')throw Error('Missing version');return legacy}
-  if(path.endsWith('/settings'))return {bindings:phase==='switch'?base:target('r2')};
+  if(path.endsWith('/subdomain'))return {enabled:true,previews_enabled:fault==='preview'};
+  if(path.endsWith('/versions'))return {items:[{id:fault==='unknown-latest'?ACTIVE_VERSION:latest}]};
+  if(path.endsWith('/settings'))return {bindings:fault==='settings-mismatch'?base:(latest===r2Version?r2:legacy).resources.bindings};
+  if(path==='/r2/buckets')return {buckets:[{name:BUCKET,jurisdiction:'eu'}]};
   if(path.endsWith('/domains/managed'))return {enabled:fault==='public'};
   if(path.endsWith('/domains/custom'))return {domains:[]};
   if(path.endsWith('/lifecycle'))return {rules:[{id:'wa-expire-v1',enabled:true,conditions:{prefix:'wa/v1/'},deleteObjectsTransition:{condition:{type:'Age',maxAge:fault==='expiry'?3600:7*86400}}}]};
@@ -92,10 +95,10 @@ function versionsFixture({phase='switch',fault}={}){
  };return {api,calls};
 }
 test('verified actual version pair produces only a guarded switch and compatible recovery plan',async()=>{
- for(const phase of ['switch','recover']){
-  const {api,calls}=versionsFixture({phase});
+ for(const phase of ['switch','recover'])for(const latest of [r2Version,legacyVersion]){
+  const {api,calls}=versionsFixture({phase,latest});
   const result=await verifyR2VersionPair(api,{...intent,phase});
-  assert.equal(result.workerDeployed,false);assert.equal(result.targetBindings,20);
+  assert.equal(result.workerDeployed,false);assert.equal(result.targetBindings,20);assert.equal(result.latestUploaded,latest);
   assert.deepEqual(result.deployment.versions,[{version_id:phase==='switch'?r2Version:legacyVersion,percentage:100}]);
   assert.deepEqual(result.compatibleRecovery.versions,[{version_id:legacyVersion,percentage:100}]);
   assert.equal(calls.filter(c=>c.path.endsWith('/deployments')).length,2);
@@ -103,7 +106,7 @@ test('verified actual version pair produces only a guarded switch and compatible
  }
 });
 test('version gate fails closed on wrong artifact, old rollback, missing or different binding, public bucket and deployment race',async()=>{
- for(const fault of ['wrong-tag','missing-binding','wrong-bucket','changed-original','missing-version','public','expiry','race','split']){
+ for(const fault of ['wrong-tag','missing-binding','wrong-bucket','changed-original','missing-version','public','expiry','race','split','preview','settings-mismatch','unknown-latest']){
   const {api,calls}=versionsFixture({fault});
   await assert.rejects(verifyR2VersionPair(api,intent),fault);
   assert.ok(calls.every(c=>c.method==='GET'));

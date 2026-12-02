@@ -12,6 +12,29 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
  const owner=await browser.newContext({...mobileDevice,locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:headers});
  const receiver=await browser.newContext({viewport:{width:1920,height:1080},locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:headers});
  try{
+  // Observe the browser's real autoplay policy in each newly created TV
+  // presentation frame. No synthetic activation, source replacement, or
+  // handling of a rejected play promise for the product: return it unchanged.
+  await receiver.addInitScript(()=>{
+   if(location.pathname!=='/tv/present')return;
+   const trace=[];window.__taleraTvTestMediaTrace=trace;
+   const state=m=>({tag:m.tagName,id:m.id||null,cls:m.className||null,paused:m.paused,
+    muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,
+    time:m.currentTime,error:m.error?.code||null,connected:m.isConnected,
+    source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none',
+    active:document.userActivation?.isActive??navigator.userActivation?.isActive??null,
+    everActive:navigator.userActivation?.hasBeenActive??null,visible:document.visibilityState});
+   const record=(event,m,reason=null)=>{trace.push({event,reason,...state(m)});if(trace.length>120)trace.shift()};
+   const original=HTMLMediaElement.prototype.play;
+   HTMLMediaElement.prototype.play=function(...args){
+    record('play-request',this);
+    let result;try{result=original.apply(this,args)}catch(e){record('play-throw',this,e?.name||'Error');throw e}
+    if(result&&typeof result.then==='function')result.then(()=>record('play-resolved',this),e=>record('play-rejected',this,e?.name||'Error'));
+    return result;
+   };
+   for(const event of ['loadstart','loadedmetadata','loadeddata','playing','pause','error','stalled'])
+    document.addEventListener(event,e=>{if(e.target instanceof HTMLMediaElement)record(event,e.target)},true);
+  });
   await owner.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   const phone=await owner.newPage(),tv=await receiver.newPage();
   const post=[],signal=[],assetFailures=[];let paired=false;
@@ -175,10 +198,21 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   const videoFrame=await selectOnPhone(fixtures.videoId);
   assert.equal(await originalDigest(videoFrame,fixtures.videoKey),digest(movie),'Original video bytes preserved');
   assert.equal(await videoFrame.evaluate(id=>window.TaleraLibrary.get(id),fixtures.id),null);
-  await videoFrame.waitForFunction(()=>{
-   const v=document.querySelector('#photoStage video.talera-v61-inline-video'),a=document.querySelector('#talera-f5-shared-audio');
-   return v&&a&&!v.paused&&!a.paused&&!a.muted&&v.currentTime>.1&&a.currentTime>.1&&Math.abs(v.currentTime-a.currentTime)<.5;
-  },null,{timeout:15000});
+  try{
+   await videoFrame.waitForFunction(()=>{
+    const v=document.querySelector('#photoStage video.talera-v61-inline-video'),a=document.querySelector('#talera-f5-shared-audio');
+    return v&&a&&!v.paused&&!a.paused&&!a.muted&&v.currentTime>.1&&a.currentTime>.1&&Math.abs(v.currentTime-a.currentTime)<.5;
+   },null,{timeout:15000});
+  }catch(error){
+   const media=await videoFrame.evaluate(()=>({
+    trace:window.__taleraTvTestMediaTrace||[],
+    nodes:[...document.querySelectorAll('audio,video')].map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
+    soundEnabled:window.__taleraAudioControls?.isEnabled?.(),authorized:window.__taleraTvFrameAuthorized,
+    activation:navigator.userActivation?{active:navigator.userActivation.isActive,everActive:navigator.userActivation.hasBeenActive}:null
+   })).catch(e=>({diagnosticError:e.message.slice(0,200)}));
+   console.error('TALERA_TV_ORDINARY_NATIVE_MEDIA_FAILURE',JSON.stringify({media,signal,assetFailures}));
+   throw error;
+  }
   console.log('TALERA_TV_ORDINARY_VIDEO_AND_ORIGINAL_SOUND_PASS');
   const narrated=await selectOnPhone(fixtures.narratedId);
   assert.equal(await originalDigest(narrated,fixtures.voiceKey),digest(voice),'Original recorded voice bytes preserved');

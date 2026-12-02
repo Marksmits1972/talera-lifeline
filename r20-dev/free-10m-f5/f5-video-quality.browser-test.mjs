@@ -78,6 +78,47 @@ export async function diagnoseLocalNativeOriginal(page,key,options={}){
  },{key,options}).catch(error=>({error:error.message.slice(0,150)}));
 }
 
+// If the real product has already failed, probe the same exact input on
+// the existing anonymous TV receiver route in a fresh document. No new route,
+// app, data store, or product player; this diagnostic cannot pass the test.
+async function diagnoseFreshNativeInput(page,origin,file){
+ const fresh=await page.context().newPage();
+ try{
+  const response=await fresh.goto(origin+'/tv',{waitUntil:'domcontentloaded'});
+  if(response?.status()!==200)return {httpStatus:response?.status()};
+  await fresh.evaluate(()=>{
+   const input=document.createElement('input');input.type='file';input.id='talera-ci-native-file-control';input.hidden=true;document.body.append(input);
+  });
+  await fresh.locator('#talera-ci-native-file-control').setInputFiles(file);
+  return await fresh.evaluate(async()=>{
+   const f=document.getElementById('talera-ci-native-file-control')?.files?.[0];
+   if(!(f instanceof File))return {error:'missing-native-file'};
+   const v=document.createElement('video'),url=URL.createObjectURL(f),trace=[],start=performance.now();
+   v.muted=true;v.defaultMuted=true;v.playsInline=true;v.preload='auto';
+   v.setAttribute('muted','');v.setAttribute('playsinline','');
+   v.style.cssText='position:fixed;left:0;top:0;width:160px;height:90px;z-index:10000';document.body.append(v);
+   const state=(event,reason=null)=>({event,reason,ms:Math.round(performance.now()-start),ready:v.readyState,network:v.networkState,width:v.videoWidth,height:v.videoHeight,error:v.error?.code||null,paused:v.paused,time:v.currentTime});
+   try{
+    const played=await new Promise(resolve=>{
+     let done=false;const finish=ok=>{if(done)return;done=true;clearTimeout(timer);resolve(ok)};
+     const timer=setTimeout(()=>{trace.push(state('timeout'));finish(false)},12000);
+     for(const event of ['loadstart','loadedmetadata','loadeddata','canplay','playing','stalled','error'])
+      v.addEventListener(event,()=>{trace.push(state(event));if(event==='playing')finish(v.readyState>=2&&v.videoWidth>0);if(event==='error')finish(false)});
+     v.src=url;v.load();void v.play().catch(e=>{trace.push(state('play-rejected',e?.name||'Error'));finish(false)});
+    });
+    return {size:f.size,type:f.type,played,trace:trace.slice(0,30)};
+   }finally{v.pause();v.removeAttribute('src');v.load();v.remove();URL.revokeObjectURL(url)}
+  });
+ }catch(error){return {error:error.message.slice(0,200)}}finally{await fresh.close().catch(()=>{})}
+}
+function runnerMemoryDiagnostic(){
+ const result={};
+ for(const [key,file] of [['cgroupCurrent','/sys/fs/cgroup/memory.current'],['cgroupMax','/sys/fs/cgroup/memory.max'],['procMem','/proc/meminfo']]){
+  try{const value=readFileSync(file,'utf8');result[key]=key==='procMem'?value.split('\n').filter(l=>/^MemAvailable:|^SwapFree:/.test(l)).join(' '):value.trim()}catch{}
+ }
+ return result;
+}
+
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit}){
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
@@ -173,12 +214,17 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
   const start=statSync(large).size;
   assert.ok(start>=185000000&&start<=size-8,'Genuine large encoded fixture must account for almost the entire exact test size');
-  // Decode the entire unpadded movie independently; fail rather than paper over a malformed fixture.
-  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-xerror','-i',large,'-f','null','-'],{timeout:120000,stdio:'ignore'});
+  // Validate the actual padded fixture below, not merely its precursor.
   console.log('TALERA_LARGE_VIDEO_GENUINE_ENCODED_FIXTURE',JSON.stringify({encodedBytes:start,exactSize:size,paddingBytes:size-start,codec:'h264',width:1920,height:1080}));
   const fd=openSync(large,'r+'),header=Buffer.alloc(8);
   header.writeUInt32BE(size-start,0);header.write('free',4);
   try{writeSync(fd,header,0,8,start);ftruncateSync(fd,size)}finally{closeSync(fd)}
+  assert.equal(statSync(large).size,size);
+  // Decode the exact file that the product picker will receive, including
+  // the final free atom. Keep the original media/byte/playback requirements.
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-xerror','-i',large,'-f','null','-'],{timeout:120000,stdio:'ignore'});
+  const info=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=codec_name,profile,level,width,height,duration,pix_fmt:format=duration,size,format_name:format_tags=major_brand,compatible_brands','-of','json',large],{timeout:30000,encoding:'utf8'}));
+  console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({codec:info.streams?.[0],format:info.format,runner:runnerMemoryDiagnostic()}));
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);
   await awaitDraft(3);
   // The picker/provider's original object is no longer alive after reload.
@@ -338,6 +384,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
     await page.evaluate(()=>{const input=document.createElement('input');input.type='file';input.id='talera-ci-raw-video-control';input.hidden=true;document.body.append(input)});
     await page.locator('#talera-ci-raw-video-control').setInputFiles(large);
     console.log('TALERA_RAW_INPUT_VS_STORED_VIDEO_CONTROL',JSON.stringify(await diagnoseLocalNativeOriginal(page,hashes.key,{rawInputId:'talera-ci-raw-video-control',size,expectedChunks:expected,rawFirst:true})));
+    console.log('TALERA_FRESH_DOCUMENT_NATIVE_FILE_CONTROL',JSON.stringify({runner:runnerMemoryDiagnostic(),probe:await diagnoseFreshNativeInput(page,origin,large)}));
     // Diagnostic reopening on the same browser account and stored original.
     // The failed initial product playback still fails the regression even
     // if a later document succeeds; no retry can mask that original result.

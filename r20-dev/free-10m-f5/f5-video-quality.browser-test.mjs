@@ -308,6 +308,38 @@ export function prepareLargeVideoFixture(generated){
  return {large,size};
 }
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit,nativeGate}){
+ // Observe native optional poster reads from the first actual editor and
+ // presentation navigation, including the interval before pagehide.
+ await page.evaluate(()=>sessionStorage.setItem('talera-ci-poster-exit-reads',JSON.stringify({present:{leaves:0,late:0},tell:{leaves:0,late:0}})));
+ const observePosterExitReads=()=>{
+  const route=location.pathname==='/present'?'present':location.pathname==='/tell'?'tell':null;
+  if(!route)return;
+  // This init script can also see a later unrelated page context.
+  if(!sessionStorage.getItem('talera-ci-poster-exit-reads'))return;
+  let leaving=false;
+  const record=field=>{
+   const key='talera-ci-poster-exit-reads',old=JSON.parse(sessionStorage.getItem(key));
+   old[route][field]++;sessionStorage.setItem(key,JSON.stringify(old));
+  };
+  window.addEventListener('beforeunload',()=>{leaving=true;record('leaves')},{capture:true});
+  window.addEventListener('pagehide',()=>{leaving=true},{capture:true});
+  window.addEventListener('pageshow',()=>{leaving=false},{capture:true});
+  const read=FileReader.prototype.readAsArrayBuffer;
+  FileReader.prototype.readAsArrayBuffer=function(...args){
+   if(leaving&&String(new Error().stack||'').includes('readPosterSlice'))record('late');
+   return read.apply(this,args);
+  };
+ };
+ await page.addInitScript(observePosterExitReads);
+ await page.evaluate(observePosterExitReads);
+ const assertPosterExitReads=async()=>{
+  const exit=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('talera-ci-poster-exit-reads')));
+  console.log('TALERA_PRESENTATION_POSTER_EXIT_NATIVE_READS',JSON.stringify({webkit,...exit.present,tell:exit.tell}));
+  for(const route of ['present','tell']){
+   assert.ok(exit[route].leaves>0,'Actual /'+route+' beforeunload observed');
+   assert.equal(exit[route].late,0,'Optional proof must not open native readers after /'+route+' beforeunload');
+  }
+ };
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
   if(!await page.locator('#taleraV9AddMediaInput').count()){
@@ -503,23 +535,9 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   // Independently require the existing real product player to decode the
   // saved memory on the same app, after leaving the restored editor. No
   // second player route, alternate app, data mutation or synthetic fallback.
-  // Observe the actual existing poster FileReader around the real
-  // presentation-to-editor navigation. The previous WebKit pageerror was
-  // between beforeunload and pagehide; leave all playback/byte assertions.
-  await page.evaluate(()=>sessionStorage.setItem('talera-ci-poster-exit-reads',JSON.stringify({leaves:0,late:0})));
+  // Observe the existing real player independently of the poster lifecycle.
   await page.addInitScript(()=>{
    if(location.pathname!=='/present')return;
-   let leaving=false;
-   const record=field=>{
-    try{const key='talera-ci-poster-exit-reads',old=JSON.parse(sessionStorage.getItem(key)||'{"leaves":0,"late":0}');old[field]++;sessionStorage.setItem(key,JSON.stringify(old))}catch(_){}
-   };
-   window.addEventListener('beforeunload',()=>{leaving=true;record('leaves')},{capture:true});
-   window.addEventListener('pagehide',()=>{leaving=true},{capture:true});
-   const read=FileReader.prototype.readAsArrayBuffer;
-   FileReader.prototype.readAsArrayBuffer=function(...args){
-    if(leaving&&String(new Error().stack||'').includes('readPosterSlice'))record('late');
-    return read.apply(this,args);
-   };
    window.__taleraLargeNativeTrace=[];
    const urls=new Map(),create=URL.createObjectURL;
    URL.createObjectURL=function(value){
@@ -574,9 +592,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    }
   }
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
-  const exit=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('talera-ci-poster-exit-reads')||'{"leaves":0,"late":0}'));
-  console.log('TALERA_PRESENTATION_POSTER_EXIT_NATIVE_READS',JSON.stringify({webkit,...exit}));
-  assert.equal(exit.late,0,'Optional proof must not open native readers after presentation beforeunload');
+  await assertPosterExitReads();
   await openRestoredDraft();
   await awaitDraft(3);
  }
@@ -629,5 +645,6 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');
+ await assertPosterExitReads();
  assert.equal(largeDecodeFailure,null,largeDecodeFailure||'Large original decode');
 }

@@ -36,6 +36,14 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    }
    throw Error(label);
   };
+  // IndexedDB completion precedes the product's own normal Save redirect.
+  // Never start another test navigation while that redirect is outstanding.
+  const waitForPublished=async id=>{
+   await page.waitForURL(url=>url.origin===new URL(origin).origin&&url.pathname==='/mijn-leven'&&
+    (id?url.searchParams.get('published')===id:!!url.searchParams.get('published')),{waitUntil:'domcontentloaded',timeout:20000});
+   await page.waitForFunction(()=>!!window.TaleraMemories?.get);
+   return new URL(page.url()).searchParams.get('published');
+  };
   if(nativeCoverOnly){
    await go('/tell');
    await exerciseNativeCoverBatch(syntheticBlueVideo());
@@ -328,6 +336,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
      JSON.stringify(rows.find(x=>x.id===target)?.tags??[])===JSON.stringify(expected)&&
      !(draft??[]).some(x=>x.existing===target);
   },{target,expected},20000,'Actual normal Save did not finish with the selected characteristic and original draft cleanup');
+  await waitForPublished(target);
   // Reopen the actual existing library route, not merely the same JS context.
   await settleImages();
   await go('/mijn-leven');
@@ -432,6 +441,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
      const mem=window.TaleraMemories;if(!mem?.blob)return false;
      return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
     },mixed.id,20000,'Actual normal Save left the mixed memory in the pending queue');
+    await waitForPublished(mixed.id);
    }catch(error){
     // Failure only: no stored values, media IDs, user text, or URL query.
     // Preserve the actual failure even if the diagnostic cannot run.
@@ -573,7 +583,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    },manyVideos.id,20000,'Actual normal Save left the multi-video fixture in the pending queue');
    // Wait for the real Save redirect, not only the earlier IndexedDB commit.
    // The test must not interrupt the product's own navigation.
-   await page.waitForURL(url=>url.pathname==='/mijn-leven'&&url.searchParams.get('published')===manyVideos.id,{waitUntil:'domcontentloaded',timeout:20000});
+   await waitForPublished(manyVideos.id);
    }catch(error){
     console.log('TALERA_EDITOR_NATIVE_COVER_SAVE_FAILURE',JSON.stringify({browser:browser.browserType().name(),nav:nav.slice(-10),
      after:await saveSnapshot(),pageErrors:errors.slice(-6).map(e=>({message:e.message.slice(0,200),route:new URL(e.route).pathname})),
@@ -629,6 +639,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    const story=await mem.get(id);
    return !!story&&!(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
   },playingPoster.id,20000,'Actual normal Save left the mixed story pending');
+  await waitForPublished(playingPoster.id);
   await go('/tell');
   // Old published memories from before the thumbnail existed: the REAL
   // account-local Home library, not the editor, repairs the missing cache.
@@ -716,12 +727,13 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   await page.locator('#taleraWriterOverlay').waitFor({state:'detached',timeout:12000});
   await exercisePickerReturn();
   await page.locator('#publish').click();
-  await pollDb(async ({png})=>{
+  const publishedId=await waitForPublished();
+  await pollDb(async ({png,publishedId})=>{
    const mem=window.TaleraMemories;if(!mem?.list)return false;
-   const row=(await mem.list()).find(r=>r.text==='TALERA dock return synthetic text');if(!row||row.items?.length!==1)return false;
+   const row=(await mem.list()).find(r=>r.id===publishedId&&r.text==='TALERA dock return synthetic text');if(!row||row.items?.length!==1)return false;
    const b=await mem.blob(row.items[0].key),actual=new Uint8Array(await b.arrayBuffer()),expected=Uint8Array.from(atob(png),x=>x.charCodeAt(0));
    return actual.length===expected.length&&actual.every((x,i)=>x===expected[i]);
-  },{png},20000,'Real Place after photo and writer return did not retain original bytes and text');
+  },{png,publishedId},20000,'Real Place after photo and writer return did not retain original bytes and text');
   console.log('TALERA_EDITOR_DOCK_RETURN_REAL_SAVE_AND_PLACE_PASS',JSON.stringify({browser:browser.browserType().name(),actualPaint:true,actualHitTarget:true,physicalIphoneAccepted:false}));
   await go('/tell');
   await page.locator('#without').click();
@@ -774,6 +786,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    const story=await mem.get(f.id);
    return !!story&&!(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===f.id);
   },repairedLegacy,20000,'Real Save did not finish stale concept regression');
+  await waitForPublished(repairedLegacy.id);
   const afterStale=await page.evaluate(async f=>{
    const mem=window.TaleraMemories,b=await mem.blob(f.key+':phone-v1'),v=await mem.blob(f.key);
    return {poster:[...new Uint8Array(await b.arrayBuffer())],original:[...new Uint8Array(await v.arrayBuffer())]};

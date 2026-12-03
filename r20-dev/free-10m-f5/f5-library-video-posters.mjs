@@ -21,12 +21,12 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  let lifetime=new AbortController();
  let pageAway=false;
  const renewLifetime=()=>{if(!pageAway&&document.visibilityState!=='hidden'&&lifetime.signal.aborted)lifetime=new AbortController()};
- // /present already has a beforeunload handler for the existing player.
- // WebKit can invalidate the optional canvas/sidecar Blob in the interval
- // between that event and pagehide. Stop only poster work at the earlier
+ // /present and /tell both run optional poster reads. WebKit can
+ // invalidate the optional canvas/sidecar Blob in the interval between
+ // beforeunload and pagehide. Stop only poster work at the earlier
  // boundary; never pause or release the active original media here.
- if(route==='/present'){
-  window.addEventListener('beforeunload',()=>lifetime.abort());
+ if(route==='/present'||route==='/tell'){
+  window.addEventListener('beforeunload',()=>lifetime.abort(),{capture:true});
   // A cancelled navigation may leave this same document active.
   window.addEventListener('focus',renewLifetime);
  }

@@ -407,6 +407,7 @@ function homeRepairFixture(count,delayFirst=false){
 }
 console.log('TALERA_HOME_BACKGROUND_POSTER_INPUT_PRIORITY_PASS: 120 repairs spaced, continuous input defers dispatch, in-flight obsolete check canceled and safely retried');
 const posterRead=slice(posterSource,' let lifetime=new AbortController();',' // A neutral, near-uniform legacy image');
+for(const route of ['/present','/tell']){
 const posterListeners={},posterReaders=[];
 class CancellableReader{
  readAsArrayBuffer(part){this.part=part;this.readyState=1;posterReaders.push(this)}
@@ -414,7 +415,7 @@ class CancellableReader{
  abort(){this.aborted=true;this.readyState=2;this.onabort?.()}
 }
 const posterApi=new Function('window','document','FileReader','limit','route',posterRead+';return {readPosterSlice,hasProof,mark}')(
- {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000,'/present');
+ {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000,route);
 const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
 const marking=posterApi.mark(jpeg);await posterReaders.at(-1).complete();const marked=await marking;
 assert.ok(marked instanceof Blob);assert.equal(marked.type,'image/jpeg');
@@ -441,9 +442,10 @@ posterListeners.pageshow();const nextProof=posterApi.hasProof(marked);await post
  assert.equal(await posterApi.mark(jpeg),null,'focus cannot revive a page that has left');
  posterListeners.pageshow();const afterReturn=posterApi.hasProof(marked);
  await posterReaders.at(-1).complete();assert.equal(await afterReturn,true);
- console.log('TALERA_PRESENTATION_POSTER_BEFOREUNLOAD_RACE_PASS');
+ console.log('TALERA_PRESENTATION_POSTER_BEFOREUNLOAD_RACE_PASS',route);
 const signal=new AbortController(),pendingPoster=posterApi.mark(jpeg,signal.signal);signal.abort();assert.equal(await pendingPoster,null);
-console.log('TALERA_OPTIONAL_POSTER_READ_LIFETIME_PASS: original JPEG pixels/marker retained; cancel on pagehide or job abort, no late provider read, bfcache resume verified');
+console.log('TALERA_OPTIONAL_POSTER_READ_LIFETIME_PASS: original JPEG pixels/marker retained; cancel on pagehide or job abort, no late provider read, bfcache resume verified',route);
+}
 
 // The actual shipped optional decoder and image inspector must not retain
 // native resources across camera/background/navigation, even when no

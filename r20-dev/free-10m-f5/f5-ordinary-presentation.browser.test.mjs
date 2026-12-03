@@ -231,6 +231,11 @@ backupRegression: try{
     await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13'],nativeCoverOnly:true});
     break backupRegression;
   }
+  // Existing full editor regression, independently of large-video playback.
+  if(process.env.TALERA_EDIT_RETURN_ONLY==='1'){
+    await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
+    break backupRegression;
+  }
 
   if(!webkitPickerOnly&&process.env.TALERA_BACKUP_REGRESSION_ONLY!=='1'){
     await verifyVoiceOrb(browser,ctx,origin,gate);

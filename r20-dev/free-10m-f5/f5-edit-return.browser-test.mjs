@@ -15,6 +15,8 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',
     secure:false,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage(),errors=[];
+  let retirementWarnings=0;
+  page.on('console',message=>{if(message.text().startsWith('TALERA_DRAFT_RETIREMENT_RETRY'))retirementWarnings++;});
   page.on('pageerror',e=>errors.push({message:e.message,route:page.url(),stack:e.stack||''}));
   const eye=page.locator('#talera-f5-edit-return-eye'),pencil=page.locator('#talera-v5-editor-pencil');
   const go=async pathname=>{
@@ -422,11 +424,48 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    assert.ok(linked.size>0,'Original video is still in the library');
    assert.deepEqual(Buffer.from(linked.bytes),Buffer.from(videoBytes,'base64'),'Original video bytes must stay identical');
    if(cached===true)assert.equal(linked.poster,true,'Existing poster is reused in the draft cache');
-   await page.locator('#publish').click();
-   await pollDb(async id=>{
-    const mem=window.TaleraMemories;if(!mem?.blob)return false;
-    return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
-   },mixed.id,20000,'Actual normal Save left the mixed memory in the pending queue');
+   console.log('TALERA_MIXED_EDIT_SAVE_START',JSON.stringify({case:cached,browser:browser.browserType().name()}));
+   const warningsBefore=retirementWarnings;
+   try{
+    await page.locator('#publish').click();
+    await pollDb(async id=>{
+     const mem=window.TaleraMemories;if(!mem?.blob)return false;
+     return !(await mem.blob('talera-v4-work:manifest')||[]).some(g=>g.existing===id);
+    },mixed.id,20000,'Actual normal Save left the mixed memory in the pending queue');
+   }catch(error){
+    // Failure only: no stored values, media IDs, user text, or URL query.
+    // Preserve the actual failure even if the diagnostic cannot run.
+    let diagnosis={available:false};
+    try{
+     diagnosis=await Promise.race([
+      page.evaluate(async id=>{
+       const publish=document.getElementById('publish'),errorNode=document.getElementById('error');
+       const status=document.getElementById('draft'),mem=window.TaleraMemories;
+       const dom={route:location.pathname,visibility:document.visibilityState,
+         publishPresent:!!publish,publishDisabled:!!publish?.disabled,
+         busyVisible:!!document.querySelector('#busy:not([hidden])'),
+         errorVisible:!!errorNode&&!errorNode.hidden&&getComputedStyle(errorNode).display!=='none',
+         draftSavedLabel:status?.textContent?.includes('bewaard op dit toestel')||false,
+         errorStorage:/opslagruimte|storage|quota/i.test(errorNode?.textContent||''),
+         errorConcurrent:/intussen gewijzigd|changed in the meantime/i.test(errorNode?.textContent||''),
+         errorMissingOriginal:/oorspronkelijke mediabestand|original media/i.test(errorNode?.textContent||''),
+         errorDraftPending:/concept.*(niet.*bewaard|niet.*geladen)/i.test(errorNode?.textContent||'')};
+       if(!mem?.blob||!mem?.get)return {available:true,dom,libraryReady:false};
+       const catalog=await mem.blob('talera-v4-work:manifest');
+       const row=await mem.get(id),draft=(Array.isArray(catalog)?catalog:[]).find(g=>g.existing===id);
+       const keys=Array.isArray(draft?.media)?[...draft.media,...(draft.voice?[draft.voice]:[])]:[];
+       return {available:true,dom,libraryReady:true,catalogArray:Array.isArray(catalog),
+         catalogCount:Array.isArray(catalog)?catalog.length:null,storyPresent:!!row,
+         draftPresent:!!draft,mediaCount:row?.items?.length??null,draftMediaCount:keys.length,
+         canonicalMatchesStory:!!row&&!!draft&&keys.length===row.items?.length&&keys.every((key,index)=>draft.canonicalByDraft?.[key]===row.items[index].key)};
+      },mixed.id),
+      new Promise(resolve=>setTimeout(()=>resolve({available:false,timedOut:true}),5000))
+     ]);
+    }catch(_){}
+    console.log('TALERA_MIXED_EDIT_SAVE_FAILURE',JSON.stringify({case:cached,browser:browser.browserType().name(),warnings:retirementWarnings-warningsBefore,pageErrorCount:errors.length,diagnosis}));
+    throw error;
+   }
+   console.log('TALERA_MIXED_EDIT_SAVE_PASS',JSON.stringify({case:cached,browser:browser.browserType().name()}));
    await go('/tell');
   }
   console.log('TALERA_EDITOR_ACTUAL_MIXED_VIDEO_CACHED_AND_NATIVE_PREVIEW_PASS');

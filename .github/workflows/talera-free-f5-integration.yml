@@ -2696,6 +2696,8 @@ jobs:
           fi
           timeout --signal=TERM --kill-after=10s 4m env TALERA_WEBKIT_PICKER_ONLY=1 TALERA_NATIVE_COVER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           cover_status=$?
+          timeout --signal=TERM --kill-after=10s 6m env TALERA_WEBKIT_PICKER_ONLY=1 TALERA_EDIT_RETURN_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          edit_status=$?
           timeout --signal=TERM --kill-after=10s 10m env TALERA_WEBKIT_PICKER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           picker_status=$?
           if [ "$picker_status" -ne 0 ]; then
@@ -2704,8 +2706,8 @@ jobs:
             picker_status=$?
           fi
           set -e
-          echo "WebKit exact loupe regression: $loupe_status; focused native covers: $cover_status; complete picker and location regression: $picker_status"
-          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0
+          echo "WebKit exact loupe regression: $loupe_status; focused native covers: $cover_status; independent editor save: $edit_status; complete picker and location regression: $picker_status"
+          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$edit_status" -eq 0 && test "$picker_status" -eq 0
 
 
   diagnose_exact_large_video_macos_20261203:
@@ -2771,11 +2773,13 @@ jobs:
           loupe_status=$?
           TALERA_WEBKIT_PICKER_ONLY=1 TALERA_NATIVE_COVER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           cover_status=$?
+          TALERA_WEBKIT_PICKER_ONLY=1 TALERA_EDIT_RETURN_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          edit_status=$?
           TALERA_WEBKIT_PICKER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           picker_status=$?
           set -e
-          echo "macOS exact loupe: $loupe_status; native covers: $cover_status; complete picker/location: $picker_status; focused exact video: $video_status"
-          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0 && test "$video_status" -eq 0
+          echo "macOS exact loupe: $loupe_status; native covers: $cover_status; independent editor save: $edit_status; complete picker/location: $picker_status; focused exact video: $video_status"
+          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$edit_status" -eq 0 && test "$picker_status" -eq 0 && test "$video_status" -eq 0
 
 
   prepare_whatsapp_r2_version_pair_no_deploy:

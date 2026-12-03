@@ -92,6 +92,20 @@ try {
  }
  assert.notEqual(backupScopes[0],backupScopes[1]);
  console.log('TALERA_PRIVATE_BACKUP_SCRIPT_POLICY_PASS');
+ for(const mode of ['present','record']){
+  const route='/vertelmodus-embed?mode='+mode;
+  assert.equal((await req('GET',route)).status,401);
+  const page=await ok(await req('GET',route,{cookie:owner}));
+  const html=await page.text();
+  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  assert.deepEqual(scripts.map(script=>script[1]),['','']);
+  const hashes=scripts.map(script=>"'sha256-"+createHash('sha256').update(script[2],'utf8').digest('base64')+"'");
+  const policy=(page.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+  assert.equal(policy.find(directive=>directive.startsWith('script-src ')),"script-src "+hashes.join(' '));
+  assert.ok(policy.includes("frame-ancestors 'self'"));
+  assert.equal(page.headers.get('x-frame-options'),'SAMEORIGIN');
+  assert.equal(page.headers.get('cache-control'),'private, no-store');
+ }
  // Historical QA entrypoints remain retired for both signed-out and
  // synthetic authenticated browsers. They cannot issue access cookies.
  for(const route of ['/__f5/start','/__f5/entry'])for(const cookie of [undefined,owner,other]){

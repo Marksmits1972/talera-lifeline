@@ -1158,6 +1158,10 @@ async function privateBackupModule(request,env,pathname){
 // not another photo stage. Both /tell and /present reference this URL.
 // Authentication, QA, MIME and framing are explicit; DO/media never leaves
 // the account's own browser; absolutely no live TALERA backend fallback.
+const EMBEDDED_PLAYER_SCRIPT_SRC={
+  present:"script-src 'sha256-d1RQLpsBaIKQHG74/UvlXee0QAcQL7OV4qgSovqJ6MY=' 'sha256-qgvWP3nCDSj7XRcRCM2VWfRf0g2D60c9ASJia79j7MY='",
+  record:"script-src 'sha256-jsUQOhAdhfe/yLmGNLJOMAbqS/4+Ezk/thajyebOElY=' 'sha256-ujjzKjZvnSG5qWiTLi/1AZyJ3kiVeDeQaCLETCxm4sc='"
+};
 async function privateEmbeddedPlayer(request,env){
   const url=new URL(request.url);
   const params=[...url.searchParams.entries()];
@@ -1176,8 +1180,9 @@ async function privateEmbeddedPlayer(request,env){
     return deny(503,'Originele afspeelbron niet geverifieerd');
   // The top-level app pages are unframeable; this ONE authenticated
   // same-origin player MUST permit framing or iPhone keeps its first image.
-  const csp=F5_BROWSER_CSP.replace("frame-ancestors 'none'",
-    "frame-ancestors 'self'");
+  const csp=F5_BROWSER_CSP
+    .replace("script-src 'self' 'unsafe-inline' blob:",EMBEDDED_PLAYER_SCRIPT_SRC[params[0][1]])
+    .replace("frame-ancestors 'none'","frame-ancestors 'self'");
   return new Response(source,{status:200,headers:{
     'content-type':'text/html; charset=utf-8',
     'cache-control':'private, no-store',

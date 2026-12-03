@@ -2224,7 +2224,7 @@ window.addEventListener('pagehide',stopVersionRead,{capture:true});`);
  // navigation was cancelled; passive focus events may not revive it.
  once("btn.addEventListener('click',function(){info();check(true)});","btn.addEventListener('click',function(){if(versionDeparting&&document.visibilityState==='visible'){versionDeparting=false;renewVersionRead()}info();check(true)});");
  once("}finally{busy=false}","}finally{if(versionLifetime.signal===signal)busy=false}");
- once("window.addEventListener('pageshow',function(){check(false)});","window.addEventListener('pageshow',function(){versionDeparting=false;renewVersionRead();check(false)});");
+ once("window.addEventListener('pageshow',function(){check(false)});","window.addEventListener('pageshow',function(event){if(versionDeparting&&!event.persisted)return;versionDeparting=false;renewVersionRead();check(false)});");
  once("document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check(false)});","document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')versionLifetime.abort();else if(!versionDeparting){renewVersionRead();check(false)}});");
  return html.slice(0,start)+script+html.slice(end);
 }
@@ -2491,7 +2491,7 @@ let socialReadLifetime=new AbortController();
 const stopSocialReads=()=>socialReadLifetime.abort();
 window.addEventListener('beforeunload',stopSocialReads,{capture:true});
 window.addEventListener('pagehide',stopSocialReads,{capture:true});
-window.addEventListener('pageshow',()=>{if(socialReadLifetime.signal.aborted)socialReadLifetime=new AbortController()});
+window.addEventListener('pageshow',event=>{if(event.persisted&&socialReadLifetime.signal.aborted)socialReadLifetime=new AbortController()});
 const socialAdapter={
  backgroundSignal:()=>socialReadLifetime.signal,
  findStoryId,`);

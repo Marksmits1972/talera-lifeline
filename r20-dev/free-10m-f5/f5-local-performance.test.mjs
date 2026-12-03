@@ -577,7 +577,9 @@ for(const route of ['/mijn-leven','/present']){
  await active;assert.equal(requests[0].bodyReads,0,'Retired version fetch must not consume body');
  now+=20000;events.focus();events.visibilitychange();await window.__taleraPwaInfo.check();
  assert.equal(requests.length,1,'No version fetch during departure');
- events.pagehide();events.pageshow();assert.equal(requests.length,2);
+ events.pageshow({persisted:false});assert.equal(requests.length,1,'Late initial pageshow must not revive retiring document');
+ events.focus();assert.equal(requests.length,1,'Late initial pageshow must not reactivate focus checks');
+ events.pagehide();events.pageshow({persisted:true});assert.equal(requests.length,2);
  assert.equal(requests[1].options.signal.aborted,false);
  requests[1].resolve({ok:true,json:async()=>{requests[1].bodyReads++;return {version:current}}});
  await new Promise(r=>setImmediate(r));assert.equal(requests[1].bodyReads,1);
@@ -595,6 +597,14 @@ for(const route of ['/mijn-leven','/present']){
 // Use the actual generated adapter body, including both native read guards.
 {
  const ui=readFileSync('r20-dev/free-10m-delivery/public'+verifiedPublicScripts['/__clean/ui-integration.mjs'],'utf8');
+ const life=slice(ui,'let socialReadLifetime=new AbortController();','const socialAdapter={');
+ const events={};
+ const current=new Function('window',life+';return ()=>socialReadLifetime.signal')({addEventListener:(name,fn)=>{events[name]=fn}});
+ const initial=current();assert.equal(initial.aborted,false);
+ events.beforeunload();assert.equal(initial.aborted,true);
+ events.pageshow({persisted:false});assert.equal(current(),initial,'Late first pageshow must not revive social reads');
+ events.pagehide();events.pageshow({persisted:true});assert.notEqual(current(),initial);
+ assert.equal(current().aborted,false,'True history restoration renews the social lifetime');
  const source=slice(ui,'async function coreRequest(path,options={}){','async function findStoryId');
  const pending=[];
  const request=new Function('fetch',source+';return coreRequest')((path,options)=>new Promise(resolve=>pending.push({path,options,resolve})));

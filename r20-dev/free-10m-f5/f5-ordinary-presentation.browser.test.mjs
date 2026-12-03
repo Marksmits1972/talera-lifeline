@@ -1064,8 +1064,10 @@ async function testTimelineLoupe(){
   }));
   // Add one narrated memory through the existing library writer, without
   // modifying the original player or the previously verified photo fixture.
+  console.log('TALERA_LOUPE_MIXED_PHASE editor-navigation');
   await lp.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await lp.waitForFunction(()=>typeof window.TaleraMemories?.updateCues==='function');
+  console.log('TALERA_LOUPE_MIXED_PHASE editor-ready');
   const mixed=await lp.evaluate(async()=>{
    const c=document.createElement('canvas');c.width=48;c.height=48;
    const ctx=c.getContext('2d');ctx.fillStyle='#8844bb';ctx.fillRect(0,0,48,48);
@@ -1084,15 +1086,19 @@ async function testTimelineLoupe(){
    await window.TaleraMemories.updateCues(row.id,[{t:0,index:0,mediaId:image.key}]);
    return {id:row.id,photoId:image.key,audioId:audio.key};
   });
+  console.log('TALERA_LOUPE_MIXED_PHASE synthetic-save-and-cues-complete');
   await load(lp,expected[3].id,1);
   await lp.waitForFunction(id=>window.__taleraPhotoBook.list().some(m=>m.storyId===id),mixed.id);
   await lp.waitForFunction(()=>!window.__taleraIntegratedBand?.getState()?.active);
+  console.log('TALERA_LOUPE_MIXED_PHASE ordinary-presentation-ready');
   const mb=await lp.locator('#surface').boundingBox(),mx=mb.x+mb.width*.65,my=mb.y+mb.height*.25;
   await lp.mouse.move(mx,my);await lp.mouse.down();await panel.waitFor({state:'visible',timeout:4000});await lp.mouse.up();
+  console.log('TALERA_LOUPE_MIXED_PHASE loupe-open');
   await travelTo(mixed.id);
   assert.equal((await state()).id,mixed.id,'Loupe must pass narrated memory ID to original engine');
   await lp.locator('.talera-independent-narrator-layer audio').waitFor({state:'attached',timeout:10000});
   await lp.evaluate(()=>{window.__loupeNarratorAudio=window.__taleraF5SharedAudible.get()});
+  console.log('TALERA_LOUPE_MIXED_PHASE narrated-selection-ready');
   await travelTo(expected[3].id);
   assert.equal((await state()).id,expected[3].id,'Loupe must return to ordinary memory');
   await lp.locator('.talera-independent-narrator-layer').waitFor({state:'detached',timeout:10000});

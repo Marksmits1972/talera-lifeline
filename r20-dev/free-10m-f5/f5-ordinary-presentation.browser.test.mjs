@@ -158,6 +158,10 @@ backupRegression: try{
   const sid=/talera_sid=([a-f0-9]{64})/.exec(signed.headers.get('set-cookie')||'')?.[1];
   assert.ok(sid,'Session cookie not returned');
   const webkitPickerOnly=process.env.TALERA_WEBKIT_PICKER_ONLY==='1';
+  const exactNativeVideoOnly=process.env.TALERA_EXACT_NATIVE_VIDEO_ONLY==='1';
+  if(exactNativeVideoOnly){
+   assert.ok(webkitPickerOnly&&process.env.TALERA_EXACT_LARGE_VIDEO_MODE==='read'&&process.env.TALERA_EXACT_LARGE_VIDEO_DIR,'Focused diagnostic requires the shared exact WebKit fixture');
+  }
   // TV-focused acceptance uses real browser autoplay policy; the established
   // broad regression retains its prior synthetic autoplay flag.
   const tvOnly=process.env.TALERA_TV_ONLY==='1';
@@ -198,7 +202,7 @@ backupRegression: try{
 
   // Actual same authenticated app, same location reader, exact public
   // dataset asset, persistent local browser cache, and real original bytes.
-  {
+  if(!exactNativeVideoOnly){
    const target=selectActualWorldTestPoint();
    const anonymous=await fetch(origin+target.url,{redirect:'error'});
    assert.equal(anonymous.status,200,'Public immutable world part missing on existing asset-first route');
@@ -221,6 +225,7 @@ backupRegression: try{
     await worldPage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
     await worldPage.waitForFunction(()=>!!window.TaleraMemories?.inspectDraftCapturePlace);
     const first=await inspectWorldFixture(worldPage,target.gps,true);
+    if(!first.first?.place)console.log('TALERA_COUNTRY_FIXTURE_NO_PLACE_DIAGNOSTIC',JSON.stringify({platform:process.platform,first:first.first,target:target.gps,worldAssetCalls:calls.length,apiCalls:geoCalls.length,errors:worldErrors}));
     assert.deepEqual(first.first.place,{countryCode:'NL',country:'Nederland',city:'',source:'offline-country-v1'});
     assert.equal(calls.length,0,'Country must appear without fetching the world part');
     const actual=await inspectWorldFixture(worldPage,target.gps);
@@ -327,7 +332,7 @@ backupRegression: try{
   execFileSync('ffmpeg',['-y','-f','lavfi','-i','color=c=blue:s=96x96:d=1',
     '-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',videoPath],
     {timeout:20000,stdio:'ignore'});
-  for(const fixture of [{file:photoPath,broken:false},{file:videoPath,broken:false},{file:photoPath,broken:true},{file:videoPath,broken:true},{file:photoPath,broken:true,deleteTest:true}]){
+  for(const fixture of exactNativeVideoOnly?[{file:videoPath,broken:false}]:[{file:photoPath,broken:false},{file:videoPath,broken:false},{file:photoPath,broken:true},{file:videoPath,broken:true},{file:photoPath,broken:true,deleteTest:true}]){
     const {file,broken}=fixture;
     const pickerCtx=await browser.newContext({...devices['iPhone 13'],
       extraHTTPHeaders:{'x-talera-f5-key':gate}});
@@ -574,6 +579,10 @@ backupRegression: try{
       if(!broken&&file===videoPath)await verifyVideoQuality({page:pickerPage,origin,generated,sourcePath:file,priorPhotoKey:seed.items[0].key,webkit:webkitPickerOnly,nativeGate:gate});
       assert.deepEqual(pickerErrors,[],'Picker JS error');
     }finally{await pickerCtx.close()}
+  }
+  if(exactNativeVideoOnly){
+   console.log('TALERA_FOCUSED_EXACT_NATIVE_VIDEO_ONLY_PASS',JSON.stringify({platform:process.platform,physicalIphoneAccepted:false,diagnosticOnly:true}));
+   break backupRegression;
   }
   await verifyEditReturn({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});
   await verifyDesktopLayout({browser,origin,gate,sid,mobileDevice:devices['iPhone 13']});

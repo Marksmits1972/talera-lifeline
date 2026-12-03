@@ -129,10 +129,19 @@ try{
   const browser=await engine.launch({headless:true,...engine===chromium&&existsSync('/usr/bin/google-chrome')?{channel:'chrome'}:{}});
   try{
    const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/hJkAAAAASUVORK5CYII=';
+   const linkTraces=new WeakMap();
    const contextFor=async u=>{
     const cx=await browser.newContext({locale:'nl-NL',viewport:{width:390,height:844},extraHTTPHeaders:{'x-talera-f5-key':gate}});
     await cx.addCookies([{name:'talera_sid',value:u.cookie.split('=')[1],url:origin,httpOnly:true,sameSite:'Lax'}]);
-    const pg=await cx.newPage();
+    const pg=await cx.newPage(),linkTrace=[];
+    linkTraces.set(pg,linkTrace);
+    const linkAction=request=>{
+     if(new URL(request.url()).pathname!=='/api/people/link')return null;
+     try{const action=request.postDataJSON()?.action;return ['create','claim','confirm','preview','list','inbound-list','block','unblock','unlink'].includes(action)?action:'other'}catch{return 'unparsed'}
+    };
+    // Record transport outcome only; never output any invitation, codes or IDs.
+    pg.on('response',response=>{const action=linkAction(response.request());if(action)linkTrace.push({action,status:response.status()})});
+    pg.on('requestfailed',request=>{const action=linkAction(request);if(action)linkTrace.push({action,failed:true})});
     pg.on('pageerror',error=>console.log('TALERA_LOCAL_PEOPLE_UI_ERROR',error.message.slice(0,300)));
     const response=await pg.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});assert.equal(response.status(),200);
     await pg.waitForFunction(account=>window.__taleraMoreMenu?.state()?.accountId===account&&!!window.TaleraMemories?.save,u.id,{timeout:25000});
@@ -166,7 +175,10 @@ try{
    await readerPeople.locator('textarea:not([readonly])').fill(invitation);
    await readerPeople.getByRole('button',{name:'Uitnodiging accepteren',exact:true}).click();
    const confirmation=readerPeople.locator('textarea[readonly]');
-   await confirmation.waitFor({timeout:15000});
+   try{await confirmation.waitFor({timeout:15000})}catch(error){
+    console.log('TALERA_PEOPLE_CLAIM_TIMEOUT_DIAGNOSTIC',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,owner:linkTraces.get(ownerPage),reader:linkTraces.get(readerPage),readerReadonly:await confirmation.count(),readerEditable:await readerPeople.locator('textarea:not([readonly])').count(),acceptButtonDisabled:await readerPeople.getByRole('button',{name:'Uitnodiging accepteren',exact:true}).isDisabled({timeout:1000}).catch(()=>null)}));
+    throw error;
+   }
    await ownerPeople.locator('textarea:not([readonly])').fill(await confirmation.inputValue());
    ownerPage.once('dialog',dialog=>dialog.accept());
    await ownerPeople.getByRole('button',{name:'Koppeling bevestigen',exact:true}).click();

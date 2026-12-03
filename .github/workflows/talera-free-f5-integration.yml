@@ -2751,9 +2751,12 @@ jobs:
           cover_status=$?
           TALERA_WEBKIT_PICKER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           picker_status=$?
+          # Independent same-app video path runs even after another full-test failure.
+          TALERA_WEBKIT_PICKER_ONLY=1 TALERA_EXACT_NATIVE_VIDEO_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          video_status=$?
           set -e
-          echo "macOS exact loupe: $loupe_status; native covers: $cover_status; complete picker/location: $picker_status"
-          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0
+          echo "macOS exact loupe: $loupe_status; native covers: $cover_status; complete picker/location: $picker_status; focused exact video: $video_status"
+          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0 && test "$video_status" -eq 0
 
 
   prepare_whatsapp_r2_version_pair_no_deploy:

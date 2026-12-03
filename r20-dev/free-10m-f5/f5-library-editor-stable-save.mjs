@@ -205,19 +205,27 @@ const taleraRememberSavedDraft=(tx,expected,meta,items)=>(${serialized.writeRece
   await queue;await savingOriginals;
   const receipt=g.taleraSavedReceipt&&{...editorDraft,...g.taleraSavedReceipt};
   const current=snapshot().find(d=>d.id===g.id);
-  if(persistedMatchesPlacement&&receipt&&JSON.stringify(current)===JSON.stringify(receipt)){
-   if(verifiedStory&&verifiedStory.id===receipt.existing){
-    taleraRetirement=(async()=>{
-     if(!await mem.draftDiscardSavedEdit(receipt,verifiedStory))return false;
-     groups=groups.filter(d=>d.id!==g.id);
-     for(const id of [...g.media,...(g.voice?[g.voice]:[])]){
-      if(groups.some(other=>other.media.includes(id)||other.voice===id))continue;
-      revoke(id);assets.delete(id);previewBlobs.delete(id);
-     }
-     return true;
-    })().finally(()=>{taleraRetirement=null});
-    await taleraRetirement;
-   }
+  if(receipt&&JSON.stringify(current)===JSON.stringify(receipt)){
+   taleraRetirement=(async()=>{
+    // The receipt and current editor snapshot are identical. An optional
+    // background enrichment can legitimately change the stored story
+    // between placement and retirement. Keep the strict fast path; when
+    // it refuses, use the existing complete content-and-byte comparison,
+    // under the same library transaction. Never bypass a changed draft.
+    let retired=false;
+    if(persistedMatchesPlacement&&verifiedStory&&verifiedStory.id===receipt.existing)
+     retired=await mem.draftDiscardSavedEdit(receipt,verifiedStory);
+    if(!retired&&JSON.stringify(snapshot().find(d=>d.id===g.id))===JSON.stringify(receipt))
+     retired=await mem.draftDiscardCompletedEdit(receipt);
+    if(!retired)return false;
+    groups=groups.filter(d=>d.id!==g.id);
+    for(const id of [...g.media,...(g.voice?[g.voice]:[])]){
+     if(groups.some(other=>other.media.includes(id)||other.voice===id))continue;
+     revoke(id);assets.delete(id);previewBlobs.delete(id);
+    }
+    return true;
+   })().finally(()=>{taleraRetirement=null});
+   await taleraRetirement;
   }
  }catch(cleanupError){console.warn('TALERA_DRAFT_RETIREMENT_RETRY',cleanupError)}
  `,"ATOMIC_PLACED_DRAFT_RETIREMENT");

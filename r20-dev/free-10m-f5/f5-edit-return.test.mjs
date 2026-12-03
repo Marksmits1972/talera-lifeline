@@ -528,15 +528,71 @@ test('actual patched editor retires a successful receipt, without a whole-manife
  const other={id:'other-concept',media:[completedDraft.media[1]],voice:''};
  for(const mode of ['success','conflict','abort','changed']){
   const g={...completedDraft,taleraSavedReceipt:receipt},assets=new Map(completedDraft.media.map(id=>[id,'asset'])),previews=new Map(assets),revoked=[];
-  let calls=0;
+  let calls=0,fallbackCalls=0;
   const result=await run(g,[g,other],initial,completedStory,true,{draftDiscardSavedEdit:async(d,s)=>{
    calls++;assert.deepEqual(d,completedDraft);assert.deepEqual(s,completedStory);
    if(mode==='abort')throw Error('test abort');return mode==='success';
-  }},assets,previews,()=>[mode==='changed'?{...completedDraft,title:'new edit'}:completedDraft,other],id=>revoked.push(id),{warn(){}});
+  },draftDiscardCompletedEdit:async d=>{fallbackCalls++;assert.deepEqual(d,completedDraft);return false;}},assets,previews,()=>[mode==='changed'?{...completedDraft,title:'new edit'}:completedDraft,other],id=>revoked.push(id),{warn(){}});
   assert.equal(calls,mode==='changed'?0:1);
+  assert.equal(fallbackCalls,mode==='conflict'?1:0);
   assert.deepEqual(result.groups,mode==='success'?[other]:[g,other]);
   assert.equal(assets.has(draft.media[0]),mode!=='success');assert.equal(assets.has(draft.media[1]),true);
   assert.equal(previews.has(draft.media[0]),mode!=='success');
   assert.equal(revoked.includes(draft.media[0]),mode==='success');
+ }
+});
+
+test('saved receipt fallback checks actual complete content and bytes after a retirement conflict',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const generator=readFileSync(new URL('./f5-library-editor-stable-save.mjs',import.meta.url),'utf8');
+ const start=generator.indexOf('// The story and its linked receipt have already committed.');
+ const end=generator.indexOf('\n `,"ATOMIC_PLACED_DRAFT_RETIREMENT");',start);
+ assert.ok(start>0&&end>start,'Exact existing emitted cleanup source');
+ const cleanup=generator.slice(start,end);
+ assert.doesNotMatch(cleanup,/\b(?:saveDraft|deleteFiles)\(/);
+ const run=new Function('g','groups','editorDraft','verifiedStory','persistedMatchesPlacement','mem','assets','previewBlobs','snapshot','revoke','console',
+  'return (async()=>{let queue=Promise.resolve(),savingOriginals=Promise.resolve(),taleraRetirement=null;'+cleanup+';return {groups,assets,previewBlobs}})()');
+ const receipt={existing:completedDraft.existing,canonicalByDraft:completedDraft.canonicalByDraft};
+ const initial={...completedDraft,existing:'',canonicalByDraft:null};
+ const manifest='talera-v4-work:manifest',pairs=publishedDraftPairs(completedDraft,completedStory);
+ const other={id:'unrelated',media:[],voice:''};
+ for(const mode of ['readback-enriched','atomic-enriched','changed-text','changed-bytes','changed-file-metadata','changed-stored-draft','changed-during-check','storage-abort']){
+  const currentStory=structuredClone(completedStory);
+  currentStory.items[0].capturePlaceChecked='v4-no-readable-gps';
+  if(mode==='changed-text')currentStory.text+=' new edit';
+  const storedDraft=mode==='changed-stored-draft'?{...completedDraft,title:'unsaved change'}:completedDraft;
+  const rows=[[manifest,{key:manifest,blob:[storedDraft,other]}]];
+  for(const [index,pair] of pairs.entries()){
+   const f=new File([Uint8Array.of(1,2,3)],pair.original,{type:pair.mime,lastModified:1});
+   const copy=index===1&&mode==='changed-bytes'?new File([Uint8Array.of(1,2,4)],f.name,{type:f.type,lastModified:1}):
+    index===1&&mode==='changed-file-metadata'?new File([f],f.name,{type:f.type,lastModified:2}):f;
+   rows.push([pair.original,{key:pair.original,blob:f}],[pair.draft,{key:pair.draft,blob:copy}]);
+  }
+  const lib=atomicStoreDouble(rows,[currentStory]);
+  const read=(store,key,ok,fail)=>{const q=store.get(key);q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error)};
+  const originalRows=pairs.map(pair=>lib.files.get(pair.original));
+  const g={...completedDraft,taleraSavedReceipt:receipt},assets=new Map(completedDraft.media.map(id=>[id,'asset'])),previews=new Map(assets);
+  let fast=0,fallback=0,changed=false;
+  const mem={
+   draftDiscardSavedEdit:async(d,row)=>{
+    fast++;if(mode==='storage-abort')throw Error('simulated storage abort');
+    const result=await discardPristineDraftAtomically(lib.db,d,null,row);
+    if(mode==='changed-during-check')changed=true;
+    return result;
+   },
+   draftDiscardCompletedEdit:async d=>{
+    fallback++;return discardPristineDraftAtomically(lib.db,d,read);
+   }
+  };
+  const expected=['readback-enriched','atomic-enriched'].includes(mode);
+  const result=await run(g,[g,other],initial,completedStory,mode!=='readback-enriched',mem,assets,previews,
+   ()=>[changed?{...completedDraft,text:'new in-memory edit'}:completedDraft,other],()=>{}, {warn(){}});
+  assert.equal(fast,mode==='readback-enriched'?0:1,mode);
+  assert.equal(fallback,['changed-during-check','storage-abort'].includes(mode)?0:1,mode);
+  assert.deepEqual(result.groups,expected?[other]:[g,other],mode);
+  assert.deepEqual(lib.files.get(manifest).blob,expected?[other]:[storedDraft,other],mode);
+  assert.deepEqual(pairs.map(pair=>lib.files.get(pair.original)),originalRows,mode);
+  for(const pair of pairs)assert.equal(lib.files.has(pair.draft),!expected,mode);
+  assert.deepEqual(lib.stories.get(id),currentStory,mode);
  }
 });

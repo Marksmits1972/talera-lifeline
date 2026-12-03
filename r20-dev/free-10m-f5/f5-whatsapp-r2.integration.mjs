@@ -55,6 +55,11 @@ const video=Uint8Array.from({length:1048576},(_,i)=>i&255);
 const item=(kind,mime,parts)=>({kind,mime,size:parts.reduce((n,x)=>n+x.length,0),parts:parts.length,hashes:parts.map(sha)});
 async function claim(link,probe=false){
  const entry=await ok(await req('GET',link.route));
+ const html=await entry.clone().text(),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+ assert.equal(scripts.length,1,'Claim page contains only the fixed claim script');
+ const scriptHash=createHash('sha256').update(scripts[0][1],'utf8').digest('base64');
+ const directive=(entry.headers.get('content-security-policy')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('script-src '));
+ assert.equal(directive,"script-src 'sha256-"+scriptHash+"'",'Guest claim CSP must authorize exactly the delivered script');
  const cookie=/__Host-talera_g_[a-f0-9]{24}=[a-f0-9]{64}/.exec(entry.headers.get('set-cookie')||'')?.[0];
  assert.ok(cookie);assert.match(entry.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
  if(probe)assert.equal(await oversized(link.route+'/claim',16,{cookie}),413);

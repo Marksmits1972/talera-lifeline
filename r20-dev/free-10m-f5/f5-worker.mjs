@@ -812,7 +812,7 @@ function guestClaimPage(request,hash,gate,basePath){
  const script=gate.ready&&!gate.claimed?'<script>(function(){let busy=false;async function open(){if(busy||document.hidden||document.prerendering)return;busy=true;try{const r=await fetch(location.pathname+"/claim",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:"{}"});if(r.ok){location.reload();return}if(r.status===409){location.reload();return}}catch{}busy=false;document.getElementById("retry").hidden=false}document.addEventListener("visibilitychange",open);document.addEventListener("prerenderingchange",open);document.getElementById("retry").addEventListener("click",open);open()})();</script>':'';
  const headers=new Headers({'content-type':'text/html; charset=utf-8','cache-control':'private, no-store',
   'referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-robots-tag':'noindex, nofollow',
-  'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+  'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-0rfNbWoKbiu+UQxhAphkl0XTJprpGmSfB6b4oDWQDew='; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
  if(gate.ready&&!gate.claimed&&!guestBrowserToken(request,hash)){
   const value=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   headers.set('set-cookie',guestCookie(hash,value,gate.expiresAt));

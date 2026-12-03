@@ -1,7 +1,4 @@
 import {languageSpan,languageText,languageBootstrap} from './f5-language.mjs';
-// Reviewed fixed inline scripts: verified offline provisioning and backup/transfer language bootstrap.
-// A changed script must be re-reviewed and re-hashed; never hash arbitrary response scripts.
-export const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 // Standalone F5 QA recovery screen. The approved TALERA /mijn-leven, /tell
 // and /present HTML/CSS/JS are never modified or injected with this page.
 // Auth and private IndexedDB namespace are supplied only by verified Worker session.

@@ -29,7 +29,7 @@ import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mj
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
 import {patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
-import {localBackupPage,BACKUP_SCRIPT_SRC} from './f5-local-backup-page.mjs';
+import {localBackupPage} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
 
 export {
@@ -382,6 +382,8 @@ const F5_BROWSER_CSP=[
   "script-src 'self' 'unsafe-inline' blob:",
   "worker-src 'self' blob:"
 ].join('; ');
+// Reviewed fixed inline scripts for the existing private backup page; preserve its pinned UI source.
+const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 const encoder=new TextEncoder();
 function deny(status=403,message='Deze testomgeving is niet toegankelijk'){
   return json({ok:false,error:message},status);

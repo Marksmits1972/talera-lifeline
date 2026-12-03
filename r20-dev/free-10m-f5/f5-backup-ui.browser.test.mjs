@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
-import {localBackupPage,BACKUP_SCRIPT_SRC} from './f5-local-backup-page.mjs';
+import {localBackupPage} from './f5-local-backup-page.mjs';
+// Independent expected directive; real Worker contract checks actual response hashes.
+const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 import {privateAccountScope} from './f5-local-scope.mjs';
 const prefix='r20-dev/free-10m-f5/';
 const accountA='11111111-1111-4111-8111-111111111111';

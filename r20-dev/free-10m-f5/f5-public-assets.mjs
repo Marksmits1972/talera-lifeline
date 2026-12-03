@@ -2197,11 +2197,43 @@ function alignHomePhotoEdge(html,route){
  return html.replace('</head>',()=>css+'</head>');
 }
 
+// The existing version notice is optional read-only work. Keep its UI,
+// explicit button and throttling; bind its native fetch to this document.
+function scopeVersionReadLifetime(html,route){
+ const marker='<script id="talera-version-check-v9">',count=html.split(marker).length-1;
+ assert.equal(count,route==='/tell'?0:1,'VERSION_CHECK_SOURCE_DRIFT');
+ if(!count)return html;
+ const start=html.indexOf(marker)+marker.length,end=html.indexOf('</script>',start);
+ assert.ok(end>start,'VERSION_CHECK_SCRIPT_BOUNDARY');
+ let script=html.slice(start,end);
+ const once=(old,next)=>{assert.equal(script.split(old).length,2,'VERSION_CHECK_LIFETIME_SOURCE_DRIFT');script=script.replace(old,()=>next)};
+ once("let busy=false,lastCheck=0,updateKnown='',infoButton=null;",String.raw`let busy=false,lastCheck=0,updateKnown='',infoButton=null;
+let versionLifetime=new AbortController(),versionDeparting=false;
+function stopVersionRead(){versionDeparting=true;versionLifetime.abort()}
+function renewVersionRead(){
+ if(versionLifetime.signal.aborted){versionLifetime=new AbortController();busy=false}
+}
+window.addEventListener('beforeunload',stopVersionRead,{capture:true});
+window.addEventListener('pagehide',stopVersionRead,{capture:true});`);
+ once("if(busy||document.visibilityState==='hidden')return;","if(busy||versionDeparting||versionLifetime.signal.aborted||document.visibilityState==='hidden')return;");
+ once("busy=true;lastCheck=Date.now();","const signal=versionLifetime.signal;busy=true;lastCheck=Date.now();");
+ once("const response=await fetch('/api/version?check='+Date.now(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}});","const response=await fetch('/api/version?check='+Date.now(),{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal});\n  if(signal.aborted)return;");
+ once("const data=await response.json();","const data=await response.json();\n  if(signal.aborted)return;");
+ once("if(force)popup('Kan nu niet controleren: '+String(e.message||e),false);","if(!signal.aborted&&!versionDeparting&&force)popup('Kan nu niet controleren: '+String(e.message||e),false);");
+ // A genuine new click can recover the same visible document if a prior
+ // navigation was cancelled; passive focus events may not revive it.
+ once("btn.addEventListener('click',function(){info();check(true)});","btn.addEventListener('click',function(){if(versionDeparting&&document.visibilityState==='visible'){versionDeparting=false;renewVersionRead()}info();check(true)});");
+ once("}finally{busy=false}","}finally{if(versionLifetime.signal===signal)busy=false}");
+ once("window.addEventListener('pageshow',function(){check(false)});","window.addEventListener('pageshow',function(){versionDeparting=false;renewVersionRead();check(false)});");
+ once("document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check(false)});","document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')versionLifetime.abort();else if(!versionDeparting){renewVersionRead();check(false)}});");
+ return html.slice(0,start)+script+html.slice(end);
+}
 const guestPages={};
 const languageAssets=new Set();
 function localizeCore(html,route){const result=centralizeCoreLanguage(html,route);writeFileSync(path.join(publicDir,'__talera_free','assets',result.asset),result.engine,'utf8');languageAssets.add(result.asset);return result.html;}
 for(const [route,filename] of Object.entries(routes)){
  let raw=stripLegacyDesignOpenGraph(retireLegacySocialDemo(readFileSync(path.join(delivery,'generated','reference-'+filename+'.html'),'utf8'),route));
+ raw=scopeVersionReadLifetime(raw,route);
  if(route==='/present'){
    // The original fresh Tell button appended an obsolete slash/query to the
    // already canonical same-origin /tell URL. The current editor starts a new
@@ -2446,6 +2478,11 @@ for(const name of paths){
      assert.equal(shipped.split(old).length,2,'SOCIAL_BACKGROUND_ADAPTER_SOURCE_DRIFT');
      shipped=shipped.replace(old,next);
    };
+   // A retired optional read must never start another native request or
+   // attempt to consume its response. Explicit calls without a signal keep
+   // their original behavior, including the owner's share/mutation actions.
+   replaceRead("async function coreRequest(path,options={}){","async function coreRequest(path,options={}){\n if(options.signal?.aborted)throw new DOMException('Background read stopped','AbortError');");
+   replaceRead("const d=await r.json().catch(()=>null);","if(options.signal?.aborted)throw new DOMException('Background read stopped','AbortError');\n const d=await r.json().catch(()=>null);\n if(options.signal?.aborted)throw new DOMException('Background read stopped','AbortError');");
    replaceRead('async function findStoryId(localMemoryId){','async function findStoryId(localMemoryId,{signal}={}){');
    replaceRead("coreRequest('/api/pwa/memory-link?localMemoryId='+encodeURIComponent(localMemoryId));",
      "coreRequest('/api/pwa/memory-link?localMemoryId='+encodeURIComponent(localMemoryId),{signal});");

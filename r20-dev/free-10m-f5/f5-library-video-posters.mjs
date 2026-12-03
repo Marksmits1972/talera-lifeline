@@ -21,15 +21,13 @@ export function mountLibraryVideoPosters({store,open,done,encodeInline,decodeInl
  let lifetime=new AbortController();
  let pageAway=false;
  const renewLifetime=()=>{if(!pageAway&&document.visibilityState!=='hidden'&&lifetime.signal.aborted)lifetime=new AbortController()};
- // /present and /tell both run optional poster reads. WebKit can
- // invalidate the optional canvas/sidecar Blob in the interval between
- // beforeunload and pagehide. Stop only poster work at the earlier
- // boundary; never pause or release the active original media here.
- if(route==='/present'||route==='/tell'){
-  window.addEventListener('beforeunload',()=>lifetime.abort(),{capture:true});
-  // A cancelled navigation may leave this same document active.
-  window.addEventListener('focus',renewLifetime);
- }
+ // Every mounted account-local route (including Home/Notifications)
+ // can start optional JPEG reads. WebKit may invalidate their native
+ // Blob in the interval between beforeunload and pagehide.
+ // Stop only this optional work, never the active original media.
+ window.addEventListener('beforeunload',()=>lifetime.abort(),{capture:true});
+ // A cancelled navigation may leave this same document active.
+ window.addEventListener('focus',renewLifetime);
  window.addEventListener('pagehide',()=>{pageAway=true;lifetime.abort()});
  window.addEventListener('pageshow',()=>{pageAway=false;renewLifetime()});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')lifetime.abort();else renewLifetime()});

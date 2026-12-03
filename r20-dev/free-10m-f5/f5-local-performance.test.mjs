@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {performance} from 'node:perf_hooks';
-import {referencePages} from './generated/public-template-map.mjs';
+import {referencePages,verifiedPublicScripts} from './generated/public-template-map.mjs';
 const load=route=>readFileSync('r20-dev/free-10m-delivery/public'+referencePages[route],'utf8');
 const present=load('/present'),home=load('/mijn-leven');
 const slice=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j)};
@@ -407,16 +407,18 @@ function homeRepairFixture(count,delayFirst=false){
 }
 console.log('TALERA_HOME_BACKGROUND_POSTER_INPUT_PRIORITY_PASS: 120 repairs spaced, continuous input defers dispatch, in-flight obsolete check canceled and safely retried');
 const posterRead=slice(posterSource,' let lifetime=new AbortController();',' // A neutral, near-uniform legacy image');
-for(const route of ['/present','/tell']){
-const posterListeners={},posterReaders=[];
+const posterReaders=[];
 class CancellableReader{
  readAsArrayBuffer(part){this.part=part;this.readyState=1;posterReaders.push(this)}
  async complete(){this.result=await this.part.arrayBuffer();this.readyState=2;this.onload?.()}
  abort(){this.aborted=true;this.readyState=2;this.onabort?.()}
 }
+const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
+for(const route of ['/present','/tell','/mijn-leven']){
+ const posterListeners={};
+ posterReaders.length=0;
 const posterApi=new Function('window','document','FileReader','limit','route',posterRead+';return {readPosterSlice,hasProof,mark}')(
  {addEventListener:(name,fn)=>{posterListeners[name]=fn}},{visibilityState:'visible',addEventListener:(name,fn)=>{posterListeners[name]=fn}},CancellableReader,1500000,route);
-const jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
 const marking=posterApi.mark(jpeg);await posterReaders.at(-1).complete();const marked=await marking;
 assert.ok(marked instanceof Blob);assert.equal(marked.type,'image/jpeg');
 const markedBytes=new Uint8Array(await marked.arrayBuffer());assert.deepEqual([...markedBytes.slice(0,2),...markedBytes.slice(-2)],[255,216,255,217]);
@@ -556,3 +558,65 @@ assert.equal(adoptionControl.created,1,'No late temporary URL after changing act
 adoptionApi.fallback(switched,0);assert.equal(adoptionControl.decoderCalls,0);
 adoptionControl.current=switched;adoptionApi.fallback(switched,0);assert.equal(adoptionControl.decoderCalls,1);
 console.log('TALERA_ACTIVE_NATIVE_VIDEO_POSTER_PRIORITY_PASS');
+
+// Actual emitted version-check code: a retired optional read may not start
+// a native fetch or consume its invalidated body; normal resumed reads work.
+for(const route of ['/mijn-leven','/present']){
+ const html=load(route),marker='<script id="talera-version-check-v9">';
+ const src=slice(html,marker,'</script>').slice(marker.length);
+ const current=/const CURRENT='([^']+)'/.exec(src)[1];
+ const events={},requests=[];let now=100000,popups=0;
+ const window={addEventListener:(name,fn)=>{events[name]=fn}};
+ const document={readyState:'complete',visibilityState:'visible',getElementById:()=>null,
+  addEventListener:(name,fn)=>{events[name]=fn},createElement:()=>{popups++;throw Error('Unexpected stale popup')}};
+ const fetch=(path,options)=>new Promise(resolve=>requests.push({path,options,resolve,bodyReads:0}));
+ new Function('window','document','fetch','Date',src)(window,document,fetch,{now:()=>now});
+ const active=window.__taleraPwaInfo.check();assert.equal(requests.length,1);
+ events.beforeunload();assert.equal(requests[0].options.signal.aborted,true);
+ requests[0].resolve({ok:true,json:async()=>{requests[0].bodyReads++;return {version:current}}});
+ await active;assert.equal(requests[0].bodyReads,0,'Retired version fetch must not consume body');
+ now+=20000;events.focus();events.visibilitychange();await window.__taleraPwaInfo.check();
+ assert.equal(requests.length,1,'No version fetch during departure');
+ events.pagehide();events.pageshow();assert.equal(requests.length,2);
+ assert.equal(requests[1].options.signal.aborted,false);
+ requests[1].resolve({ok:true,json:async()=>{requests[1].bodyReads++;return {version:current}}});
+ await new Promise(r=>setImmediate(r));assert.equal(requests[1].bodyReads,1);
+ now+=20000;const resumed=window.__taleraPwaInfo.check();assert.equal(requests.length,3);
+ document.visibilityState='hidden';events.visibilitychange();assert.equal(requests[2].options.signal.aborted,true);
+ requests[2].resolve({ok:true,json:async()=>{requests[2].bodyReads++;return {version:'stale'}}});await resumed;
+ assert.equal(requests[2].bodyReads,0);assert.equal(popups,0);
+ now+=20000;document.visibilityState='visible';events.visibilitychange();assert.equal(requests.length,4);
+ requests[3].resolve({ok:true,json:async()=>{requests[3].bodyReads++;return {version:current}}});
+ await new Promise(r=>setImmediate(r));assert.equal(requests[3].bodyReads,1);
+ console.log('TALERA_VERSION_OPTIONAL_READ_LIFETIME_PASS',route);
+}
+
+// Keep explicit authenticated social/share actions exactly as before.
+// Use the actual generated adapter body, including both native read guards.
+{
+ const ui=readFileSync('r20-dev/free-10m-delivery/public'+verifiedPublicScripts['/__clean/ui-integration.mjs'],'utf8');
+ const source=slice(ui,'async function coreRequest(path,options={}){','async function findStoryId');
+ const pending=[];
+ const request=new Function('fetch',source+';return coreRequest')((path,options)=>new Promise(resolve=>pending.push({path,options,resolve})));
+ let controller=new AbortController();controller.abort();
+ await assert.rejects(request('/api/pwa/memory-link',{signal:controller.signal}),{name:'AbortError'});
+ assert.equal(pending.length,0,'No native fetch with a retired optional signal');
+ controller=new AbortController();
+ const reading=request('/api/pwa/memory-link',{signal:controller.signal});assert.equal(pending.length,1);
+ controller.abort();let readBody=0;
+ pending[0].resolve({ok:true,json:async()=>{readBody++;return {memoryId:'old'}}});
+ await assert.rejects(reading,{name:'AbortError'});assert.equal(readBody,0);
+ controller=new AbortController();
+ const duringBody=request('/api/pwa/memory-link',{signal:controller.signal});
+ let finishBody;
+ pending[1].resolve({ok:true,json:()=>new Promise(resolve=>{finishBody=resolve})});
+ await new Promise(r=>setImmediate(r));assert.equal(typeof finishBody,'function');
+ controller.abort();finishBody({memoryId:'old'});
+ await assert.rejects(duringBody,{name:'AbortError'});
+ const explicit=request('/api/pwa/memory-link',{method:'POST',body:'synthetic'});
+ assert.equal(pending[2].options.method,'POST');assert.equal(pending[2].options.body,'synthetic');
+ assert.equal(pending[2].options.credentials,'same-origin');assert.equal(pending[2].options.cache,'no-store');
+ pending[2].resolve({ok:true,json:async()=>({memoryId:'kept'})});
+ assert.deepEqual(await explicit,{memoryId:'kept'});
+ console.log('TALERA_SOCIAL_OPTIONAL_NATIVE_REQUEST_BOUNDARY_PASS');
+}

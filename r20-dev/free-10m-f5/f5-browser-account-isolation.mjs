@@ -299,6 +299,22 @@ async function verifyCompactWhatsAppFirst(browser){
   assert.deepEqual(Object.keys(payload),['text']);
   assert.equal(payload.text,'Ik kwam deze herinnering tegen en moest aan je denken.\n\n'+issued.link);
   const guest=await guestContext.newPage();
+  // Failure-only, synthetic fixture: distinguish document replacement from loss of the guest bridge.
+  const guestTrace=[];
+  const surface=value=>{try{
+   const u=new URL(value);
+   if(value===issued.link)return 'same-share';
+   if(value===issued.link+'/claim')return 'same-share-claim';
+   return u.origin===origin?'other-same-origin':'other';
+  }catch{return 'other'}};
+  const trace=(kind,details={})=>{if(guestTrace.length<40)guestTrace.push({kind,...details})};
+  guest.on('framenavigated',frame=>{if(frame===guest.mainFrame())trace('navigation',{surface:surface(frame.url())})});
+  guest.on('response',response=>{
+   const request=response.request();
+   if(request.isNavigationRequest()||response.url()===issued.link+'/claim')
+    trace('response',{surface:surface(response.url()),status:response.status(),capability:response.headers()['x-talera-free-f5']==='original-presentation-one-memory-capability'});
+  });
+  guest.on('pageerror',error=>trace('pageerror',{name:error.name}));
   const accepted=guest.waitForResponse(r=>r.url()===issued.link&&r.status()===200&&
    r.headers()['x-talera-free-f5']==='original-presentation-one-memory-capability',{timeout:25000});
   await guest.goto(issued.link,{waitUntil:'domcontentloaded'}).catch(e=>{
@@ -309,10 +325,23 @@ async function verifyCompactWhatsAppFirst(browser){
    const rows=await window.TaleraMemories?.list?.();
    return rows?.length===1&&window.__taleraTimelineRuntime?.currentMemory?.()?._taleraLocal;
   },null,{timeout:25000});
-  const received=await guest.evaluate(async()=>{
-   const row=(await window.TaleraMemories.list())[0],blob=await window.TaleraMemories.blob(row.items[0].key);
-   return {title:row.title,text:row.text,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};
-  });
+  let received;
+  try{
+   received=await guest.evaluate(async()=>{
+    const row=(await window.TaleraMemories.list())[0],blob=await window.TaleraMemories.blob(row.items[0].key);
+    return {title:row.title,text:row.text,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};
+   });
+  }catch(error){
+   const state=await guest.evaluate(()=>({
+    ready:document.readyState,guestMode:document.body?.dataset.taleraGuest==='one-memory',
+    list:typeof window.TaleraMemories?.list==='function',
+    guestBridge:typeof window.TaleraGuestOneMemory?.list==='function',
+    currentMemory:!!window.__taleraTimelineRuntime?.currentMemory?.()?._taleraLocal,
+    navigationType:performance.getEntriesByType('navigation')[0]?.type||null
+   })).catch(()=>({snapshotUnavailable:true}));
+   console.log('TALERA_COMPACT_GUEST_BRIDGE_FAILURE_DIAGNOSTIC',JSON.stringify({surface:surface(guest.url()),state,events:guestTrace}));
+   throw error;
+  }
   assert.equal(received.title,'synthetic ACCOUNT ISOLATION 99');
   assert.equal(received.text,'Local-only imaginary image');
   assert.deepEqual(received.bytes,Array.from(Buffer.from(onePixelPng,'base64')));

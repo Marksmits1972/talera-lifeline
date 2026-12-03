@@ -40,32 +40,69 @@ function selectActualWorldTestPoint(){
  }
  throw Error('No actual newly eligible NL settlement test point');
 }
+// Real 32x32 JPEG pixels, fixed once for identical EXIF input on every engine.
+// Native canvas encoders may add their own EXIF block; the product must reject
+// duplicate blocks, NOT relax metadata trust to accommodate the test fixture.
+const WORLD_GPS_JPEG_BASE64='/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgGBgcGBwgICAgICAkJCQoKCgkJCQkKCgoKCgoMDAwKCgoKCgoKDAwMDA0ODQ0NDA0ODg8PDxISEREVFRUZGR//xABNAAEBAAAAAAAAAAAAAAAAAAAABQEBAQEAAAAAAAAAAAAAAAAAAAUGEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAIAAgAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AigLTIAAAAAAP/9k=';
+function worldGpsFixture(coords){
+ const jpeg=Buffer.from(WORLD_GPS_JPEG_BASE64,'base64');
+ const t=new Uint8Array(130),v=new DataView(t.buffer),u16=(i,n)=>v.setUint16(i,n,true),u32=(i,n)=>v.setUint32(i,n,true);
+ u16(0,0x4949);u16(2,42);u32(4,8);u16(8,1);u16(10,0x8825);u16(12,4);u32(14,1);u32(18,26);u16(26,4);
+ const entry=(i,tag,type,count,value)=>{
+  const p=28+i*12;u16(p,tag);u16(p+2,type);u32(p+4,count);
+  if(type===2)t[p+8]=value.charCodeAt(0);else u32(p+8,value);
+ };
+ entry(0,1,2,2,coords.latitude<0?'S':'N');entry(1,2,5,3,82);
+ entry(2,3,2,2,coords.longitude<0?'W':'E');entry(3,4,5,3,106);
+ const angle=(p,n)=>{
+  n=Math.abs(n);const d=Math.floor(n),minutes=(n-d)*60,m=Math.floor(minutes),sec=Math.round((minutes-m)*60*100000);
+  u32(p,d);u32(p+4,1);u32(p+8,m);u32(p+12,1);u32(p+16,sec);u32(p+20,100000);
+ };
+ angle(82,coords.latitude);angle(106,coords.longitude);
+ const len=2+6+t.length,marker=Uint8Array.from([255,225,len>>8,len&255,69,120,105,102,0,0,...t]);
+ return {marker:[...marker],bytes:[...Buffer.concat([jpeg.subarray(0,2),marker,jpeg.subarray(2)])]};
+}
 async function inspectWorldFixture(page,coords,localOnly=false){
- return page.evaluate(async({coords,localOnly})=>{
-  const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#267f95';ctx.fillRect(0,0,32,32);
-  const jpeg=new Uint8Array(await (await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'))).arrayBuffer());
-  const t=new Uint8Array(130),v=new DataView(t.buffer),u16=(i,n)=>v.setUint16(i,n,true),u32=(i,n)=>v.setUint32(i,n,true);
-  u16(0,0x4949);u16(2,42);u32(4,8);u16(8,1);u16(10,0x8825);u16(12,4);u32(14,1);u32(18,26);u16(26,4);
-  const entry=(i,tag,type,count,value)=>{
-   const p=28+i*12;u16(p,tag);u16(p+2,type);u32(p+4,count);
-   if(type===2)t[p+8]=value.charCodeAt(0);else u32(p+8,value);
-  };
-  entry(0,1,2,2,coords.latitude<0?'S':'N');entry(1,2,5,3,82);
-  entry(2,3,2,2,coords.longitude<0?'W':'E');entry(3,4,5,3,106);
-  const angle=(p,n)=>{
-   n=Math.abs(n);const d=Math.floor(n),minutes=(n-d)*60,m=Math.floor(minutes),sec=Math.round((minutes-m)*60*100000);
-   u32(p,d);u32(p+4,1);u32(p+8,m);u32(p+12,1);u32(p+16,sec);u32(p+20,100000);
-  };
-  angle(82,coords.latitude);angle(106,coords.longitude);
-  const len=2+6+t.length,marker=Uint8Array.from([255,225,len>>8,len&255,69,120,105,102,0,0,...t]);
-  const file=new File([jpeg.subarray(0,2),marker,jpeg.subarray(2)],'world-locality-synthetic.jpg',{type:'image/jpeg'});
+ const fixture=worldGpsFixture(coords);
+ const observed=await page.evaluate(async({fixture,localOnly})=>{
+  const file=new File([Uint8Array.from(fixture.bytes)],'world-locality-synthetic.jpg',{type:'image/jpeg'});
   const mem=window.TaleraMemories,signal=new AbortController().signal;
+  const bytes=[...new Uint8Array(await file.arrayBuffer())];
   const first=await mem.inspectDraftCapturePlace(file,'photo',signal,true);
-  if(localOnly)return {first};
+  if(localOnly){
+   // Retain the former native canvas input as a separate strict control.
+   const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#267f95';ctx.fillRect(0,0,32,32);
+   const jpeg=new Uint8Array(await (await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'))).arrayBuffer());
+   let exif=0,complete=false;
+   for(let p=2;p<jpeg.length;){
+    if(jpeg[p++]!==255)break;
+    while(p<jpeg.length&&jpeg[p]===255)p++;
+    const marker=jpeg[p++];
+    if(marker===0xda||marker===0xd9){complete=true;break}
+    if(marker===1)continue;
+    if(p+2>jpeg.length)break;
+    const length=jpeg[p]*256+jpeg[p+1],end=p+length;
+    if(length<2||end>jpeg.length)break;
+    if(marker===225&&end-p>=8&&[69,120,105,102,0,0].every((x,i)=>jpeg[p+2+i]===x))exif++;
+    p=end;
+   }
+   const control=new File([jpeg.subarray(0,2),Uint8Array.from(fixture.marker),jpeg.subarray(2)],'world-locality-native-control.jpg',{type:'image/jpeg'});
+   const native=await mem.inspectDraftCapturePlace(control,'photo',signal,true);
+   return {first,bytes,nativeControl:{exif,complete,native}};
+  }
   const second=await mem.inspectDraftCapturePlace(file,'photo',signal,false);
-  return {first,second,bytes:[...new Uint8Array(await file.arrayBuffer())]};
- },{coords,localOnly});
+  return {first,second,bytes};
+ },{fixture,localOnly});
+ assert.deepEqual(observed.bytes,fixture.bytes,'The actual browser must read the exact common original JPEG bytes');
+ if(localOnly){
+  const c=observed.nativeControl;
+  console.log('TALERA_NATIVE_CANVAS_GPS_CONTROL',JSON.stringify({platform:process.platform,bytes:fixture.bytes.length,preexistingExif:c.exif,complete:c.complete,native:c.native,common:observed.first}));
+  assert.equal(c.complete,true,'Original browser canvas JPEG header must be complete');
+  if(c.exif>0)assert.deepEqual(c.native,{state:'unknown',reason:'no-readable-gps'},'Conflicting EXIF must remain rejected');
+  else assert.deepEqual(c.native,observed.first,'Native canvas with exactly one GPS EXIF block must still resolve');
+ }
+ return observed;
 }
 
 let worker=null,browser=null,log='';

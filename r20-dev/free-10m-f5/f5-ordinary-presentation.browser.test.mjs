@@ -62,6 +62,9 @@ function worldGpsFixture(coords){
  const len=2+6+t.length,marker=Uint8Array.from([255,225,len>>8,len&255,69,120,105,102,0,0,...t]);
  return {marker:[...marker],bytes:[...Buffer.concat([jpeg.subarray(0,2),marker,jpeg.subarray(2)])]};
 }
+// Same original Arnhem GPS coordinates for all picker/offline contracts.
+// A single fixed real JPEG avoids platform-created duplicate EXIF blocks.
+const ARNHEM_GPS_COORDS=Object.freeze({latitude:51+58/60+48/3600,longitude:5+54/60+40/3600});
 async function inspectWorldFixture(page,coords,localOnly=false){
  const fixture=worldGpsFixture(coords);
  const observed=await page.evaluate(async({fixture,localOnly})=>{
@@ -1330,31 +1333,14 @@ async function testTimelineLoupe(){
       assert.equal(cachedPlaces.digest,'5f5e7a13226670435ce8ef028bc97f50542047b5e7bac0b7b3591aef24b737ae');
       assert.ok(cachedPlaces.href.endsWith(cachedPlaces.digest+'.bin'));
       console.log('TALERA_REAL_OFFLINE_LOCALITY_DATA_CACHE_DIGEST_PASS');
-      const offlinePlaces=await offlinePage.evaluate(async()=>{
-        const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
-        const paint=canvas.getContext('2d');paint.fillStyle='#39ad72';paint.fillRect(0,0,64,64);
-        const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
-        const original=new Uint8Array(await jpeg.arrayBuffer());
-        // Same local EXIF GPS fixture as the library contract, with real JPEG pixels.
-        const t=new Uint8Array(130),v=new DataView(t.buffer);
-        const u16=(i,n)=>v.setUint16(i,n,true),u32=(i,n)=>v.setUint32(i,n,true);
-        v.setUint16(0,0x4949);u16(2,42);u32(4,8);u16(8,1);
-        u16(10,0x8825);u16(12,4);u32(14,1);u32(18,26);u16(26,4);
-        function entry(i,tag,type,count,val){
-          const p=28+i*12;u16(p,tag);u16(p+2,type);u32(p+4,count);
-          if(type===2)t[p+8]=val.charCodeAt(0);else u32(p+8,val);
-        }
-        entry(0,1,2,2,'N');entry(1,2,5,3,82);
-        entry(2,3,2,2,'E');entry(3,4,5,3,106);
-        [51,58,48,5,54,40].forEach((n,i)=>{u32(82+i*8,n);u32(86+i*8,1)});
-        const len=2+6+t.length,marker=Uint8Array.from([255,225,len>>8,len&255,69,120,105,102,0,0,...t]);
-        const file=new File([original.subarray(0,2),marker,original.subarray(2)],'synthetic-gps.jpg',{type:'image/jpeg'});
+      const offlinePlaces=await offlinePage.evaluate(async bytes=>{
+        const file=new File([Uint8Array.from(bytes)],'synthetic-gps.jpg',{type:'image/jpeg'});
         const mem=window.TaleraMemories;
         const signal=new AbortController().signal;
         const first=await mem.inspectDraftCapturePlace(file,'photo',signal,true);
         const second=await mem.inspectDraftCapturePlace(file,'photo',signal,false);
         return {first,second};
-      });
+      },worldGpsFixture(ARNHEM_GPS_COORDS).bytes);
       assert.equal(offlinePlaces.first?.place?.source,'offline-country-v1');
       assert.equal(offlinePlaces.first?.place?.countryCode,'NL');
       assert.deepEqual(offlinePlaces.second,{state:'known',place:{countryCode:'NL',country:'Nederland',city:'Arnhem',source:'offline-locality-v1'},localityChecked:true});
@@ -1771,27 +1757,10 @@ async function testTimelineLoupe(){
     const editor=await geoPage.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
     assert.ok((await editor.text()).includes('resolveCountry:createOfflineCountryResolver('),'Authenticated editor must enable the same library service');
     await geoPage.waitForFunction(()=>!!window.TaleraMemories?.save);
-    const fixtureBytes=await geoPage.evaluate(async()=>{
-      const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
-      const paint=canvas.getContext('2d');paint.fillStyle='#39ad72';paint.fillRect(0,0,64,64);
-      const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
-      const original=new Uint8Array(await jpeg.arrayBuffer());
-      // Same local EXIF GPS fixture as the library contract, with real JPEG pixels.
-      const t=new Uint8Array(130),v=new DataView(t.buffer);
-      const u16=(i,n)=>v.setUint16(i,n,true),u32=(i,n)=>v.setUint32(i,n,true);
-      v.setUint16(0,0x4949);u16(2,42);u32(4,8);u16(8,1);
-      u16(10,0x8825);u16(12,4);u32(14,1);u32(18,26);u16(26,4);
-      function entry(i,tag,type,count,val){
-        const p=28+i*12;u16(p,tag);u16(p+2,type);u32(p+4,count);
-        if(type===2)t[p+8]=val.charCodeAt(0);else u32(p+8,val);
-      }
-      entry(0,1,2,2,'N');entry(1,2,5,3,82);
-      entry(2,3,2,2,'E');entry(3,4,5,3,106);
-      [51,58,48,5,54,40].forEach((n,i)=>{u32(82+i*8,n);u32(86+i*8,1)});
-      const len=2+6+t.length,marker=Uint8Array.from([255,225,len>>8,len&255,69,120,105,102,0,0,...t]);
-      const file=new File([original.subarray(0,2),marker,original.subarray(2)],'synthetic-gps.jpg',{type:'image/jpeg'});
-      return [...new Uint8Array(await file.arrayBuffer())];
-    });
+    // The actual picker receives identical GPS-bearing JPEG bytes on
+    // Linux and macOS. inspectWorldFixture above retains the independent
+    // native-canvas control and rejects conflicting EXIF as before.
+    const fixtureBytes=worldGpsFixture(ARNHEM_GPS_COORDS).bytes;
     // Import through the real picker and existing draft library, not direct
     // injection into the final catalog. Test the exact original bytes first.
     // The picker may export JPEG bytes with the former HEIF filename. The

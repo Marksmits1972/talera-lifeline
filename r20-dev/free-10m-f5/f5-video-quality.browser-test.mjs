@@ -2,7 +2,7 @@
 // in the existing disposable picker context, no live account or second app.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync,readdirSync} from 'node:fs';
+import {openSync,writeSync,readSync,ftruncateSync,closeSync,readFileSync,statSync,readdirSync,copyFileSync,existsSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {webkit as webkitEngine,devices} from 'playwright';
@@ -239,6 +239,11 @@ async function diagnoseAlternateLargeVideo(page,origin,generated,original){
  }catch(error){console.log('TALERA_LARGE_NATIVE_PROFILE_COMPARISON_ERROR',JSON.stringify({message:error.message.slice(0,200),diagnosticOnly:true}))}
 }
 
+function fixtureSha256(file){
+ const hash=createHash('sha256'),fd=openSync(file,'r'),buf=Buffer.alloc(4194304);
+ try{for(;;){const n=readSync(fd,buf,0,buf.length,null);if(!n)break;hash.update(buf.subarray(0,n))}}finally{closeSync(fd)}
+ return hash.digest('hex');
+}
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit,nativeGate}){
  const openRestoredDraft=async()=>{
   await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
@@ -329,16 +334,44 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  {
   await choose('original');
   const large=path.join(generated,'video-187500000.mov'),size=187500000;
-  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
-   '-vf','noise=alls=15:allf=t+u','-c:v','libx264','-preset','ultrafast','-b:v','35M','-maxrate','40M','-bufsize','40M',
-   '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
-  const start=statSync(large).size;
-  assert.ok(start>=185000000&&start<=size-8,'Genuine large encoded fixture must account for almost the entire exact test size');
-  // Validate the actual padded fixture below, not merely its precursor.
-  console.log('TALERA_LARGE_VIDEO_GENUINE_ENCODED_FIXTURE',JSON.stringify({encodedBytes:start,exactSize:size,paddingBytes:size-start,codec:'h264',width:1920,height:1080}));
-  const fd=openSync(large,'r+'),header=Buffer.alloc(8);
-  header.writeUInt32BE(size-start,0);header.write('free',4);
-  try{writeSync(fd,header,0,8,start);ftruncateSync(fd,size)}finally{closeSync(fd)}
+  // An opt-in CI diagnostic shares one synthetic file between the two native
+  // ports. Ordinary tests retain the original generator and every assertion.
+  const sharedDir=process.env.TALERA_EXACT_LARGE_VIDEO_DIR;
+  const mode=process.env.TALERA_EXACT_LARGE_VIDEO_MODE;
+  if(sharedDir){
+   assert.equal(process.env.CI,'true');
+   assert.ok(process.env.RUNNER_TEMP&&path.resolve(sharedDir).startsWith(path.resolve(process.env.RUNNER_TEMP)+path.sep));
+   assert.ok(['create','read'].includes(mode));
+   assert.match(process.env.F5_EXACT_SOURCE_SHA||'',/^[a-f0-9]{40}$/);
+  }else assert.equal(mode,undefined);
+  const sharedFile=sharedDir&&path.join(sharedDir,'video-187500000.mov');
+  const manifest=sharedDir&&path.join(sharedDir,'fixture.json');
+  const reuse=sharedDir&&(mode==='read'||existsSync(manifest));
+  let start;
+  if(reuse){
+   const record=JSON.parse(readFileSync(manifest,'utf8'));
+   assert.equal(record.source,process.env.F5_EXACT_SOURCE_SHA);
+   assert.equal(record.size,size);
+   assert.match(record.sha256,/^[a-f0-9]{64}$/);
+   start=record.encodedBytes;
+   assert.ok(Number.isInteger(start)&&start>=185000000&&start<=size-8);
+   assert.equal(statSync(sharedFile).size,size);
+   assert.equal(fixtureSha256(sharedFile),record.sha256);
+   copyFileSync(sharedFile,large);
+   assert.equal(fixtureSha256(large),record.sha256);
+  }else{
+   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
+    '-vf','noise=alls=15:allf=t+u','-c:v','libx264','-preset','ultrafast','-b:v','35M','-maxrate','40M','-bufsize','40M',
+    '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
+   start=statSync(large).size;
+   assert.ok(start>=185000000&&start<=size-8,'Genuine large encoded fixture must account for almost the entire exact test size');
+   // Validate the actual padded fixture below, not merely its precursor.
+   console.log('TALERA_LARGE_VIDEO_GENUINE_ENCODED_FIXTURE',JSON.stringify({encodedBytes:start,exactSize:size,paddingBytes:size-start,codec:'h264',width:1920,height:1080}));
+   const fd=openSync(large,'r+'),header=Buffer.alloc(8);
+   header.writeUInt32BE(size-start,0);header.write('free',4);
+   try{writeSync(fd,header,0,8,start);ftruncateSync(fd,size)}finally{closeSync(fd)}
+   assert.equal(statSync(large).size,size);
+  }
   assert.equal(statSync(large).size,size);
   // Decode the exact file that the product picker will receive, including
   // the final free atom. Keep the original media/byte/playback requirements.
@@ -349,6 +382,15 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.equal(decode.status,0,'Exact padded fixture full decode failed: '+decode.stderr);
   const info=decode.stderr.split(/\r?\n/).filter(line=>/Input #|Duration:|Stream #.*Video:|major_brand|compatible_brands/.test(line));
   console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({ffmpeg:info,runner:runnerMemoryDiagnostic()}));
+  if(sharedDir){
+   const digest=fixtureSha256(large);
+   if(!reuse){
+    copyFileSync(large,sharedFile);
+    assert.equal(fixtureSha256(sharedFile),digest);
+    writeFileSync(manifest,JSON.stringify({source:process.env.F5_EXACT_SOURCE_SHA,size,encodedBytes:start,sha256:digest}),{flag:'wx'});
+   }
+   console.log('TALERA_EXACT_SHARED_LARGE_VIDEO',JSON.stringify({platform:process.platform,bytes:size,sha256:digest,encodedBytes:start,reused:!!reuse}));
+  }
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);
   await awaitDraft(3);
   // The picker/provider's original object is no longer alive after reload.

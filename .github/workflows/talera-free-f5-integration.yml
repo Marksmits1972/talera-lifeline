@@ -2638,7 +2638,12 @@ jobs:
             }
           }
           NODE
+      - name: Prepare disposable shared large-video directory for exact native comparison
+        if: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
+        run: mkdir -p "$RUNNER_TEMP/talera-exact-large-video"
       - name: Real WebKit photo and video picker with prior shared originals
+        env:
+          TALERA_EXACT_NATIVE_COMPARISON: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
           npx --no-install playwright install --with-deps webkit
@@ -2646,6 +2651,10 @@ jobs:
             export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
           fi
           ffmpeg -version | head -n 1
+          if [ "$TALERA_EXACT_NATIVE_COMPARISON" = "true" ]; then
+            export TALERA_EXACT_LARGE_VIDEO_DIR="$RUNNER_TEMP/talera-exact-large-video"
+            export TALERA_EXACT_LARGE_VIDEO_MODE=create
+          fi
           set +e
           TALERA_WEBKIT_PICKER_ONLY=1 TALERA_TIMELINE_LOUPE_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
           loupe_status=$?
@@ -2665,6 +2674,85 @@ jobs:
           fi
           set -e
           echo "WebKit exact loupe regression: $loupe_status; focused native covers: $cover_status; complete picker and location regression: $picker_status"
+          test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0
+
+      - name: Retain ONLY exact synthetic large video for macOS comparison
+        if: ${{ always() && github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: talera-native-comparison-synthetic-video
+          path: |
+            ${{ runner.temp }}/talera-exact-large-video/video-187500000.mov
+            ${{ runner.temp }}/talera-exact-large-video/fixture.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+
+  diagnose_exact_large_video_macos_20261203:
+    name: Compare exact same TALERA original on macOS WebKit (no publish)
+    needs: [f5_candidate_package, diagnose_owner_local_delete_source_20261119]
+    if: ${{ always() && github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' && needs.f5_candidate_package.result == 'success' && (needs.diagnose_owner_local_delete_source_20261119.result == 'success' || needs.diagnose_owner_local_delete_source_20261119.result == 'failure') }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      F5_EXACT_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Download the same immutable TALERA candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: talera-free-f5-candidate-package
+          path: ${{ runner.temp }}/talera-candidate-package
+      - name: Verify source and candidate hash
+        env:
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.f5_candidate_package.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/talera-candidate-package"
+          test "$(git rev-parse HEAD)" = "$F5_EXACT_SOURCE_SHA"
+          test "$(cat "$out/source.sha")" = "$F5_EXACT_SOURCE_SHA"
+          test "${#EXPECTED_ARCHIVE_SHA256}" -eq 64
+          test "$(shasum -a 256 "$out/candidate.tar.gz" | cut -d' ' -f1)" = "$EXPECTED_ARCHIVE_SHA256"
+          (cd "$out" && shasum -a 256 -c archive.sha256)
+          tar -xzf "$out/candidate.tar.gz"
+          echo "TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256=$EXPECTED_ARCHIVE_SHA256 SOURCE=$F5_EXACT_SOURCE_SHA"
+      - name: Download exact same synthetic file from Linux attempt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: talera-native-comparison-synthetic-video
+          path: ${{ runner.temp }}/talera-exact-large-video
+      - name: Install same browser-test dependency and native macOS WebKit
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install webkit
+          if ! command -v ffmpeg >/dev/null 2>&1; then brew install ffmpeg; fi
+          ffmpeg -version | sed -n '1p'
+          sw_vers
+      - name: Run existing actual picker and presentation assertions unchanged on macOS
+        run: |
+          export TALERA_EXACT_LARGE_VIDEO_DIR="$RUNNER_TEMP/talera-exact-large-video"
+          export TALERA_EXACT_LARGE_VIDEO_MODE=read
+          set +e
+          TALERA_WEBKIT_PICKER_ONLY=1 TALERA_TIMELINE_LOUPE_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          loupe_status=$?
+          TALERA_WEBKIT_PICKER_ONLY=1 TALERA_NATIVE_COVER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          cover_status=$?
+          TALERA_WEBKIT_PICKER_ONLY=1 node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
+          picker_status=$?
+          set -e
+          echo "macOS exact loupe: $loupe_status; native covers: $cover_status; complete picker/location: $picker_status"
           test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$picker_status" -eq 0
 
 

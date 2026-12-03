@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
-import {localBackupPage} from './f5-local-backup-page.mjs';
+import {localBackupPage,BACKUP_SCRIPT_SRC} from './f5-local-backup-page.mjs';
 import {privateAccountScope} from './f5-local-scope.mjs';
 const prefix='r20-dev/free-10m-f5/';
 const accountA='11111111-1111-4111-8111-111111111111';
@@ -28,6 +28,7 @@ function serve(port,db){
   }
   if(req.url==='/__f5/backup'){
    res.setHeader('content-type','text/html; charset=utf-8');
+   res.setHeader('content-security-policy',BACKUP_SCRIPT_SRC);
    res.end(localBackupPage(db));return;
   }
   const requested=req.url?.startsWith('/__f5/')?req.url.slice('/__f5/'.length):'';
@@ -96,6 +97,19 @@ try{
  const errors=[];a.on('pageerror',e=>errors.push('A '+e.message));b.on('pageerror',e=>errors.push('B '+e.message));
  await a.goto(originA+'/__f5/backup');
  await b.goto(originB+'/__f5/backup');
+ // Negative control in the existing synthetic browser: unreviewed inline JS
+ // must be blocked by the same directive the real Worker emitted.
+ const policyProbe=await a.evaluate(()=>new Promise(resolve=>{
+  let timer;
+  const finish=value=>{clearTimeout(timer);document.removeEventListener('securitypolicyviolation',onViolation);resolve(value)};
+  const onViolation=event=>{if(event.blockedURI==='inline'&&event.effectiveDirective==='script-src-elem')finish({blocked:true,executed:window.__taleraUnexpectedInline===true})};
+  document.addEventListener('securitypolicyviolation',onViolation);
+  timer=setTimeout(()=>finish({blocked:false,executed:window.__taleraUnexpectedInline===true}),3000);
+  const unwanted=document.createElement('script');unwanted.textContent='window.__taleraUnexpectedInline=true';document.head.append(unwanted);unwanted.remove();
+ }));
+ assert.deepEqual(policyProbe,{blocked:true,executed:false});
+ assert.ok(await a.evaluate(()=>!!window.TaleraLanguage?.t),'Approved inline language bootstrap runs under the new policy');
+
  await seed(a,dbA,'old');await seed(b,dbB,'new');
  // Confirm that the ORIGINAL IndexedDB photo really decodes before export.
  const sourceJpeg=await a.evaluate(async name=>{

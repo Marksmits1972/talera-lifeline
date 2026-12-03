@@ -29,7 +29,7 @@ import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mj
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
 import {patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
-import {localBackupPage} from './f5-local-backup-page.mjs';
+import {localBackupPage,BACKUP_SCRIPT_SRC} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
 
 export {
@@ -1112,7 +1112,7 @@ async function privateBackupPage(request,env){
  return new Response(scheduleVerifiedOfflineShell(localBackupPage(name)),{status:200,headers:{
   'content-type':'text/html; charset=utf-8',
   'cache-control':'private, no-store','x-content-type-options':'nosniff',
-  'referrer-policy':'no-referrer','content-security-policy':F5_BROWSER_CSP,
+  'referrer-policy':'no-referrer','content-security-policy':F5_BROWSER_CSP.replace("script-src 'self' 'unsafe-inline' blob:",BACKUP_SCRIPT_SRC),
   'x-talera-offline-account':actor.id
  }});
 }

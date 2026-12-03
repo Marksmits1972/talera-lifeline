@@ -72,6 +72,26 @@ async function matched(link,part,cookie,bytes){
 try {
  await start('legacy');
  const owner=await account('a'),other=await account('b');
+ // The private backup page keeps the existing account-derived DB scope and
+ // permits only its two approved fixed inline scripts plus same-origin modules.
+ assert.equal((await req('GET','/__f5/backup')).status,401);
+ let backupScopes=[];
+ for(const cookie of [owner,other]){
+  const page=await ok(await req('GET','/__f5/backup',{cookie}));
+  assert.equal(page.headers.get('cache-control'),'private, no-store');
+  const html=await page.text();
+  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  const inline=scripts.filter(x=>!(/\bsrc=/.test(x[1])));
+  assert.equal(inline.length,2);
+  assert.deepEqual(scripts.filter(x=>/\bsrc=/.test(x[1])).map(x=>x[1]),[' type="module" src="/__f5/backup-controller.mjs"',' type="module" src="/__f5/f5-transfer-controller.mjs"']);
+  const hashes=inline.map(x=>"'sha256-"+createHash('sha256').update(x[2],'utf8').digest('base64')+"'");
+  const policy=(page.headers.get('content-security-policy')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('script-src '));
+  assert.equal(policy,"script-src 'self' "+hashes.join(' '));
+  assert.doesNotMatch(html,/<[^>]+\son[a-z]+\s*=/i);
+  const scope=/data-database="(talera-free-local-[a-f0-9]{32}-v1)"/.exec(html)?.[1];assert.ok(scope);backupScopes.push(scope);
+ }
+ assert.notEqual(backupScopes[0],backupScopes[1]);
+ console.log('TALERA_PRIVATE_BACKUP_SCRIPT_POLICY_PASS');
  // Historical QA entrypoints remain retired for both signed-out and
  // synthetic authenticated browsers. They cannot issue access cookies.
  for(const route of ['/__f5/start','/__f5/entry'])for(const cookie of [undefined,owner,other]){

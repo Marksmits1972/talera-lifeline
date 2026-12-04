@@ -341,13 +341,13 @@ console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached p
  const worker=readFileSync(new URL('./f5-worker.mjs',import.meta.url),'utf8');
  const target='local-test123';
  const guardSource=slice(worker,'function hideUnselectedEntryPhoto(html,requestUrl){','const AUTH_PATHS=');
- const guard=guardSource.slice(guardSource.indexOf('const js=String.raw`')+'const js=String.raw`'.length,guardSource.indexOf('`;',guardSource.indexOf('const js=String.raw`'))).replace('${JSON.stringify(id)}',JSON.stringify(target));
+ const guard=guardSource.slice(guardSource.indexOf('const js=String.raw`')+'const js=String.raw`'.length,guardSource.indexOf('`;',guardSource.indexOf('const js=String.raw`')));
  function entry(kind='video'){
   const memory={id:'pwa:'+target,storyId:target,_taleraLocal:true,_photoLoading:false,_zeroItems:kind==='text'?[]:[{kind}],image:'blob:expected'};
   let selected=memory,hidden=false,poll=null,ready=false,cleared=false;const raf=[],timeouts=[];
   const front={getAttribute:()=>front.src,src:null,complete:false,naturalWidth:0};
   const window={__taleraTimelineRuntime:{currentMemory:()=>selected},__taleraF5DirectOrdinaryFrameReady:m=>ready&&m===memory,addEventListener(){}};
-  const document={documentElement:{classList:{add:()=>{hidden=true},remove:()=>{hidden=false}}},getElementById:id=>id==='memoryPhotoA'?front:null};
+  const document={currentScript:{dataset:{memory:target}},documentElement:{classList:{add:()=>{hidden=true},remove:()=>{hidden=false}}},getElementById:id=>id==='memoryPhotoA'?front:null};
   new Function('window','document','setInterval','clearInterval','requestAnimationFrame','setTimeout',guard)(window,document,fn=>{poll=fn;return 1},()=>{cleared=true},fn=>raf.push(fn),fn=>timeouts.push(fn));
   return {memory,front,hidden:()=>hidden,cleared:()=>cleared,poll:()=>poll(),settle:()=>{while(raf.length)raf.shift()()},ready:()=>{ready=true},away:()=>{selected={id:'other',storyId:'other',_photoLoading:false,_zeroItems:[{kind:'video'}]}}};
  }

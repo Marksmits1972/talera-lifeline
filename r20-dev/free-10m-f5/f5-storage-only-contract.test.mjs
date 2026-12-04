@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
+import {exposeEditorStorageAsData,scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 import './f5-editor-clean-layout.test.mjs';
 import './f5-domain-links.test.mjs';
@@ -62,7 +62,8 @@ assert.ok(gateway.includes("pathname==='/tell'?preserveOriginalMediaIdsOnEdit(re
 assert.ok(gateway.includes("const silenced=pathname==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stableEditedCues)):stableEditedCues;")&&
   gateway.includes('const editReturnHtml=patchAuthenticatedEditReturn(silenced,pathname,editReturnAccountScope,editReturnBrowserSources);')&&
   gateway.includes('const threeTabHome=homeScreen?evenlySpaceThreeHomeTabs(editReturnHtml):editReturnHtml;')&&
-  gateway.includes('assetizeHtml(threeTabHome,new Set([...approvedAssets,...languageAssets]))'),
+  gateway.includes("pathname==='/tell'?exposeEditorStorageAsData(threeTabHome,editReturnAccountScope):threeTabHome;")&&
+  gateway.includes('assetizeHtml(storageHtml,new Set([...approvedAssets,...languageAssets]))'),
   'Existing approved editor video muting and three-tab Home must retain the same scoped storage');
 assert.ok(gateway.includes("if(p==='/api/version'&&m==='GET')"),
   'Restore the original periodic version check without replacing the UI');
@@ -155,6 +156,17 @@ console.log('TALERA_F5_PACKAGED_TELL_PHOTO_COPY_EDITOR_COMPOSITION_PASS');
 // Check the exact authenticated worker composition of the real built editor
 // and present, not just the test fixture's source strings.
 const editorHtml=patchAuthenticatedEditReturn(restoreEditorVideoCover(muteEditorOnlyVideo(privateTell)),'/tell',s1,editReturnBrowserSources);
+const editorWithStorageData=exposeEditorStorageAsData(editorHtml,s1);
+const editorScripts=html=>[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
+const otherEditor=editorHtml.replaceAll(s1,s2).replaceAll(s1.slice(0,32),s2.slice(0,32));
+const otherWithStorageData=exposeEditorStorageAsData(otherEditor,s2);
+assert.deepEqual(editorScripts(editorWithStorageData),editorScripts(otherWithStorageData));
+assert.ok(editorWithStorageData.includes('data-talera-database="'+privateDb+'"'));
+assert.ok(editorWithStorageData.includes('data-talera-birth-key="talera-free-birthyear-'+s1.slice(0,32)+'-v1"'));
+assert.equal(editorWithStorageData.split('.dataset.taleraDatabase').length-1,3);
+assert.equal(editorWithStorageData.split('.dataset.taleraBirthKey').length-1,2);
+assert.throws(()=>exposeEditorStorageAsData(editorHtml,s2),/EDITOR_STORAGE_DATA_SOURCE_DRIFT/);
+
 assert.ok(editorHtml.includes('draftDiscardPristineEdit:discardFreshEditConcept')&&editorHtml.includes('talera-f5-edit-return-eye'));
 assert.ok(editorHtml.includes('draftDiscardCompletedEdit:discardCompletedEditConcept')&&
  editorHtml.includes('taleraRememberSavedDraft(tx,editorDraft,meta,files)')&&

@@ -21,7 +21,7 @@ import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/app
 import {assetizeHtml} from '../free-10m-delivery/rewrite.mjs';
 import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';
 import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets} from './generated/public-template-map.mjs';
-import {privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
+import {exposeEditorStorageAsData,privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
 import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
@@ -1178,7 +1178,8 @@ async function publicPage(request,env){
     const silenced=pathname==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stableEditedCues)):stableEditedCues;
     const editReturnHtml=patchAuthenticatedEditReturn(silenced,pathname,editReturnAccountScope,editReturnBrowserSources);
     const threeTabHome=homeScreen?evenlySpaceThreeHomeTabs(editReturnHtml):editReturnHtml;
-    const converted=await assetizeHtml(threeTabHome,new Set([...approvedAssets,...languageAssets]));
+    const storageHtml=pathname==='/tell'?exposeEditorStorageAsData(threeTabHome,editReturnAccountScope):threeTabHome;
+    const converted=await assetizeHtml(storageHtml,new Set([...approvedAssets,...languageAssets]));
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);
     const outgoingHomeHtml=shieldHomeWhileOpeningExistingMenu(menuEntryHtml,request.url);

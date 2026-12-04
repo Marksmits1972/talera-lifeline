@@ -625,7 +625,9 @@ try{
        }
      });
    });
-   for(const route of ['/tell','/tell?edit=local-12345678','/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
+   for(const route of ['/tell','/tell?edit=local-12345678','/mijn-leven','/meldingen','/mijn-leven?published=local-12345678',
+     '/present','/present?talera_menu=hub','/present?talera_menu=tv','/present?memory=42',
+     '/present?memory=1031','/present?memory=local-12345678&theme=Familie']){
      const response=await registrationPage.goto(origin+route,{waitUntil:'load'});
      assert.equal(response.status(),200);
      assert.equal(response.headers()['x-talera-free-f5'],'anonymous-snapshot-only');

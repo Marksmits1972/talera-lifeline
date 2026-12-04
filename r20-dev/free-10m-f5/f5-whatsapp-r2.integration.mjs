@@ -98,6 +98,34 @@ try {
   assert.deepEqual(new Set(scriptPolicy.split(' ').slice(1)),new Set(["'self'",...hashes]));
  }
 
+ // Direct memory IDs remain route data, with identical guard code.
+ const presentHashes=new Set();
+ let presentPolicy;
+ for(const query of ['', '?talera_menu=hub','?talera_menu=tv','?year=2020','?theme=Familie',
+   '?memory=42','?memory=1031','?memory=local-12345678','?memory=local-87654321',
+   '?memory=local-12345678&decade=2020','?memory=local-12345678&theme=Familie','?received='+'a'.repeat(64)]){
+  const page=await ok(await req('GET','/present'+query));
+  const html=await page.text();
+  for(const [,attrs,script] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
+   if(!/\bsrc\s*=/i.test(attrs))presentHashes.add("'sha256-"+createHash('sha256').update(script,'utf8').digest('base64')+"'");
+  }
+  const policy=(page.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+  const scriptPolicy=policy.find(directive=>directive.startsWith('script-src '));
+  presentPolicy??=scriptPolicy;
+  assert.equal(scriptPolicy,presentPolicy);
+ }
+ assert.equal(presentHashes.size,34);
+ assert.deepEqual(new Set(presentPolicy.split(' ').slice(1)),new Set(["'self'",...presentHashes]));
+ const entryGuards=[];
+ for(const id of ['local-12345678','local-87654321','42','1031']){
+  const page=await ok(await req('GET','/present?memory='+id));
+  const html=await page.text();
+  const guard=/<script id="talera-direct-memory-entry-guard" data-memory="([^"]+)">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(guard);
+  assert.equal(guard[1],id);
+  entryGuards.push(guard[2]);
+ }
+ assert.ok(entryGuards.every(guard=>guard===entryGuards[0]));
  const signedInTell=await ok(await req('GET','/tell',{cookie:owner}));
  assert.equal(signedInTell.headers.get('x-talera-free-f5'),'personalized-durable-account');
  assert.match(signedInTell.headers.get('content-security-policy'),/script-src 'self' 'unsafe-inline' blob:/);

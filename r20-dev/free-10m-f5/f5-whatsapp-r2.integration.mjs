@@ -40,8 +40,8 @@ async function oversized(route,max,{cookie,mime='application/json'}={}){
  return r.status;
 }
 async function ok(r){assert.equal(r.status,200,(await r.clone().text()).slice(0,400));return r}
-async function account(suffix){
- const r=await ok(await req('POST','/api/register',{body:{email:'r2-'+nonce+suffix+'@example.invalid',username:'r2'+nonce+suffix,displayName:'Synthetic owner',password:'Synthetic_R2_Test_123456!',birthDate:'1974-04-02'}}));
+async function account(suffix,birthDate='1974-04-02'){
+ const r=await ok(await req('POST','/api/register',{body:{email:'r2-'+nonce+suffix+'@example.invalid',username:'r2'+nonce+suffix,displayName:'Synthetic owner',password:'Synthetic_R2_Test_123456!',birthDate}}));
  const cookie=/talera_sid=[a-f0-9]{64}/.exec(r.headers.get('set-cookie')||'')?.[0];assert.ok(cookie);return cookie;
 }
 async function create(cookie,local){
@@ -81,7 +81,17 @@ async function matched(link,part,cookie,bytes){
 }
 try {
  await start('legacy');
- const owner=await account('a'),other=await account('b');
+ const owner=await account('a'),other=await account('b','1967-09-11');
+ for(const route of ['/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
+  const pages=await Promise.all([owner,other].map(async cookie=>(await ok(await req('GET',route,{cookie}))).text()));
+  const data=pages.map(html=>/<html[^>]+data-talera-birth-year="([0-9]{4})"[^>]+data-talera-database="(talera-free-local-[a-f0-9]{32}-v1)"/.exec(html));
+  assert.ok(data.every(Boolean));
+  assert.notEqual(data[0][2],data[1][2]);
+  assert.deepEqual(data.map(match=>match[1]),['1974','1967']);
+  const scripts=html=>[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
+  assert.deepEqual(scripts(pages[0]),scripts(pages[1]));
+ }
+
  // Only the signed-out editor uses the fixed scripts from the packaged shell.
  const tellScripts=[];
  for(const route of ['/tell','/tell?edit=local-12345678']){

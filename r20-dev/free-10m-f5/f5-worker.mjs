@@ -27,7 +27,7 @@ import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
-import {exposeEditorStorageAsData,patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
+import {exposeScopedStorageAsData,patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
@@ -1140,6 +1140,29 @@ async function publicGuestFeedback(request,env){
   return guestDeny(503,'guest.api.unavailable');
  }
 }
+// Keep the verified birth year in document data while preserving the original
+// Home timeline expressions and their numeric behavior.
+function exposeHomeBirthYearAsData(html,date){
+  const born=Number(date.slice(0,4));
+  const tag='<script id="talera-flow-v17-time">';
+  const start=html.indexOf(tag)+tag.length,end=html.indexOf('</script>',start);
+  const openingTag=/<html\b[^>]*>/i.exec(html)?.[0];
+  if(!openingTag||html.split(tag).length!==2||end<start||!Number.isInteger(born)||born<1900||born>new Date().getUTCFullYear())
+    throw Error('HOME_BIRTH_YEAR_DATA_SOURCE_DRIFT');
+  let script=html.slice(start,end);
+  const year='Number(document.documentElement.dataset.taleraBirthYear)';
+  for(const [oldCode,newCode] of [
+    ['year<'+born,'year<'+year],
+    ['let current='+born+';','let current='+year+';'],
+    ['Number(year)||'+born,'Number(year)||'+year],
+    ['const min='+born+',max=Math.max(now,...years,'+born+');','const min='+year+',max=Math.max(now,...years,'+year+');']
+  ]){
+    if(script.split(oldCode).length!==2)throw Error('HOME_BIRTH_YEAR_SCRIPT_SOURCE_DRIFT');
+    script=script.replace(oldCode,()=>newCode);
+  }
+  return (html.slice(0,start)+script+html.slice(end)).replace(openingTag,
+    value=>value.slice(0,-1)+' data-talera-birth-year="'+born+'">');
+}
 const urlHasReceived=url=>new URL(url).searchParams.has('received');
 async function publicPage(request,env){
   const pathname=new URL(request.url).pathname,origin=new URL(request.url).origin;
@@ -1192,7 +1215,10 @@ async function publicPage(request,env){
     const silenced=pathname==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stableEditedCues)):stableEditedCues;
     const editReturnHtml=patchAuthenticatedEditReturn(silenced,pathname,editReturnAccountScope,editReturnBrowserSources);
     const threeTabHome=homeScreen?evenlySpaceThreeHomeTabs(editReturnHtml):editReturnHtml;
-    const storageHtml=pathname==='/tell'?exposeEditorStorageAsData(threeTabHome,editReturnAccountScope):threeTabHome;
+    const birthYearHtml=homeScreen?exposeHomeBirthYearAsData(threeTabHome,date):threeTabHome;
+    const storageHtml=homeScreen||pathname==='/tell'
+      ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen})
+      : threeTabHome;
     const converted=await assetizeHtml(storageHtml,new Set([...approvedAssets,...languageAssets]));
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);

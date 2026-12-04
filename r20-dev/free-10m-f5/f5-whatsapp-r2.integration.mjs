@@ -136,9 +136,19 @@ try {
   entryGuards.push(guard[2]);
  }
  assert.ok(entryGuards.every(guard=>guard===entryGuards[0]));
- const signedInTell=await ok(await req('GET','/tell',{cookie:owner}));
- assert.equal(signedInTell.headers.get('x-talera-free-f5'),'personalized-durable-account');
- assert.match(signedInTell.headers.get('content-security-policy'),/script-src 'self' 'unsafe-inline' blob:/);
+ for(const cookie of [owner,other]){
+  for(const route of ['/tell','/tell?edit=local-12345678']){
+   const signedInTell=await ok(await req('GET',route,{cookie}));
+   assert.equal(signedInTell.headers.get('x-talera-free-f5'),'personalized-durable-account');
+   const html=await signedInTell.text();
+   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+   const hashes=scripts.filter(([,attributes])=>!/\bsrc\s*=/i.test(attributes))
+    .map(([, ,source])=>"'sha256-"+createHash('sha256').update(source).digest('base64')+"'");
+   assert.equal(new Set(hashes).size,11);
+   const policy=(signedInTell.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+   assert.equal(policy.find(directive=>directive.startsWith('script-src ')),"script-src 'self' "+hashes.join(' '));
+  }
+ }
 
  // The private backup page keeps the existing account-derived DB scope and
  // permits only its two approved fixed inline scripts plus same-origin modules.

@@ -15,6 +15,16 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',
     secure:false,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage(),errors=[];
+  const scriptPolicyViolations=[];
+  await page.exposeFunction('reportEditorScriptPolicyViolation',directive=>scriptPolicyViolations.push(directive));
+  await page.addInitScript(()=>{
+   if(location.pathname!=='/tell')return;
+   document.addEventListener('securitypolicyviolation',event=>{
+    if(event.effectiveDirective.startsWith('script-src')){
+     window.reportEditorScriptPolicyViolation(event.effectiveDirective);
+    }
+   });
+  });
   let retirementWarnings=0;
   page.on('console',message=>{if(message.text().startsWith('TALERA_DRAFT_RETIREMENT_RETRY'))retirementWarnings++;});
   page.on('pageerror',e=>errors.push({message:e.message,route:page.url(),stack:e.stack||''}));
@@ -798,6 +808,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   console.log('TALERA_LIBRARY_GRAY_POSTER_REPAIRED_AND_STALE_DRAFT_SAVE_PROTECTED_PASS',browser.browserType().name());
 
   assert.deepEqual(errors,[],'No actual script errors');
+  assert.deepEqual(scriptPolicyViolations,[],'The signed-in editor must use only scripts permitted by its CSP');
   console.log('TALERA_EDIT_RETURN_ACTUAL_PENCIL_EYE_SAME_ID_POSITION_ORIGINAL_BYTES_AND_DRAFT_PASS',JSON.stringify({browser:browser.browserType().name(),twoSameDayStories:true,headerEye:true,transparentBackground:true}));
  }finally{await ctx.close()}
 }

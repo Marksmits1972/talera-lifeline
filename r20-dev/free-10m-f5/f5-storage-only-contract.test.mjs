@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {exposeEditorStorageAsData,scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
+import {scopeLocalMemories,privateAccountScope} from './f5-local-scope.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 import './f5-editor-clean-layout.test.mjs';
 import './f5-domain-links.test.mjs';
@@ -12,7 +12,7 @@ import '../free-10m-social-do/guest-preview-policy.test.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
 import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
-import {patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
+import {exposeEditorStorageAsData,patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
 

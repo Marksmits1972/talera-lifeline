@@ -492,6 +492,27 @@ export function patchPresentationReturn(html,scope,serialized=buildEditReturnBro
  return patched.replace('</body>',()=>script+'</body>');
 }
 
+// Move the existing editor values into inert markup after the legacy
+// writers have all been mapped to the same verified account database.
+export function exposeEditorStorageAsData(html,accountHash){
+ if(!/^[a-f0-9]{64}$/.test(accountHash))throw Error('INVALID_PRIVATE_LOCAL_SCOPE');
+ const suffix=accountHash.slice(0,32)+'-v1';
+ const database='talera-free-local-'+suffix;
+ const birthKey='talera-free-birthyear-'+suffix;
+ const store=[...html.matchAll(/<script\b[^>]*\bid=(["'])talera-memory-store-v1\1[^>]*>/gi)];
+ if(store.length!==1||html.split(database).length!==4||html.split(birthKey).length!==3)
+   throw Error('EDITOR_STORAGE_DATA_SOURCE_DRIFT');
+ const dataSource="document.getElementById('talera-memory-store-v1').dataset";
+ const rewritten=html
+   .replaceAll("'"+database+"'",dataSource+'.taleraDatabase')
+   .replaceAll("'"+birthKey+"'",dataSource+'.taleraBirthKey')
+   .replaceAll('"'+birthKey+'"',dataSource+'.taleraBirthKey');
+ if(rewritten.includes(database)||rewritten.includes(birthKey))
+   throw Error('EDITOR_STORAGE_DATA_REFERENCE_DRIFT');
+ return rewritten.replace(store[0][0],tag=>tag.slice(0,-1)+
+   ' data-talera-database="'+database+'" data-talera-birth-key="'+birthKey+'">');
+}
+
 // Local Worker integration candidate: only authenticated original /tell and
 // /present; all Home/guest/shared routes and the original query allowlist stay.
 export function patchAuthenticatedEditReturn(html,pathname,scope,serialized){

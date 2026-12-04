@@ -99,7 +99,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
    const stories=await Promise.all(rows.map(async r=>({id:r.id,title:r.title,text:r.text,tags:r.tags??[],
     items:await Promise.all(r.items.map(async item=>({key:item.key,bytes:[...new Uint8Array(await (await mem.blob(item.key)).arrayBuffer())]}))),
     cues:r.narrationCues??null})));
-   const name=document.getElementById('talera-memory-store-v1').textContent.match(/var DB_NAME='([^']+)'/)[1];
+   const memoryStore=document.getElementById('talera-memory-store-v1');
+   const name=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+   if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(name||''))throw Error('Missing verified account database in browser fixture');
    const db=await new Promise((ok,bad)=>{const q=indexedDB.open(name,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
    try{
     const catalog=await new Promise((ok,bad)=>{const q=db.transaction('files','readonly').objectStore('files').get('talera-v4-work:manifest');q.onsuccess=()=>ok(q.result?.blob??[]);q.onerror=()=>bad(q.error)});

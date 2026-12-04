@@ -506,7 +506,9 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    const base='/__f5/';
    const {readAll,openExisting,restoreRowsAtomic,verifyRestoredLibraryReadback,verifyLibraryMediaIntegrity}=await import(base+'f5-library-persistence.mjs');
    const {createFreeArchive,decodeFreeArchive}=await import(base+'f5-portable-archive.mjs');
-   const name=document.getElementById('talera-memory-store-v1').textContent.match(/var DB_NAME='([^']+)'/)[1];
+   const memoryStore=document.getElementById('talera-memory-store-v1');
+   const name=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+   if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(name||''))throw Error('Missing verified account database in browser fixture');
    const db=await openExisting(name,false);
    let snapshot;
    try{snapshot=await readAll(db)}finally{db.close()}

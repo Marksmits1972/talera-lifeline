@@ -290,7 +290,8 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
  const bridge=[
   ';(function(){',
   "'use strict';",
-  'const row=__GUEST_ROW__,items=__GUEST_MEDIA__,cache=new Map(),objectUrls=new Set();',
+  "const {row,items}=JSON.parse(document.getElementById('talera-guest-presentation-data').textContent);",
+  'const cache=new Map(),objectUrls=new Set();',
   "const deny=async()=>{throw Error(window.TaleraI18n.t('guest.native.readOnly'))};",
   "const list=async()=>[{...row,items:row.items.map(x=>({...x}))}];",
   "const get=async id=>id===row.id?(await list())[0]:null;",
@@ -332,7 +333,7 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   'window.TaleraGuestOneMemory={list,get};',
   "window.addEventListener('pagehide',()=>{for(const url of objectUrls)URL.revokeObjectURL(url);}, {once:true});",
   '})();'
- ].join('\n').replace('__GUEST_ROW__',safe(row)).replace('__GUEST_MEDIA__',safe(media));
+ ].join('\n');
  let html=original.slice(0,matched[0].index+matched[0][0].length)+'\n'+bridge+'\n'+
   original.slice(matched[0].index+matched[0][0].length);
  // Keep the already-approved presentation tint motor as the single writer
@@ -465,7 +466,7 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   "window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});",
   "// Hide the old giant VIDEO placeholder only when a real frame is not",
   "// available yet. The existing full-screen video remains untouched.",
-  "const guestPosterUrls="+JSON.stringify(posterLinks)+";",
+  "const {posterLinks:guestPosterUrls}=JSON.parse($('talera-guest-presentation-data').textContent);",
   "const refreshVideoFallback=()=>{",
   " const memory=window.__taleraTimelineRuntime?.currentMemory?.();",
   " const index=memory?._photoIndex||0,frame=memory?._zeroFrames?.[index];",
@@ -693,7 +694,9 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
  // Bootstrap paint MUST be present at the start of <head>, before the first
  // original style or script can make a white/default VIDEO frame visible.
  if(html.split('<head>').length!==2)throw Error('GUEST_FIRST_FRAME_HEAD_DRIFT');
- html=html.replace('<head>','<head>'+bootstrap);
+ const guestData='<script type="application/json" id="talera-guest-presentation-data">'+
+  safe({row,items:media,posterLinks})+'</script>';
+ html=html.replace('<head>',()=>'<head>'+bootstrap+guestData);
  html=html.replace(/<body\b[^>]*>/i,tag=>tag.slice(0,-1)+
   ' data-talera-guest="one-memory">'+
   (hasVisual?'<div id="taleraGuestEntryCover" aria-hidden="true">'+

@@ -132,6 +132,15 @@ test('actual recipient adapter retains one original presentation, localized comm
  assert.ok(script.includes('guest.native.commentInitial')&&script.includes('guest.native.emptyFeedback'));
  assert.ok(script.includes('panel.dataset.taleraExplicitLanguage'));
  assert.ok(script.includes("body.textContent=c.body||''"));
+ const otherHtml=renderOriginalTaleraShare(original,{...share,title:'Tweede herinnering'},'/s/'+'B'.repeat(43),'b'.repeat(64));
+ const executable=markup=>[...markup.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter(([,attributes])=>!/type="application\/json"/i.test(attributes))
+  .map(([,attributes,source])=>[attributes,source]);
+ assert.deepEqual(executable(html),executable(otherHtml));
+ const data=/<script type="application\/json" id="talera-guest-presentation-data">([\s\S]*?)<\/script>/.exec(html)[1];
+ assert.equal(JSON.parse(data).row.title,share.title);
+ assert.equal(JSON.parse(data).row.text,share.storyText);
+
 });
 
 test('whole contextual phrases, singular and plural stay independently editable in all five languages',()=>{

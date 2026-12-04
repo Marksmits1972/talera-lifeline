@@ -92,6 +92,12 @@ try{
    const page=await cx.newPage();await page.bringToFront();
    await page.addInitScript(()=>{
     window.__guestReadyAt=0;
+    window.__guestScriptPolicyViolations=[];
+    document.addEventListener('securitypolicyviolation',event=>{
+     if(event.effectiveDirective.startsWith('script-src')){
+      window.__guestScriptPolicyViolations.push(event.effectiveDirective);
+     }
+    });
     window.addEventListener('talera:guest-first-frame-ready',()=>window.__guestReadyAt=performance.now());
    });
    // A trace of statuses/booleans only, no capability tokens or cookie values.
@@ -186,6 +192,8 @@ try{
     assert.equal(await page.locator('#taleraNativeInvite').isHidden(),true);
     console.log('TALERA_GUEST_ACTUAL_NARRATED_PLAYBACK_PASS',engineName,JSON.stringify({nativeAudio:true,originalTimedCue:true,acceptedOnIphone:false}));
    }
+   assert.deepEqual(await page.evaluate(()=>window.__guestScriptPolicyViolations),[],
+    'The shared presentation must execute its approved scripts under its production CSP');
    await ownerPost('/api/shares/'+issued.id+'/revoke',{});
    assert.equal((await cx.request.get(issued.link+'/media/0/0')).status(),404);
    assert.equal((await crawler.request.get(issued.link)).status(),404);

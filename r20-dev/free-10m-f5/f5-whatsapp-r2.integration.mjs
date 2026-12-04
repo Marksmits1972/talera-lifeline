@@ -65,6 +65,16 @@ async function claim(link,probe=false){
  if(probe)assert.equal(await oversized(link.route+'/claim',16,{cookie}),413);
  await ok(await req('POST',link.route+'/claim',{cookie,body:{}}));return cookie;
 }
+async function verifySharedScriptPolicy(link,cookie){
+ const response=await ok(await req('GET',link.route,{cookie}));
+ const html=await response.text();
+ const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+ const inline=scripts.filter(([,attributes])=>!/\bsrc\s*=|type="application\/json"/i.test(attributes));
+ const hashes=inline.map(([, ,source])=>"'sha256-"+createHash('sha256').update(source).digest('base64')+"'");
+ assert.equal(new Set(hashes).size,37);
+ const policy=(response.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+ assert.equal(policy.find(directive=>directive.startsWith('script-src ')),"script-src 'self' "+hashes.join(' '));
+}
 async function matched(link,part,cookie,bytes){
  const r=await ok(await req('GET',link.route+part,{cookie}));
  assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal(sha(new Uint8Array(await r.arrayBuffer())),sha(bytes));
@@ -205,7 +215,7 @@ try {
  assert.equal(await oversized(old.upload+'/manifest',30000,{cookie:owner}),413);
  await ok(await req('POST',old.upload+'/media/0/0',{cookie:owner,mime:'image/jpeg',body:photo}));
  await ok(await req('POST',old.upload+'/manifest',{cookie:owner,body:{version:1,items:[item('photo','image/jpeg',[photo])],narrationCues:[],narrationDurationMs:0}}));
- const oldGuest=await claim(old,true);await matched(old,'/media/0/0',oldGuest,photo);
+ const oldGuest=await claim(old,true);await verifySharedScriptPolicy(old,oldGuest);await matched(old,'/media/0/0',oldGuest,photo);
  assert.equal(await oversized(old.route+'/heart',2400,{cookie:oldGuest}),413);
  console.log('TALERA_LOCAL_STREAM_BYTE_LIMITS_PASS',JSON.stringify({routes:8,normalClaimAndExactMediaPreserved:true,synthetic:true}));
  await stop();await start('r2');
@@ -225,6 +235,7 @@ try {
  // Preserve the existing legacy scalar endpoints and Range contract.
  await ok(await req('POST',fresh.upload+'/video',{cookie:owner,mime:'video/mp4',body:video.subarray(0,1024)}));
  const uploadMs=performance.now()-t,guest=await claim(fresh);
+ await verifySharedScriptPolicy(fresh,guest);
  const page=await ok(await req('GET',fresh.route,{cookie:guest}));assert.equal(page.headers.get('x-talera-free-f5'),'original-presentation-one-memory-capability');
  assert.equal((await req('GET',fresh.route+'/media/1/0')).status,404);
  assert.equal((await req('GET','/wa/v1/'+sha(Buffer.from(fresh.id))+'/asset-1-0')).status,404);

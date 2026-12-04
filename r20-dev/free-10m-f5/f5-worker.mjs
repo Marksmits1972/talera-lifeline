@@ -383,6 +383,46 @@ const F5_BROWSER_CSP=[
   "worker-src 'self' blob:"
 ].join('; ');
 // Reviewed fixed inline scripts for the existing private backup page; preserve its pinned UI source.
+const SHARED_PRESENT_SCRIPT_SRC=[
+  "script-src 'self'",
+  "'sha256-z+7fiNTq/TDxsAC+1Qn5KrtWmjJcyB85WjmP7ncLfB0='",
+  "'sha256-lA1E9cRwIoU8t40tKL8HwUgFq+DCXv8FKIgdaVXe1EI='",
+  "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
+  "'sha256-Qjku7dJOf3nEpy1xsqcp037PLZcXuVQc/B1/hhePTS0='",
+  "'sha256-a6mbwTCV2DmwY6+2v9PqRmiWo2uVo7DpAw0xxpSYnSU='",
+  "'sha256-ON0e5brh/B2xYPnQYuEx4GnqrZ19ouEmUQbhR3JtEag='",
+  "'sha256-D3hKNVhPRNQgqWghXyoc7Bmq/pDaC8/akfkhSa83Hao='",
+  "'sha256-tvv4MWxcnCwlQbjalrySJaI/WHFtCbyfPomOJKuw2us='",
+  "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
+  "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
+  "'sha256-UCGPlstFYVTrO1KKC3rdWn5nYRRVmQc+0TmxtUIseFI='",
+  "'sha256-YMGOualm0XhLvd0SYdMFDwWpHxxV//AaNYaTdTOwq5g='",
+  "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
+  "'sha256-hF4D6AUjR/ObwOE6WIAU3uAR7n5bmGSLRHj+Sm4J64c='",
+  "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
+  "'sha256-TPbdRzcUMWUNVIP08yTAo9bu2AQ7IzStMbF6lEOcoVw='",
+  "'sha256-Qh30OMtUyzfd1giOWPjpuf6n1lBS9dRCdYTNKoyq/KY='",
+  "'sha256-x6DPH9y1KC/4QUelSHMOlbNegwYYPqBgV2VRdVdTvCA='",
+  "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
+  "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
+  "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
+  "'sha256-m66Nx6ZmE+mraryd958WQkJJuPXotUA0WNggMLO88FU='",
+  "'sha256-CacdbxO4RdwNwCauSYhiz2SbmpEVNKJx4tAQRuHH5Hc='",
+  "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
+  "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
+  "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
+  "'sha256-xwnrSzc+rZshwQS0pBzDES6at7HBrro+/U9v7hGhAEo='",
+  "'sha256-Kr7gPuWnVonXtjNhKWZfbtqV2scHW/K8Eoux4wrIcXo='",
+  "'sha256-gdbA197ahFR0sAXl/L9YOF9qEfBl9m7lgH7KzRjkQaM='",
+  "'sha256-MHfi0StXJrf3cWrZS283CsCCk9T4i/BVckUa++m083g='",
+  "'sha256-XpDXRa2pZZke6Ga0n6XE0CNQJjl9e5PESDJGwzjS7xI='",
+  "'sha256-UgH/Tlh11cKMBmmbuze5QShLGeFQJ36IS3UhxFBOUIg='",
+  "'sha256-lmOnQaTPPJKINNhlO0LkzybDXCu1sCDaj/nNUm6UvU0='",
+  "'sha256-IxJ39GgrJPpIN6Lpzg+1Zks3lYF3XTRvFV0T64Z7T08='",
+  "'sha256-vidJexsWbmJW6N5w0Cqbz0pZX3My4HxcFEbzvJrzsyM='",
+  "'sha256-X/gecLuwmi6fWwaM1n+E1A+BNuq0FxPmoGzbno6Td3E='",
+  "'sha256-9P8U9txSHtOhWbMxP7V40bH/kbrXPvIqziEoy/kXMyI='",
+].join(' ');
 const ANONYMOUS_HOME_SCRIPT_SRC=[
   "script-src 'self'",
   "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
@@ -1033,7 +1073,7 @@ async function publicWhatsAppMemory(request,env){
   'content-type':'text/html; charset=utf-8',
   'cache-control':'private, no-store','referrer-policy':'no-referrer',
   'x-content-type-options':'nosniff','x-robots-tag':'noindex, nofollow',
-  'content-security-policy':F5_BROWSER_CSP,
+  'content-security-policy':F5_BROWSER_CSP.replace("script-src 'self' 'unsafe-inline' blob:",SHARED_PRESENT_SCRIPT_SRC),
   'x-talera-free-f5':'original-presentation-one-memory-capability'
  }});
 

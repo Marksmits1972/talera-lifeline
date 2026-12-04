@@ -72,6 +72,24 @@ async function matched(link,part,cookie,bytes){
 try {
  await start('legacy');
  const owner=await account('a'),other=await account('b');
+ // Only the signed-out editor uses the fixed scripts from the packaged shell.
+ const tellScripts=[];
+ for(const route of ['/tell','/tell?edit=local-12345678']){
+  const page=await ok(await req('GET',route));
+  const html=await page.text();
+  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  assert.equal(scripts.length,10);
+  assert.ok(scripts.every(script=>!(/\bsrc\s*=/i.test(script[1]))));
+  const hashes=scripts.map(script=>"'sha256-"+createHash('sha256').update(script[2],'utf8').digest('base64')+"'");
+  const policy=(page.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+  assert.equal(policy.find(directive=>directive.startsWith('script-src ')),"script-src "+hashes.join(' '));
+  tellScripts.push(hashes);
+ }
+ assert.deepEqual(tellScripts[0],tellScripts[1]);
+ const signedInTell=await ok(await req('GET','/tell',{cookie:owner}));
+ assert.equal(signedInTell.headers.get('x-talera-free-f5'),'personalized-durable-account');
+ assert.match(signedInTell.headers.get('content-security-policy'),/script-src 'self' 'unsafe-inline' blob:/);
+
  // The private backup page keeps the existing account-derived DB scope and
  // permits only its two approved fixed inline scripts plus same-origin modules.
  assert.equal((await req('GET','/__f5/backup')).status,401);

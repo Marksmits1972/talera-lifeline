@@ -383,6 +383,19 @@ const F5_BROWSER_CSP=[
   "worker-src 'self' blob:"
 ].join('; ');
 // Reviewed fixed inline scripts for the existing private backup page; preserve its pinned UI source.
+const ANONYMOUS_TELL_SCRIPT_SRC=[
+  "script-src",
+  "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
+  "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
+  "'sha256-FYDSRSx0edsszYJor3VbGNG4KmKHnrQ2Myz6Pr3CGi0='",
+  "'sha256-Q7YN54FSO+dSehM9CZqnAfGeTaFrdYA8Zn3s48jITyQ='",
+  "'sha256-6xi/K2vjFwmmrM5LBO48++k9m4caP7BWl5pxVrGyda8='",
+  "'sha256-bQpEIbOqAx01PUq8FSsK/NM5hMZyMBBN8rx3lIYVcTI='",
+  "'sha256-Hxmhb3/4tDUCYdkI6H7vy/J5U2FIm/PIIpC9b5ui518='",
+  "'sha256-Y39ZQaLwDV2nlNSdQGZvPe0SXsaKy4nTqXtCkneB89w='",
+  "'sha256-3yFnrxqo6ZBNx4NFzK3Y3c//k9qiWU9d9J6J+T79hB0='",
+  "'sha256-u34OFRnhOiHOB8mQIlu1BsH7POo++6/Oi1uPeYOyTrk='",
+].join(' ');
 const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 const encoder=new TextEncoder();
 function deny(status=403,message='Deze testomgeving is niet toegankelijk'){
@@ -1089,7 +1102,9 @@ async function publicPage(request,env){
   for(const key of ['content-length','etag','content-encoding','cf-cache-status','age'])headers.delete(key);
   headers.set('cache-control','private, no-store');
   headers.set('x-talera-free-f5','anonymous-snapshot-only');
-  headers.set('content-security-policy',F5_BROWSER_CSP);
+  headers.set('content-security-policy',pathname==='/tell'
+    ? F5_BROWSER_CSP.replace("script-src 'self' 'unsafe-inline' blob:",ANONYMOUS_TELL_SCRIPT_SRC)
+    : F5_BROWSER_CSP);
   headers.set('x-content-type-options','nosniff');
   if(sessionToken&&!actor)headers.set('set-cookie',sessionCookie('',0));
   if(homeScreen){

@@ -617,6 +617,22 @@ try{
  });
  const registrationPage=await registrationContext.newPage();
  try{
+   await registrationPage.addInitScript(()=>{
+     window.__taleraScriptPolicyViolations=[];
+     document.addEventListener('securitypolicyviolation',event=>{
+       if(event.effectiveDirective.startsWith('script-src')){
+         window.__taleraScriptPolicyViolations.push(event.effectiveDirective);
+       }
+     });
+   });
+   for(const route of ['/tell','/tell?edit=local-12345678']){
+     const response=await registrationPage.goto(origin+route,{waitUntil:'load'});
+     assert.equal(response.status(),200);
+     assert.equal(response.headers()['x-talera-free-f5'],'anonymous-snapshot-only');
+     assert.deepEqual(await registrationPage.evaluate(()=>window.__taleraScriptPolicyViolations),[],
+       'The signed-out editor must load its approved scripts under its production CSP');
+   }
+
    // Exact same candidate/origin: test all five contextual menu positions,
    // then restore Dutch for the existing detailed workflow regressions.
    await registrationPage.goto(origin+'/mijn-leven',{waitUntil:'domcontentloaded'});

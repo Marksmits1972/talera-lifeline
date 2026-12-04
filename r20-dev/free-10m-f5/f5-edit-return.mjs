@@ -421,7 +421,7 @@ export function patchEditorReturn(html,scope,serialized=buildEditReturnBrowserSo
  const openTail="if(view==='start')startView();else if(view==='overview')overview();else workView()}";
  const fresh="groups.push(g);await saveDraft();open('work',g.id);return}}open(groups.length?'overview':'start');";
  if(!source.includes("function busy(a,b){$('busy').hidden=false;")||!source.includes('function snapshot(){return groups.map(')||!source.includes('let taleraZeroSession=null;')||source.includes('const taleraEditReturn='))throw Error('EDIT_RETURN_EDITOR_CONTRACT_DRIFT');
- const bind=`\nconst taleraEditReturn=(()=>{\n${serialized.editor}\nconst scope=${JSON.stringify(scope)};
+ const bind=`\nconst taleraEditReturn=(()=>{\n${serialized.editor}\nconst scope=document.currentScript.dataset.taleraEditScope;
  const editId=new URLSearchParams(location.search).get('edit');
  let context=null,eye=null,freshId=null,persistedBaseline=null,visibleBaseline=null;
  try{context=readReturnContext(window.sessionStorage,scope,editId)}catch(_){}
@@ -469,7 +469,9 @@ export function patchEditorReturn(html,scope,serialized=buildEditReturnBrowserSo
  exact(uid,uid+bind,'INIT');
  exact(openTail,"if(view==='start')startView();else if(view==='overview')overview();else workView();taleraEditReturn.sync()}",'OPEN');
  exact(fresh,"groups.push(g);await saveDraft();taleraEditReturn.beforeOpen(g);open('work',g.id);taleraEditReturn.afterOpen(g);return}}open(groups.length?'overview':'start');",'FRESH');
- return html.slice(0,block.index)+block[0].replace(block[2],()=>source)+html.slice(block.index+block[0].length);
+ const openingTagEnd=block[0].indexOf('>');
+ const scopedBlock=block[0].slice(0,openingTagEnd)+' data-talera-edit-scope="'+scope+'"'+block[0].slice(openingTagEnd);
+ return html.slice(0,block.index)+scopedBlock.replace(block[2],()=>source)+html.slice(block.index+block[0].length);
 }
 
 // Restore a hydrated ordinary photo only through the original presentation

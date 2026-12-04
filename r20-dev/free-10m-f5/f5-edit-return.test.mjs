@@ -173,7 +173,9 @@ window.boot=boot();window.editMock=title=>{active().title=title;saveDraft()};win
 async function runEditorFixture({prior=false,fromPencil=true,allow=true}={}){
  const source=patchEditorReturn(editorFixture,scope),s=storage(),nav=[],discard=[],errors=[],confirm=[];const buttons=new Map(),events={};
  const attrs=new Set();const app={hasAttribute:k=>attrs.has(k),setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k)};const busy={hidden:true};
- const doc={referrer:fromPencil?'https://talera.test/present':'https://talera.test/mijn-leven',documentElement:{lang:'nl'},getElementById:k=>k==='app'?app:k==='busy'?busy:buttons.get(k)||null,querySelector:headerAnchor,querySelectorAll:()=>[],createElement:()=>({style:{},setAttribute(k,v){this[k]=v},addEventListener(k,v){events[k]=v},remove(){buttons.delete(this.id)}}),body:{append(el){buttons.set(el.id,el)}}};
+ const scopeAttribute=/data-talera-edit-scope="([a-f0-9]{64})"/.exec(source);
+ assert.equal(scopeAttribute?.[1],scope);
+ const doc={currentScript:{dataset:{taleraEditScope:scopeAttribute[1]}},referrer:fromPencil?'https://talera.test/present':'https://talera.test/mijn-leven',documentElement:{lang:'nl'},getElementById:k=>k==='app'?app:k==='busy'?busy:buttons.get(k)||null,querySelector:headerAnchor,querySelectorAll:()=>[],createElement:()=>({style:{},setAttribute(k,v){this[k]=v},addEventListener(k,v){events[k]=v},remove(){buttons.delete(this.id)}}),body:{append(el){buttons.set(el.id,el)}}};
  const ctx={...context,at:Date.now()};if(fromPencil)writeReturnContext(s,scope,ctx);
  const window={sessionStorage:s,initialGroups:prior?[structuredClone(draft)]:[],original:structuredClone(draft),errors,innerWidth:390,innerHeight:844,addEventListener(){},removeEventListener(){},confirm:t=>{confirm.push(t);return allow},mem:{draftDiscardPristineEdit:async g=>{discard.push(g);return true}}};
  const location={search:'?edit='+id,origin:'https://talera.test',replace:path=>nav.push(path)};
@@ -207,6 +209,10 @@ test('worker route integration remains strictly authenticated and preserves all 
 test('base build produces stable lexical browser code before Worker bundling',()=>{
  const sources=JSON.parse(JSON.stringify(buildEditReturnBrowserSources()));
  assert.equal(patchEditorReturn(editorFixture,scope,sources),patchEditorReturn(editorFixture,scope));
+ const editorScript=markup=>markup.slice(markup.indexOf('>')+1,markup.indexOf('</script>'));
+ const otherEditor=patchEditorReturn(editorFixture,other,sources);
+ assert.ok(otherEditor.includes('data-talera-edit-scope="'+other+'"'));
+ assert.equal(editorScript(otherEditor),editorScript(patchEditorReturn(editorFixture,scope,sources)));
  assert.doesNotMatch(sources.presentation,/mountReturnButton/);assert.doesNotMatch(sources.capture,/<\/script>/);
  const assets="import {buildF5OfflineServiceWorker} from './f5-offline-sw.mjs';\n[readFileSync(path.join(here,'f5-worker.mjs')),];\nwriteFileSync(path.join(generated,'public-template-map.mjs'),'x');";
  const patched=patchPublicAssetsSource(assets);assert.match(patched,/f5-edit-return-browser\.mjs/);assert.match(patched,/JSON.stringify\(buildEditReturnBrowserSources\(\)\)/);assert.match(patched,/readFileSync\(path.join\(here,'f5-edit-return.mjs'\)\)/);assert.throws(()=>patchPublicAssetsSource(assets.replace('public-template-map','other')));

@@ -625,12 +625,12 @@ try{
        }
      });
    });
-   for(const route of ['/tell','/tell?edit=local-12345678']){
+   for(const route of ['/tell','/tell?edit=local-12345678','/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
      const response=await registrationPage.goto(origin+route,{waitUntil:'load'});
      assert.equal(response.status(),200);
      assert.equal(response.headers()['x-talera-free-f5'],'anonymous-snapshot-only');
      assert.deepEqual(await registrationPage.evaluate(()=>window.__taleraScriptPolicyViolations),[],
-       'The signed-out editor must load its approved scripts under its production CSP');
+       'The signed-out page must load its approved scripts under its production CSP');
    }
 
    // Exact same candidate/origin: test all five contextual menu positions,

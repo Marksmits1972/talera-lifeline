@@ -86,6 +86,18 @@ try {
   tellScripts.push(hashes);
  }
  assert.deepEqual(tellScripts[0],tellScripts[1]);
+ for(const route of ['/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
+  const page=await ok(await req('GET',route));
+  const html=await page.text();
+  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const inline=scripts.filter(script=>!(/\bsrc\s*=/i.test(script[1])));
+  assert.equal(inline.length,route==='/mijn-leven'?20:19);
+  const hashes=inline.map(script=>"'sha256-"+createHash('sha256').update(script[2],'utf8').digest('base64')+"'");
+  const policy=(page.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+  const scriptPolicy=policy.find(directive=>directive.startsWith('script-src '));
+  assert.deepEqual(new Set(scriptPolicy.split(' ').slice(1)),new Set(["'self'",...hashes]));
+ }
+
  const signedInTell=await ok(await req('GET','/tell',{cookie:owner}));
  assert.equal(signedInTell.headers.get('x-talera-free-f5'),'personalized-durable-account');
  assert.match(signedInTell.headers.get('content-security-policy'),/script-src 'self' 'unsafe-inline' blob:/);

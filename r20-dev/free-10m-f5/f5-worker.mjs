@@ -383,6 +383,29 @@ const F5_BROWSER_CSP=[
   "worker-src 'self' blob:"
 ].join('; ');
 // Reviewed fixed inline scripts for the existing private backup page; preserve its pinned UI source.
+const ANONYMOUS_HOME_SCRIPT_SRC=[
+  "script-src 'self'",
+  "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
+  "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
+  "'sha256-FYDSRSx0edsszYJor3VbGNG4KmKHnrQ2Myz6Pr3CGi0='",
+  "'sha256-WuptdB9ILYDlqx7u9d0aHfoazAg5qKxLHmxtF4/OLj0='",
+  "'sha256-WLwvKbuE2m37uv3gxxjkgg44BkA73AbhHJ8YpKfI2BE='",
+  "'sha256-RVikeBJzEUliApALJ3EAjxBVwPortDrbHjoqGk6m8+0='",
+  "'sha256-Q7YN54FSO+dSehM9CZqnAfGeTaFrdYA8Zn3s48jITyQ='",
+  "'sha256-FCbc6rhPnb/excLeaQ6Dy/bX3iqycCWaJmFvTHOOvWU='",
+  "'sha256-NCtVIcocKiCNiSWvcTP3dWVNIsJ9JcXokgcXHkReJ74='",
+  "'sha256-Bc53SqZWNxtCuRpfP8tvRiVS8IGDgScbJ3z6NJKduPU='",
+  "'sha256-zdgg/niNYXCqn2VwWLLCOcakvb4CxPTpNf2BSZrfIQw='",
+  "'sha256-KC3e1AM1XaIUbf4J+BgffSuNovt2PPdx9eBZdQ7q6nY='",
+  "'sha256-+aCFzzJsiegRSi1FA4tIfZ5mOzQJh90094iMS86nUsU='",
+  "'sha256-2q3eR9yfk2HRivZLG8g0pyWutvUlF0uNnxvE/wqP07E='",
+  "'sha256-gdbA197ahFR0sAXl/L9YOF9qEfBl9m7lgH7KzRjkQaM='",
+  "'sha256-4D4WIM33hS3lJf/za9BVzJHZK2OGdypVKcUsdYGl188='",
+  "'sha256-XpDXRa2pZZke6Ga0n6XE0CNQJjl9e5PESDJGwzjS7xI='",
+  "'sha256-lmOnQaTPPJKINNhlO0LkzybDXCu1sCDaj/nNUm6UvU0='",
+  "'sha256-IxJ39GgrJPpIN6Lpzg+1Zks3lYF3XTRvFV0T64Z7T08='",
+].join(' ');
+const ANONYMOUS_HOME_MENU_SCRIPT="'sha256-46alyAOGg3JXCT9H+CkSyn02UoART5MMpHghG6bsg/I='";
 const ANONYMOUS_TELL_SCRIPT_SRC=[
   "script-src",
   "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
@@ -1102,8 +1125,15 @@ async function publicPage(request,env){
   for(const key of ['content-length','etag','content-encoding','cf-cache-status','age'])headers.delete(key);
   headers.set('cache-control','private, no-store');
   headers.set('x-talera-free-f5','anonymous-snapshot-only');
-  headers.set('content-security-policy',pathname==='/tell'
-    ? F5_BROWSER_CSP.replace("script-src 'self' 'unsafe-inline' blob:",ANONYMOUS_TELL_SCRIPT_SRC)
+  let scriptPolicy=pathname==='/tell'?ANONYMOUS_TELL_SCRIPT_SRC:null;
+  if(homeScreen){
+    const opensHomeMenu=pathname==='/mijn-leven'&&!new URL(request.url).search;
+    scriptPolicy=opensHomeMenu
+      ? ANONYMOUS_HOME_SCRIPT_SRC+' '+ANONYMOUS_HOME_MENU_SCRIPT
+      : ANONYMOUS_HOME_SCRIPT_SRC;
+  }
+  headers.set('content-security-policy',scriptPolicy
+    ? F5_BROWSER_CSP.replace("script-src 'self' 'unsafe-inline' blob:",scriptPolicy)
     : F5_BROWSER_CSP);
   headers.set('x-content-type-options','nosniff');
   if(sessionToken&&!actor)headers.set('set-cookie',sessionCookie('',0));

@@ -145,3 +145,58 @@ test('red or incomplete regression, mismatched artifact, missing R2/TV proof, un
   await assert.rejects(verifyGreenCandidate(githubFixture(fault).get,candidate),fault);
  }
 });
+
+const {verifyExistingR2Recovery}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+const existingRecovery={
+ expectedDeploymentId,
+ active:{id:r2Version,candidateSha:'1'.repeat(40),archiveSha256:'2'.repeat(64)},
+ recovery:{id:legacyVersion,candidateSha:'3'.repeat(40),archiveSha256:'4'.repeat(64)}
+};
+function existingRecoveryFixture(fault){
+ const calls=[];let reads=0;
+ const version=intent=>({
+  id:intent.id,
+  annotations:versionEvidence(intent.candidateSha,intent.archiveSha256,'r2'),
+  resources:{bindings:structuredClone(target('r2')),script_runtime:{compatibility_date:'2026-01-01',migration_tag:'unchanged'}}
+ });
+ const active=version(existingRecovery.active);
+ const recovery=version(existingRecovery.recovery);
+ if(fault==='provenance')recovery.annotations['workers/message']='unexpected';
+ if(fault==='mode')recovery.resources.bindings.find(b=>b.name==='WHATSAPP_MEDIA_WRITE_MODE').text='legacy';
+ if(fault==='binding')recovery.resources.bindings[0].text='changed value';
+ if(fault==='runtime')recovery.resources.script_runtime.migration_tag='changed migration tag';
+ const api=async(method,path)=>{
+  calls.push({method,path});
+  assert.equal(method,'GET');
+  if(path.endsWith('/deployments')){
+   reads++;
+   return {deployments:[
+    {id:fault==='race'&&reads>1?'unexpected':expectedDeploymentId,versions:[{version_id:r2Version,percentage:fault==='split'?50:100}]},
+    {id:'earlier',versions:[{version_id:legacyVersion,percentage:fault==='history'?50:100}]}
+   ]};
+  }
+  if(path.endsWith('/versions/'+r2Version))return active;
+  if(path.endsWith('/versions/'+legacyVersion))return recovery;
+  if(path.endsWith('/subdomain'))return {enabled:true,previews_enabled:fault==='preview'};
+  throw Error('Unexpected API request '+path);
+ };
+ return {api,calls};
+}
+test('already deployed R2 rollback is verified with every binding and runtime setting, without writing',async()=>{
+ const {api,calls}=existingRecoveryFixture();
+ assert.deepEqual(await verifyExistingR2Recovery(api,existingRecovery),{
+  worker:WORKER,expectedDeploymentId,activeVersion:r2Version,recoveryVersion:legacyVersion,bindings:20,writeMode:'r2',workerDeployed:false
+ });
+ assert.equal(calls.filter(c=>c.path.endsWith('/deployments')).length,2);
+ assert.ok(calls.every(c=>c.method==='GET'));
+});
+test('existing recovery refuses changed source proof, settings, storage, deployment or prior history',async()=>{
+ for(const fault of ['provenance','mode','binding','runtime','race','split','history','preview']){
+  const {api,calls}=existingRecoveryFixture(fault);
+  await assert.rejects(verifyExistingR2Recovery(api,existingRecovery),fault);
+  assert.ok(calls.every(c=>c.method==='GET'));
+ }
+ const {api,calls}=existingRecoveryFixture();
+ await assert.rejects(verifyExistingR2Recovery(api,{...existingRecovery,recovery:existingRecovery.active}),/distinct/);
+ assert.equal(calls.length,0);
+});

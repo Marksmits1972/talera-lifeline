@@ -3088,3 +3088,31 @@ jobs:
     steps:
       - name: Confirm GitHub released the job after approval
         run: echo TALERA_RELEASE_APPROVAL_PROBE_PASSED_NO_DEPLOY
+
+  f5_existing_r2_recovery_preflight:
+    name: Verify the approved TALERA recovery plan without deployment
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Verify TALERA recovery plan without deployment' }}
+    environment: talera-free-release
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify the exact active and recovery versions using Cloudflare reads only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TALERA_CLOUDFLARE_PREFLIGHT_TOKEN: ${{ secrets.TALERA_CLOUDFLARE_PREFLIGHT_TOKEN }}
+          F5_EXPECTED_DEPLOYMENT_ID: ${{ vars.TALERA_EXPECTED_DEPLOYMENT_ID }}
+          F5_EXPECTED_ACTIVE_VERSION: ${{ vars.TALERA_EXPECTED_ACTIVE_VERSION }}
+          F5_EXPECTED_ACTIVE_SOURCE_SHA: ${{ vars.TALERA_EXPECTED_ACTIVE_SOURCE_SHA }}
+          F5_EXPECTED_ACTIVE_ARCHIVE_SHA256: ${{ vars.TALERA_EXPECTED_ACTIVE_ARCHIVE_SHA256 }}
+          F5_COMPATIBLE_RECOVERY_VERSION: ${{ vars.TALERA_COMPATIBLE_RECOVERY_VERSION }}
+          F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
+          F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
+        run: node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-existing-r2-recovery

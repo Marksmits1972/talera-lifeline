@@ -5,6 +5,7 @@
 // on actual version resources before traffic is switched, in both write modes.
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 export const BUCKET='talera-free-whatsapp-temporary';
 export const WORKER='talera-free-f5-storage-qa-20261109';
 export const ACTIVE_VERSION='a362b6c6-b8db-4ae6-90a6-e61eb132d9e9';
@@ -189,6 +190,50 @@ export async function verifyR2VersionPair(api,{candidateSha,archiveSha256,r2Vers
 // Gate the future release against the existing exact-candidate workflow. No
 // release, upload or rerun is performed here. Recovery deliberately does not
 // depend on GitHub Actions availability or artifact retention.
+
+// Inspect a previously deployed R2 version on the existing Worker before a
+// separate approval. This function never changes traffic or storage.
+export async function verifyExistingR2Recovery(api,{expectedDeploymentId,active,recovery}){
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ for(const id of [expectedDeploymentId,active.id,recovery.id])assert.match(id,uuid);
+ assert.notEqual(active.id,recovery.id,'Recovery must target a distinct version');
+ const worker='/workers/scripts/'+WORKER;
+ const traffic=id=>[{version_id:id,percentage:100}];
+ const matchesTraffic=(deployment,id)=>isDeepStrictEqual(deployment?.versions,traffic(id));
+ async function verifyDeployments(){
+  const {deployments}=await api('GET',worker+'/deployments');
+  const current=deployments?.[0];
+  assert.equal(current?.id,expectedDeploymentId,'Live deployment changed; stop');
+  assert.ok(matchesTraffic(current,active.id),'Unexpected active version or traffic split');
+  assert.ok(deployments.slice(1).some(d=>matchesTraffic(d,recovery.id)),'Recovery version was not found in prior full deployments');
+ }
+ await verifyDeployments();
+ const [live,previous,subdomain]=await Promise.all([
+  api('GET',worker+'/versions/'+active.id),
+  api('GET',worker+'/versions/'+recovery.id),
+  api('GET',worker+'/subdomain')
+ ]);
+ assert.equal(subdomain.enabled,true,'Existing Worker origin must be enabled');
+ assert.equal(subdomain.previews_enabled,false,'Worker previews must remain disabled');
+ for(const [intent,version] of [[active,live],[recovery,previous]]){
+  assert.equal(version.id,intent.id,'Unexpected Worker version');
+  const expected=versionEvidence(intent.candidateSha,intent.archiveSha256,'r2');
+  for(const [name,value] of Object.entries(expected))assert.ok(version.annotations?.[name]===value,'Version provenance does not match');
+  const bindings=version.resources?.bindings;
+  assert.equal(bindings?.length,20,'Original bindings missing');
+  assert.equal(new Set(bindings.map(binding=>binding.name)).size,20,'Duplicate binding');
+  const bucket=bindings.find(binding=>binding.name==='R2_WHATSAPP_MEDIA');
+  assert.ok(bucket?.type==='r2_bucket'&&bucket.bucket_name===BUCKET&&bucket.jurisdiction==='eu','Incorrect private media storage binding');
+  const mode=bindings.find(binding=>binding.name==='WHATSAPP_MEDIA_WRITE_MODE');
+  assert.ok(mode?.type==='plain_text'&&mode.text==='r2','Recovery must preserve the R2 write mode');
+  assert.ok(version.resources?.script_runtime,'Missing Worker runtime settings');
+ }
+ assert.ok(isDeepStrictEqual(sorted(live.resources.bindings),sorted(previous.resources.bindings)),'Recovery changes a Worker binding');
+ assert.ok(isDeepStrictEqual(live.resources.script_runtime,previous.resources.script_runtime),'Recovery changes Worker runtime settings');
+ await verifyDeployments();
+ return {worker:WORKER,expectedDeploymentId,activeVersion:active.id,recoveryVersion:recovery.id,bindings:20,writeMode:'r2',workerDeployed:false};
+}
+
 export const CANDIDATE_BRANCH='feature/free-f5-library-boundary-20261117';
 const CANDIDATE_WORKFLOW='TALERA Free F5 - isolated single-origin integration tests';
 const PACKAGE_JOB='Build and archive the exact TALERA Free candidate once';
@@ -255,8 +300,40 @@ async function githubCandidateGate(){
  return verifyGreenCandidate(get,{candidateSha:process.env.F5_TESTED_SOURCE_SHA,archiveSha256:process.env.F5_TESTED_ARCHIVE_SHA256,
   zipSha256:process.env.F5_TESTED_ZIP_SHA256,runId:process.env.F5_TESTED_RUN_ID,artifactId:process.env.F5_TESTED_ARTIFACT_ID});
 }
+async function cloudflareRecoveryGate(){
+ const account=String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
+ const token=process.env.TALERA_CLOUDFLARE_PREFLIGHT_TOKEN;
+ assert.equal(account,'6a396704721632d6d1889be48213c3a0','Wrong Cloudflare account');
+ assert.ok(token,'Scoped Cloudflare preflight token required');
+ assert.equal(process.env.GITHUB_REF_NAME,CANDIDATE_BRANCH,'Unexpected workflow branch');
+ const api=async(method,path)=>{
+  assert.equal(method,'GET','Recovery preflight is read-only');
+  const response=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+path,{
+   method,headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(25000)
+  });
+  const result=await response.json();
+  assert.ok(response.ok&&result.success,'Cloudflare recovery metadata could not be verified');
+  return result.result;
+ };
+ return verifyExistingR2Recovery(api,{
+  expectedDeploymentId:process.env.F5_EXPECTED_DEPLOYMENT_ID,
+  active:{
+   id:process.env.F5_EXPECTED_ACTIVE_VERSION,
+   candidateSha:process.env.F5_EXPECTED_ACTIVE_SOURCE_SHA,
+   archiveSha256:process.env.F5_EXPECTED_ACTIVE_ARCHIVE_SHA256
+  },
+  recovery:{
+   id:process.env.F5_COMPATIBLE_RECOVERY_VERSION,
+   candidateSha:process.env.F5_COMPATIBLE_RECOVERY_SOURCE_SHA,
+   archiveSha256:process.env.F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256
+  }
+ });
+}
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- if(process.argv.includes('--verify-candidate')){
+ if(process.argv.includes('--verify-existing-r2-recovery')){
+  assert.deepEqual(process.argv.slice(2),['--verify-existing-r2-recovery'],'Recovery preflight cannot be combined with other options');
+  console.log('TALERA_EXISTING_R2_RECOVERY_READ_ONLY_PASS',JSON.stringify(await cloudflareRecoveryGate()));
+ }else if(process.argv.includes('--verify-candidate')){
   assert.ok(!process.argv.includes('--create-empty-bucket')&&!process.argv.includes('--verify-version-pair'));
   console.log('TALERA_R2_EXACT_GREEN_CANDIDATE_READ_ONLY_PASS',JSON.stringify(await githubCandidateGate()));
  }else{

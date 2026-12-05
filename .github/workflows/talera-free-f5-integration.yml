@@ -578,10 +578,12 @@ jobs:
       - name: Verify independent narration media IDs, timing and no shared presentation controls
         run: node r20-dev/free-10m-f5/f5-independent-narrator.test.mjs
       - name: Verify source-exact 11 November backup-only connection
+        env:
+          F5_SOURCE_GUARD_BRANCH: ${{ (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117') && github.base_ref || github.ref_name }}
         run: |
-          if [ "$GITHUB_REF_NAME" = feature/free-f5-independent-narrator-20261112 ] || [ "$GITHUB_REF_NAME" = feature/free-f5-narrator-story-swipe-20261113 ] || [ "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117 ]; then
+          if [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-independent-narrator-20261112 ] || [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-narrator-story-swipe-20261113 ] || [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-library-boundary-20261117 ]; then
             git merge-base --is-ancestor 3292ede23e7e4929ae4dd89fa9a10379c0583cb0 HEAD
-            if [ "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117 ]; then
+            if [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-library-boundary-20261117 ]; then
               # Library I/O moved; approved schema, archive codec and media cue writer remain protected.
               # Owner-authorized complete local storage and verified desktop backup; exact codec guard retained.
               # Source-integrity hardening only: pin the two explicitly changed build files;
@@ -597,10 +599,10 @@ jobs:
             # Previous approved UI remains locked; on this same Free branch only,
             # the owner-requested ordered backup picker UI and controller are exact-blob guarded.
             # Approved storage safety codec and backup UI/controller are pinned; other guarded sources unchanged.
-            if [ "$GITHUB_REF_NAME" = feature/free-f5-library-boundary-20261117 ]; then
+            if [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-library-boundary-20261117 ]; then
               test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-local-backup-page.mjs)" = "25cca426bca624cd49022abe98deed083f8283cf"
               test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-backup-controller.mjs)" = "a3e96ba3b28274244453c12d31f8eff1cd9521a1"
-            elif [ "$GITHUB_REF_NAME" = feature/free-f5-narrator-story-swipe-20261113 ]; then
+            elif [ "$F5_SOURCE_GUARD_BRANCH" = feature/free-f5-narrator-story-swipe-20261113 ]; then
               test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-local-backup-page.mjs)" = "3d0fd5b8e290aa83347bf5c4eec2f1091777022f"
               test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-backup-controller.mjs)" = "e01dc1b7bab00fc38125fc525f65a357a931c061"
             else

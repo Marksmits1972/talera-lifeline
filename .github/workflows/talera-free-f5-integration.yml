@@ -3077,3 +3077,14 @@ jobs:
           if any(result["result"] != "success" for result in results.values()):
               sys.exit("All required F5 jobs must succeed")
           PY
+
+  f5_release_approval_probe:
+    name: Verify release approval only (no Cloudflare changes)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Verify TALERA release approval without deployment' }}
+    environment: talera-free-release
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm GitHub released the job after approval
+        run: echo TALERA_RELEASE_APPROVAL_PROBE_PASSED_NO_DEPLOY

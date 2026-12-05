@@ -18,10 +18,10 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   const scriptPolicyViolations=[];
   await page.exposeFunction('reportEditorScriptPolicyViolation',directive=>scriptPolicyViolations.push(directive));
   await page.addInitScript(()=>{
-   if(location.pathname!=='/tell')return;
+   if(!['/present','/tell'].includes(location.pathname))return;
    document.addEventListener('securitypolicyviolation',event=>{
     if(event.effectiveDirective.startsWith('script-src')){
-     window.reportEditorScriptPolicyViolation(event.effectiveDirective);
+     window.reportEditorScriptPolicyViolation(location.pathname+' '+event.effectiveDirective);
     }
    });
   });
@@ -810,7 +810,7 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
   console.log('TALERA_LIBRARY_GRAY_POSTER_REPAIRED_AND_STALE_DRAFT_SAVE_PROTECTED_PASS',browser.browserType().name());
 
   assert.deepEqual(errors,[],'No actual script errors');
-  assert.deepEqual(scriptPolicyViolations,[],'The signed-in editor must use only scripts permitted by its CSP');
+  assert.deepEqual(scriptPolicyViolations,[],'The signed-in editor and presentation must use only scripts permitted by CSP');
   console.log('TALERA_EDIT_RETURN_ACTUAL_PENCIL_EYE_SAME_ID_POSITION_ORIGINAL_BYTES_AND_DRAFT_PASS',JSON.stringify({browser:browser.browserType().name(),twoSameDayStories:true,headerEye:true,transparentBackground:true}));
  }finally{await ctx.close()}
 }

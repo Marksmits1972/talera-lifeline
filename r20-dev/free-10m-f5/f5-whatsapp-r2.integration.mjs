@@ -145,7 +145,11 @@ try {
  assert.equal(afterBirthdate.date,'1974-04-03');
  assert.deepEqual(beforeBirthdate.scripts,afterBirthdate.scripts);
  await ok(await req('POST','/api/profile/birthdate',{cookie:owner,body:{birthDate:beforeBirthdate.date}}));
- for(const route of ['/present','/present?talera_menu=hub','/present?memory=local-12345678','/present?received='+'a'.repeat(64)]){
+ const signedInPresentHashes=new Set();
+ let signedInPresentPolicy;
+ for(const query of ['', '?talera_menu=hub','?talera_menu=tv','?year=2020','?theme=Familie','?memory=42','?memory=1031','?memory=51',
+   '?memory=local-12345678','?memory=local-12345678&theme=Familie','?memory=local-12345678&decade=2020','?received='+'a'.repeat(64)]){
+  const route='/present'+query;
   const readPresent=async cookie=>{
    const page=await ok(await req('GET',route,{cookie}));
    const html=await page.text();
@@ -153,14 +157,24 @@ try {
    assert.ok(scope);
    assert.ok(html.includes('data-talera-database="talera-free-local-'+scope.slice(0,32)+'-v1"'));
    assert.ok(html.includes('data-talera-edit-return-key="talera-free-edit-return-'+scope.slice(0,32)+'"'));
-   const sources=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
+   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+   const sources=scripts.map(match=>match[2]);
    assert.ok(sources.every(script=>!script.includes(scope)));
+   for(const [,attributes,source] of scripts){
+    if(!/\bsrc\s*=/i.test(attributes))signedInPresentHashes.add("'sha256-"+createHash('sha256').update(source).digest('base64')+"'");
+   }
+   const directives=(page.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+   const policy=directives.find(directive=>directive.startsWith('script-src '));
+   signedInPresentPolicy??=policy;
+   assert.equal(policy,signedInPresentPolicy);
    return {scope,sources};
   };
   const [one,two]=await Promise.all([owner,other].map(readPresent));
   assert.notEqual(one.scope,two.scope);
   assert.deepEqual(one.sources,two.sources);
  }
+ assert.equal(signedInPresentHashes.size,41);
+ assert.deepEqual(new Set(signedInPresentPolicy.split(' ').slice(1)),new Set(["'self'",...signedInPresentHashes]));
  const presentHashes=new Set();
  let presentPolicy;
  for(const query of ['', '?talera_menu=hub','?talera_menu=tv','?year=2020','?theme=Familie',

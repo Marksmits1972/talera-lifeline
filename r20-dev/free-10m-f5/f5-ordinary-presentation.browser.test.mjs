@@ -457,7 +457,9 @@ backupRegression: try{
         try{await mem.save({title:'Separate prior memory',date:'2026-11-23',text:'synthetic'},[third])}
         catch(error){throw Error('Separate shared payload save: '+error.message+' '+(error.reason||'')+' TRACE '+JSON.stringify(window.__taleraIdbTestTrace.slice(-65)))}
         const memoryStore=document.getElementById('talera-memory-store-v1');
-        const dbName=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+        const dbName=['/mijn-leven','/meldingen'].includes(location.pathname)
+         ? document.documentElement.dataset.taleraDatabase
+         : location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
         if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(dbName||''))throw Error('Missing verified account database in browser fixture');
         const db=await new Promise((ok,bad)=>{const q=indexedDB.open(dbName,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
         const raw=await new Promise((ok,bad)=>{const q=db.transaction('files','readonly').objectStore('files').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
@@ -476,7 +478,9 @@ backupRegression: try{
       if(broken){
         await pickerPage.evaluate(async key=>{
           const memoryStore=document.getElementById('talera-memory-store-v1');
-          const dbName=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+          const dbName=['/mijn-leven','/meldingen'].includes(location.pathname)
+           ? document.documentElement.dataset.taleraDatabase
+           : location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
           if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(dbName||''))throw Error('Missing verified account database in browser fixture');
           const db=await new Promise((ok,bad)=>{const q=indexedDB.open(dbName,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
           try{
@@ -500,7 +504,9 @@ backupRegression: try{
           const mem=window.TaleraMemories,rows=await mem.list();
           const survivor=rows.find(row=>row.id!==targetId);
           const memoryStore=document.getElementById('talera-memory-store-v1');
-          const dbName=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+          const dbName=['/mijn-leven','/meldingen'].includes(location.pathname)
+           ? document.documentElement.dataset.taleraDatabase
+           : location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
           if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(dbName||''))throw Error('Missing verified account database in browser fixture');
           const db=await new Promise((ok,bad)=>{const q=indexedDB.open(dbName,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
           // Add a separate unreadable historical alias; keep the healthy

@@ -110,7 +110,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
     items:await Promise.all(r.items.map(async item=>({key:item.key,bytes:[...new Uint8Array(await (await mem.blob(item.key)).arrayBuffer())]}))),
     cues:r.narrationCues??null})));
    const memoryStore=document.getElementById('talera-memory-store-v1');
-   const name=location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
+   const name=['/mijn-leven','/meldingen'].includes(location.pathname)
+    ? document.documentElement.dataset.taleraDatabase
+    : location.pathname==='/tell'?memoryStore.dataset.taleraDatabase:memoryStore.textContent.match(/var DB_NAME='([^']+)'/)?.[1];
    if(!/^talera-free-local-[a-f0-9]{32}-v1$/.test(name||''))throw Error('Missing verified account database in browser fixture');
    const db=await new Promise((ok,bad)=>{const q=indexedDB.open(name,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
    try{

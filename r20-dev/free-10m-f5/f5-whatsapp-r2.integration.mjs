@@ -83,13 +83,23 @@ try {
  await start('legacy');
  const owner=await account('a'),other=await account('b','1967-09-11');
  for(const route of ['/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
-  const pages=await Promise.all([owner,other].map(async cookie=>(await ok(await req('GET',route,{cookie}))).text()));
+  const responses=await Promise.all([owner,other].map(async cookie=>ok(await req('GET',route,{cookie}))));
+  const pages=await Promise.all(responses.map(response=>response.text()));
   const data=pages.map(html=>/<html[^>]+data-talera-birth-year="([0-9]{4})"[^>]+data-talera-database="(talera-free-local-[a-f0-9]{32}-v1)"/.exec(html));
   assert.ok(data.every(Boolean));
   assert.notEqual(data[0][2],data[1][2]);
   assert.deepEqual(data.map(match=>match[1]),['1974','1967']);
   const scripts=html=>[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
   assert.deepEqual(scripts(pages[0]),scripts(pages[1]));
+  for(const [index,response] of responses.entries()){
+   const inline=[...pages[index].matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter(([,attributes])=>!/\bsrc\s*=/i.test(attributes))
+    .map(([, ,source])=>"'sha256-"+createHash('sha256').update(source).digest('base64')+"'");
+   const policy=(response.headers.get('content-security-policy')||'').split(';').map(directive=>directive.trim());
+   const scriptPolicy=policy.find(directive=>directive.startsWith('script-src '));
+   assert.equal(new Set(inline).size,route==='/mijn-leven'?21:20);
+   assert.deepEqual(new Set(scriptPolicy.split(' ').slice(1)),new Set(["'self'",...inline]));
+  }
  }
 
  // Only the signed-out editor uses the fixed scripts from the packaged shell.

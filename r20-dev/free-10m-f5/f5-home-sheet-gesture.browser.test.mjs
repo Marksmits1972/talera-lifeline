@@ -63,6 +63,16 @@ try{
     await ctx.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
     await ctx.addInitScript(()=>{window.__ciHomeInput=[];for(const type of ['touchstart','touchmove','touchend','touchcancel'])document.addEventListener(type,e=>window.__ciHomeInput.push({type,trusted:e.isTrusted,ms:performance.now(),cancelable:e.cancelable,y:e.touches?.[0]?.clientY??e.changedTouches?.[0]?.clientY,x:e.touches?.[0]?.clientX??e.changedTouches?.[0]?.clientX,target:e.target?.tagName,cls:String(e.target?.className||'').slice(0,80)}),{capture:true,passive:true})});
     const page=await ctx.newPage();
+    const scriptViolations=[];
+    await page.exposeFunction('reportHomeScriptViolation',directive=>scriptViolations.push(directive));
+    await page.addInitScript(()=>{
+     if(!['/mijn-leven','/meldingen'].includes(location.pathname))return;
+     document.addEventListener('securitypolicyviolation',event=>{
+      if(event.effectiveDirective.startsWith('script-src')){
+       window.reportHomeScriptViolation(event.effectiveDirective);
+      }
+     });
+    });
     page.on('pageerror',e=>console.log('TALERA_HOME_PAGE_ERROR',engine,String(e.message).slice(0,250)));
     console.log('TALERA_HOME_SHEET_ACCOUNT_READY',engine);
     await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
@@ -197,6 +207,12 @@ try{
     const ids=await page.evaluate(async()=> (await window.TaleraMemories.list()).map(x=>x.id));
     assert.deepEqual(ids.slice().sort(),fixture.ids.slice().sort(),'Gesture/navigation altered original story identities');
     await driver.close();
+    for(const route of ['/meldingen','/mijn-leven?published='+encodeURIComponent(fixture.ids[0])]){
+     const response=await page.goto(origin+route,{waitUntil:'load'});
+     assert.equal(response.status(),200);
+     await page.waitForFunction(()=>typeof window.TaleraMemories?.list==='function');
+    }
+    assert.deepEqual(scriptViolations,[],'Signed-in Home routes must use only scripts permitted by their CSP');
     console.log('TALERA_HOME_SHEET_BROWSER_PASS',JSON.stringify({engine,trustedSwipes:engine==='chromium',controlledDomSwipes:engine==='webkit',observed,nativeContentScroll:engine==='chromium',webKitUncancelledGestureAndDomScroll:engine==='webkit',rangeIndependent:true,tapNavigation:true,interruptible:true,originalIdsIntact:true,physicalIphone:false}));
    }finally{await ctx.close()}
   }catch(error){failures.push(error);console.error('TALERA_HOME_SHEET_BROWSER_FAIL',engine,error.stack||error.message)}

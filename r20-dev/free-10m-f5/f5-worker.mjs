@@ -27,7 +27,7 @@ import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
-import {exposeScopedStorageAsData,patchAuthenticatedEditReturn} from './f5-edit-return.mjs';
+import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
@@ -1186,6 +1186,40 @@ function exposeHomeBirthYearAsData(html,date){
   return (html.slice(0,start)+script+html.slice(end)).replace(openingTag,
     value=>value.slice(0,-1)+' data-talera-birth-year="'+born+'">');
 }
+// Carry the verified date as document data and keep the original local-time
+// Date constructor, including its zero-based month, for the timeline start.
+function exposePresentBirthDateAsData(html,date){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('PRESENT_BIRTH_DATE_DATA_SOURCE_DRIFT');
+  const [year,month,day]=date.split('-').map(Number);
+  const marker='const LIFE_START = new Date('+year+','+(month-1)+','+day+').getTime();';
+  const [openingTag,...extraTags]=html.match(/<html\b[^>]*>/gi)||[];
+  if(!openingTag||extraTags.length||html.split(marker).length!==2)
+    throw Error('PRESENT_BIRTH_DATE_SCRIPT_SOURCE_DRIFT');
+  return html.replace(marker,()=>
+    'const taleraLifeStartParts=document.documentElement.dataset.taleraBirthDate.split("-").map(Number);\n'+
+    'const LIFE_START = new Date(taleraLifeStartParts[0],taleraLifeStartParts[1]-1,taleraLifeStartParts[2]).getTime();'
+  ).replace(openingTag,tag=>tag.slice(0,-1)+' data-talera-birth-date="'+date+'">');
+}
+// The received-library guard and edit-return handlers use the exact same
+// verified scope and storage key without embedding them in executable code.
+function exposePresentScopeAsData(html,scope){
+  if(!/^[a-f0-9]{64}$/.test(scope))throw Error('INVALID_PRIVATE_LOCAL_SCOPE');
+  const returnKey=returnStorageKey(scope);
+  const dataset='document.documentElement.dataset';
+  const [openingTag,...extraTags]=html.match(/<html\b[^>]*>/gi)||[];
+  if(!openingTag||extraTags.length)throw Error('PRESENT_SCOPE_DATA_SOURCE_DRIFT');
+  let rewritten=html;
+  for(const [oldCode,newCode] of [
+    ["'"+scope+"'",dataset+'.taleraPresentationScope'],
+    [JSON.stringify(scope),dataset+'.taleraPresentationScope'],
+    [JSON.stringify(returnKey),dataset+'.taleraEditReturnKey']
+  ]){
+    if(rewritten.split(oldCode).length!==2)throw Error('PRESENT_SCOPE_SCRIPT_SOURCE_DRIFT');
+    rewritten=rewritten.replace(oldCode,()=>newCode);
+  }
+  return rewritten.replace(openingTag,tag=>tag.slice(0,-1)+
+    ' data-talera-presentation-scope="'+scope+'" data-talera-edit-return-key="'+returnKey+'">');
+}
 const urlHasReceived=url=>new URL(url).searchParams.has('received');
 async function publicPage(request,env){
   const pathname=new URL(request.url).pathname,origin=new URL(request.url).origin;
@@ -1239,11 +1273,14 @@ async function publicPage(request,env){
     const silenced=pathname==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stableEditedCues)):stableEditedCues;
     const editReturnHtml=patchAuthenticatedEditReturn(silenced,pathname,editReturnAccountScope,editReturnBrowserSources);
     const threeTabHome=homeScreen?evenlySpaceThreeHomeTabs(editReturnHtml):editReturnHtml;
-    const birthYearHtml=homeScreen?exposeHomeBirthYearAsData(threeTabHome,date):threeTabHome;
-    const storageHtml=homeScreen||pathname==='/tell'
-      ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen})
-      : threeTabHome;
-    const converted=await assetizeHtml(storageHtml,new Set([...approvedAssets,...languageAssets]));
+    const birthYearHtml=homeScreen?exposeHomeBirthYearAsData(threeTabHome,date):
+      pathname==='/present'?exposePresentBirthDateAsData(threeTabHome,date):threeTabHome;
+    const presentation=pathname==='/present';
+    const storageHtml=homeScreen||presentation||pathname==='/tell'
+      ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen,presentation})
+      : birthYearHtml;
+    const scopedHtml=presentation?exposePresentScopeAsData(storageHtml,editReturnAccountScope):storageHtml;
+    const converted=await assetizeHtml(scopedHtml,new Set([...approvedAssets,...languageAssets]));
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);
     const outgoingHomeHtml=shieldHomeWhileOpeningExistingMenu(menuEntryHtml,request.url);

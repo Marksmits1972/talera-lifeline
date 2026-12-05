@@ -129,6 +129,38 @@ try {
  }
 
  // Direct memory IDs remain route data, with identical guard code.
+ // Verify the exact same account and runtime have a fixed timeline script
+ // when the verified private birth date changes.
+ const signedInPresent=async()=>{
+  const page=await ok(await req('GET','/present',{cookie:owner}));
+  const html=await page.text();
+  const date=/<html[^>]+data-talera-birth-date="([^"]+)"/.exec(html)?.[1];
+  const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
+  return {date,scripts};
+ };
+ const beforeBirthdate=await signedInPresent();
+ await ok(await req('POST','/api/profile/birthdate',{cookie:owner,body:{birthDate:'1974-04-03'}}));
+ const afterBirthdate=await signedInPresent();
+ assert.equal(beforeBirthdate.date,'1974-04-02');
+ assert.equal(afterBirthdate.date,'1974-04-03');
+ assert.deepEqual(beforeBirthdate.scripts,afterBirthdate.scripts);
+ await ok(await req('POST','/api/profile/birthdate',{cookie:owner,body:{birthDate:beforeBirthdate.date}}));
+ for(const route of ['/present','/present?talera_menu=hub','/present?memory=local-12345678','/present?received='+'a'.repeat(64)]){
+  const readPresent=async cookie=>{
+   const page=await ok(await req('GET',route,{cookie}));
+   const html=await page.text();
+   const scope=/<html[^>]+data-talera-presentation-scope="([a-f0-9]{64})"/.exec(html)?.[1];
+   assert.ok(scope);
+   assert.ok(html.includes('data-talera-database="talera-free-local-'+scope.slice(0,32)+'-v1"'));
+   assert.ok(html.includes('data-talera-edit-return-key="talera-free-edit-return-'+scope.slice(0,32)+'"'));
+   const sources=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]);
+   assert.ok(sources.every(script=>!script.includes(scope)));
+   return {scope,sources};
+  };
+  const [one,two]=await Promise.all([owner,other].map(readPresent));
+  assert.notEqual(one.scope,two.scope);
+  assert.deepEqual(one.sources,two.sources);
+ }
  const presentHashes=new Set();
  let presentPolicy;
  for(const query of ['', '?talera_menu=hub','?talera_menu=tv','?year=2020','?theme=Familie',

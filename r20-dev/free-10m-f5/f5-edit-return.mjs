@@ -494,17 +494,18 @@ export function patchPresentationReturn(html,scope,serialized=buildEditReturnBro
 
 // Move the existing account storage values into inert markup after the legacy
 // writers have all been mapped to the same verified account database.
-export function exposeScopedStorageAsData(html,accountHash,{homeScreen=false}={}){
+export function exposeScopedStorageAsData(html,accountHash,{homeScreen=false,presentation=false}={}){
  if(!/^[a-f0-9]{64}$/.test(accountHash))throw Error('INVALID_PRIVATE_LOCAL_SCOPE');
  const suffix=accountHash.slice(0,32)+'-v1';
  const database='talera-free-local-'+suffix;
  const birthKey='talera-free-birthyear-'+suffix;
  // The Home delete script runs before the memory-store script is parsed.
- const target=homeScreen?/<html\b[^>]*>/gi:/<script\b[^>]*\bid=(["'])talera-memory-store-v1\1[^>]*>/gi;
+ const documentStorage=homeScreen||presentation;
+ const target=documentStorage?/<html\b[^>]*>/gi:/<script\b[^>]*\bid=(["'])talera-memory-store-v1\1[^>]*>/gi;
  const [openingTag,...extraTags]=html.match(target)||[];
- if(!openingTag||extraTags.length||html.split(database).length!==(homeScreen?3:4)||html.split(birthKey).length!==3)
+ if(!openingTag||extraTags.length||html.split(database).length!==(presentation?2:homeScreen?3:4)||html.split(birthKey).length!==3)
    throw Error('SCOPED_STORAGE_DATA_SOURCE_DRIFT');
- const dataSource=homeScreen?'document.documentElement.dataset':"document.getElementById('talera-memory-store-v1').dataset";
+ const dataSource=documentStorage?'document.documentElement.dataset':"document.getElementById('talera-memory-store-v1').dataset";
  const rewritten=html
    .replaceAll("'"+database+"'",dataSource+'.taleraDatabase')
    .replaceAll("'"+birthKey+"'",dataSource+'.taleraBirthKey')

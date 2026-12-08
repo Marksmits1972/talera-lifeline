@@ -160,16 +160,73 @@ try{
     await pg.evaluate(()=>window.__taleraMoreMenu.open('people'));
     const panel=pg.locator('[data-talera-people]');await panel.waitFor({timeout:12000});return panel;
    };
+   // Two actual browser contexts are open. Make the same foreground switch
+   // a real user makes before using the local contact form. No forced clicks.
+   await ownerPage.bringToFront();
    const ownerPeople=await openPeople(ownerPage);
+   await ownerPage.evaluate(()=>{
+    const trace=[];
+    for(const type of ['pointerdown','pointerup','click','input','change']){
+     document.addEventListener(type,event=>{
+      const target=event.target?.closest?.('[data-talera-people] button,[data-people-field]');
+      if(!target||trace.length>=40)return;
+      trace.push({type,control:target.dataset.peopleField||target.textContent==='Opslaan'&&'save'||'other',
+       focus:document.hasFocus(),visible:document.visibilityState,connected:target.isConnected,trusted:event.isTrusted});
+     },true);
+    }
+    window.__taleraSyntheticContactTrace=trace;
+   });
    await ownerPeople.getByRole('button',{name:'Contact toevoegen',exact:true}).click();
    await ownerPeople.locator('[data-people-field="name"]').fill('Synthetic relative');
    await ownerPeople.locator('[data-people-field="phone"]').fill('+31600000123');
+   const contactBefore=await ownerPage.evaluate(()=>({
+    nameMatches:document.querySelector('[data-people-field="name"]')?.value==='Synthetic relative',
+    phoneMatches:document.querySelector('[data-people-field="phone"]')?.value==='+31600000123',
+    focus:document.hasFocus(),visible:document.visibilityState
+   }));
    await ownerPeople.getByRole('button',{name:'Opslaan',exact:true}).click();
-   await ownerPeople.getByText('Synthetic relative',{exact:true}).waitFor();
+   try{await ownerPeople.getByText('Synthetic relative',{exact:true}).waitFor()}catch(error){
+    // Failure-only, read-only inspection of synthetic local storage. Do not
+    // print names, numbers, account IDs, raw DOM, invitations or auth data.
+    const diagnostic=await ownerPage.evaluate(async account=>{
+     const root=document.querySelector('[data-talera-people]');
+     const status=root?.querySelector('[role=status]');
+     const t=key=>window.TaleraI18n?.t?.('menu.people.'+key);
+     const state=window.__taleraMoreMenu?.state?.();
+     const result={focus:document.hasFocus(),visible:document.visibilityState,
+      accountMatches:state?.accountId===account,panelPresent:!!root,
+      editorOpen:!!root?.querySelector('[data-people-field="name"]')?.getClientRects().length,
+      status:status&&!status.hidden?['saved','duplicate','storageError','nameInvalid','phoneInvalid'].find(key=>t(key)===status.textContent)||'other':'hidden',
+      trace:window.__taleraSyntheticContactTrace||[]};
+     try{
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('TALERA_FREE_CONTACTS_V1:'+account.toLowerCase()));
+      const dbName='talera-free-people-'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')+'-v1';
+      result.storage=await Promise.race([new Promise(resolve=>{
+       const request=indexedDB.open(dbName,1);
+       request.onupgradeneeded=()=>{request.transaction.abort();resolve({exists:false})};
+       request.onerror=()=>resolve({exists:false});
+       request.onsuccess=()=>{
+        const db=request.result;
+        try{
+         const tx=db.transaction('contacts','readonly'),read=tx.objectStore('contacts').getAll();
+         read.onsuccess=()=>resolve({exists:true,count:read.result.length,syntheticPresent:read.result.some(row=>row.name==='Synthetic relative'&&row.phone==='+31600000123')});
+         read.onerror=()=>resolve({readError:true});
+         tx.oncomplete=tx.onabort=()=>db.close();
+        }catch{db.close();resolve({readError:true})}
+       };
+      }),new Promise(resolve=>setTimeout(()=>resolve({timedOut:true}),2000))]);
+     }catch{result.storage={readError:true}}
+     return result;
+    },a.id).catch(()=>({diagnosticUnavailable:true}));
+    console.log('TALERA_PEOPLE_LOCAL_SAVE_TIMEOUT_DIAGNOSTIC',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,before:contactBefore,after:diagnostic}));
+    throw error;
+   }
+   console.log('TALERA_PEOPLE_LOCAL_CONTACT_VISIBLE_PASS',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,before:contactBefore}));
    await ownerPeople.getByRole('button',{name:'TALERA koppelen',exact:true}).click();
    await ownerPeople.getByRole('button',{name:'Uitnodiging maken',exact:true}).click();
    const invite=ownerPeople.locator('textarea[readonly]');
    await invite.waitFor({timeout:15000});const invitation=await invite.inputValue();assert.ok(invitation.length>30);
+   await readerPage.bringToFront();
    const readerPeople=await openPeople(readerPage);
    await readerPeople.getByRole('button',{name:'Uitnodiging ontvangen',exact:true}).click();
    await readerPeople.locator('textarea:not([readonly])').fill(invitation);
@@ -179,7 +236,9 @@ try{
     console.log('TALERA_PEOPLE_CLAIM_TIMEOUT_DIAGNOSTIC',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,owner:linkTraces.get(ownerPage),reader:linkTraces.get(readerPage),readerReadonly:await confirmation.count(),readerEditable:await readerPeople.locator('textarea:not([readonly])').count(),acceptButtonDisabled:await readerPeople.getByRole('button',{name:'Uitnodiging accepteren',exact:true}).isDisabled({timeout:1000}).catch(()=>null)}));
     throw error;
    }
-   await ownerPeople.locator('textarea:not([readonly])').fill(await confirmation.inputValue());
+   const confirmationCode=await confirmation.inputValue();
+   await ownerPage.bringToFront();
+   await ownerPeople.locator('textarea:not([readonly])').fill(confirmationCode);
    ownerPage.once('dialog',dialog=>dialog.accept());
    await ownerPeople.getByRole('button',{name:'Koppeling bevestigen',exact:true}).click();
    await ownerPeople.getByText('TALERA gekoppeld',{exact:true}).waitFor({timeout:15000});

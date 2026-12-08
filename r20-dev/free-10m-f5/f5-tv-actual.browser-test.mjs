@@ -22,11 +22,6 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     const revoke=URL.revokeObjectURL;
     URL.revokeObjectURL=function(value){revoked.add(value);return revoke.call(this,value)};
    }
-   if(location.pathname==='/tv/present'){
-    const pictures=new Set();window.__taleraTvTestOwnPictureUrls=pictures;
-    const create=URL.createObjectURL;
-    URL.createObjectURL=function(blob){const url=create.call(this,blob);if(blob instanceof Blob&&/^image\//i.test(blob.type))pictures.add(url);return url};
-   }
    const trace=[];window.__taleraTvTestMediaTrace=trace;
    const state=m=>({tag:m.tagName,id:m.id||null,cls:m.className||null,paused:m.paused,
     muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,
@@ -251,13 +246,42 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.deepEqual(state.rows,[fixtures.id]);assert.deepEqual(state.keys,fixtures.keys);
   assert.equal(state.text,'TV private synthetic story');assert.equal(state.other,null);assert.equal(state.guarded,true);
   assert.ok(state.originals.every(x=>x.native&&x.size>0&&x.type==='image/png'));
-  assert.equal(await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory().photos.every(url=>window.__taleraTvTestOwnPictureUrls.has(url))),true,'Photos are created in the actual presenting document');
   assert.equal(await frame.evaluate(()=>window.TaleraLibrary.blob('unselected-key').then(x=>x===null,()=>true)),true);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
   await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
   const previousIndex=await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex||0);
   assert.equal(previousIndex,0,'The first selected photo must be the first displayed photo');
   await expectTvPhotoPixels(frame,previousIndex);
+  // Init scripts can run while a newly attached iframe still has its initial
+  // URL. Inspect the live presenting document instead: verify the rendered
+  // URLs contain the original bytes, then observe a fresh real bridge read
+  // using the native createObjectURL in this exact realm. No change to the
+  // rendered source or the product's playback logic.
+  async function assertPhotoTransport(activeFrame,keys){
+   const evidence=await activeFrame.evaluate(async keys=>{
+    const m=window.__taleraTimelineRuntime.currentMemory();
+    const urls=m.photos;
+    const hash=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+    const originals=await Promise.all(keys.map(key=>window.TaleraLibrary.blob(key)));
+    const exact=Array.isArray(urls)&&urls.length===keys.length&&(await Promise.all(urls.map(async(url,i)=>{
+     if(typeof url!=='string'||!url.startsWith('blob:'))return false;
+     const displayed=await (await fetch(url)).blob();
+     return displayed.size===originals[i].size&&await hash(displayed)===await hash(originals[i]);
+    }))).every(Boolean);
+    const create=URL.createObjectURL,created=[];let fresh=null;
+    try{
+     URL.createObjectURL=function(blob){const url=create.call(this,blob);created.push({url,native:blob instanceof Blob,type:blob.type,size:blob.size});return url};
+     fresh=await window.TaleraLibrary.displayUrl(keys[0]);
+     const match=created.find(x=>x.url===fresh);
+     const local=!!match&&match.native&&match.type===originals[0].type&&match.size===originals[0].size;
+     const freshExact=typeof fresh==='string'&&fresh.startsWith('blob:')&&await hash(await (await fetch(fresh)).blob())===await hash(originals[0]);
+     return {exact,local,freshExact,received:window.__taleraTvPictureState()==='received'};
+    }finally{URL.createObjectURL=create;if(fresh&&!urls.includes(fresh))URL.revokeObjectURL(fresh)}
+   },keys);
+   console.log('TALERA_TV_PHOTO_TRANSPORT',evidence);
+   assert.deepEqual(evidence,{exact:true,local:true,freshExact:true,received:true},'Displayed photo bytes and native frame URL creation must be proven');
+  }
+  await assertPhotoTransport(frame,fixtures.keys);
   assert.equal(await tv.locator('#talera-tv-photo-status').count(),0,'No warning on confirmed real photo');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Volgende foto'}).click();
   await frame.waitForFunction(expected=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===expected,(previousIndex+1)%2,{timeout:10000});
@@ -300,9 +324,10 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   const cameraPicture=await cameraFrame.evaluate(()=>{
    const m=window.__taleraTimelineRuntime.currentMemory();
    const images=[...document.querySelectorAll('#photoStage img')];
-   return {localUrl:window.__taleraTvTestOwnPictureUrls.has(m.image),decoded:images.some(n=>n.src===m.image&&n.complete&&n.naturalWidth===4032&&n.naturalHeight===3024)};
+   return {decoded:images.some(n=>m.photos.includes(n.src)&&n.complete&&n.naturalWidth===4032&&n.naturalHeight===3024)};
   });
-  assert.deepEqual(cameraPicture,{localUrl:true,decoded:true},'The actual camera-size JPEG is decoded at its original dimensions');
+  assert.deepEqual(cameraPicture,{decoded:true},'The actual camera-size JPEG is decoded at its original dimensions');
+  await assertPhotoTransport(cameraFrame,[fixtures.otherKey]);
   assert.equal(await tv.locator('#talera-tv-photo-status').count(),0);
   const videoFrame=await selectOnPhone(fixtures.videoId);
   assert.equal(await originalDigest(videoFrame,fixtures.videoKey),digest(movie),'Original video bytes preserved');

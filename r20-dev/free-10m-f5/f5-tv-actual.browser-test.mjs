@@ -61,18 +61,22 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await phone.waitForFunction(()=>typeof window.TaleraMemories?.save==='function');
   // Match the existing ordinary/narrator regression's synthetic codecs.
   const mediaDir=mkdtempSync(join(tmpdir(),'talera-tv-fixtures-'));
-  let movie,voice;
+  let movie,voice,cameraJpeg;
   try{
-   const videoPath=join(mediaDir,'original.webm'),voicePath=join(mediaDir,'voice.wav');
+   const videoPath=join(mediaDir,'original.webm'),voicePath=join(mediaDir,'voice.wav'),picturePath=join(mediaDir,'camera-size.jpg');
    execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=160x120:d=5',
     '-f','lavfi','-i','sine=frequency=440:duration=5','-shortest','-c:v','libvpx',
     '-b:v','160k','-c:a','libopus','-b:a','64k',videoPath],{timeout:30000});
    execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=330:duration=6',
     '-c:a','pcm_s16le','-ar','22050',voicePath],{timeout:30000});
-   movie=readFileSync(videoPath);voice=readFileSync(voicePath);
+   // Produce the 12MP JPEG outside the mobile browser: do not allocate a
+   // 49 MB canvas before the QR camera starts (especially on WebKit).
+   execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=0x1122ee:s=4032x3024','-frames:v','1',
+    '-c:v','mjpeg','-q:v','2','-threads','1',picturePath],{timeout:30000});
+   movie=readFileSync(videoPath);voice=readFileSync(voicePath);cameraJpeg=readFileSync(picturePath);
   }finally{rmSync(mediaDir,{recursive:true,force:true})}
   const digest=b=>createHash('sha256').update(b).digest('hex');
-  const fixtures=await phone.evaluate(async({movie,voice})=>{
+  const fixtures=await phone.evaluate(async({movie,voice,cameraJpeg})=>{
    const picture=async(color,name)=>{
     const c=document.createElement('canvas');c.width=160;c.height=100;
     c.getContext('2d').fillStyle=color;c.getContext('2d').fillRect(0,0,c.width,c.height);
@@ -81,11 +85,9 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    const a=await window.TaleraMemories.save({title:'TV synthetic active memory',date:'2026-11-11',time:'12:00:00',text:'TV private synthetic story'},[await picture('#ee1122','red'),await picture('#22cc33','green')]);
    // A real camera-size JPEG, not only tiny PNGs. The original remains
    // untouched and is still unselected during the preceding privacy checks.
-   const large=document.createElement('canvas');large.width=4032;large.height=3024;
-   const largeContext=large.getContext('2d');largeContext.fillStyle='#1122ee';largeContext.fillRect(0,0,large.width,large.height);
-   const largeFile=new File([await new Promise(ok=>large.toBlob(ok,'image/jpeg',.92))],'camera-size.jpg',{type:'image/jpeg'});
-   const b=await window.TaleraMemories.save({title:'TV unselected memory',date:'2026-11-12',time:'12:00:00',text:'Not for the TV'},[largeFile]);
    const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+   const largeFile=new File([bytes(cameraJpeg)],'camera-size.jpg',{type:'image/jpeg'});
+   const b=await window.TaleraMemories.save({title:'TV unselected memory',date:'2026-11-12',time:'12:00:00',text:'Not for the TV'},[largeFile]);
    const video=()=>new File([bytes(movie)],'tv-original.webm',{type:'video/webm'});
    const audio=()=>new File([bytes(voice)],'tv-voice.wav',{type:'audio/wav'});
    const c=await window.TaleraMemories.save({title:'TV original video',date:'2026-11-13',time:'12:00:00',text:'Synthetic soundtrack'},[video()]);
@@ -96,7 +98,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    const row=await window.TaleraMemories.get(d.id);
    return {id:a.id,keys:a.items.map(x=>x.key),other:b.id,otherKey:b.items[0].key,
     videoId:c.id,videoKey:c.items[0].key,narratedId:d.id,narratedVideoKey:visual[2],voiceKey,cues:row.narrationCues};
-  },{movie:movie.toString('base64'),voice:voice.toString('base64')});
+  },{movie:movie.toString('base64'),voice:voice.toString('base64'),cameraJpeg:cameraJpeg.toString('base64')});
   // The handoff route does not grant anonymous visitors the owner controller.
   // Leave the actual TV context pristine for its persistent-storage assertion.
   const anonymous=await browser.newContext({...mobileDevice,locale:'nl-NL',serviceWorkers:'block',extraHTTPHeaders:headers});
@@ -128,15 +130,26 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    const {readTvPairingPayload}=await import('/__f5/tv/f5-transfer-qr.mjs');
    const pixels=ctx.getImageData(0,0,c.width,c.height);
    if(!readTvPairingPayload(decoder(pixels.data,pixels.width,pixels.height)?.data))throw Error('TV_TEST_QR_PIXELS_INVALID');
-   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
-    // A static canvas painted BEFORE captureStream may not emit a first frame.
-    // Repaint after capture starts, then deliver regular real video frames.
-    const stream=c.captureStream(10),track=stream.getVideoTracks()[0];
-    const paint=()=>{ctx.drawImage(image,0,0);track.requestFrame?.()};
-    let frames=0;window.__tvSyntheticCamera={get frames(){return frames},get state(){return track.readyState}};
-    const timer=setInterval(()=>{if(track.readyState!=='live'){clearInterval(timer);return}paint();frames++},100);
-    paint();frames++;return stream;
-   },configurable:true});
+   // Record entry BEFORE captureStream; its failure must not look like the
+   // scan button was never clicked. This is diagnostic test state only.
+   let track=null;
+   const camera={calls:0,frames:0,phase:'installed',error:null,get state(){return track?.readyState||null}};
+   const getUserMedia=async()=>{
+    camera.calls++;camera.phase='capture-start';
+    try{
+     // A static canvas painted BEFORE captureStream may not emit a first frame.
+     // Repaint after capture starts, then deliver regular real video frames.
+     const stream=c.captureStream(10);track=stream.getVideoTracks()[0];
+     if(!track)throw Error('TV_TEST_CAMERA_TRACK_MISSING');
+     camera.phase='stream-created';
+     const paint=()=>{ctx.drawImage(image,0,0);track.requestFrame?.();camera.frames++};
+     const timer=setInterval(()=>{if(track.readyState!=='live'){clearInterval(timer);return}paint()},100);
+     paint();camera.phase='stream-returned';return stream;
+    }catch(error){camera.phase='capture-error';camera.error={name:error?.name||'Error',message:String(error?.message||'').slice(0,200)};throw error}
+   };
+   window.__tvSyntheticCamera=camera;
+   Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:getUserMedia,configurable:true});
+   if(navigator.mediaDevices.getUserMedia!==getUserMedia)throw Error('TV_TEST_CAMERA_INSTALL_FAILED');
   },qr);
   // Test actual Home navigation and Settings entry, including the handoff
   // to the existing presenter. The camera fixture must be restored after
@@ -160,18 +173,20 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   console.log('TALERA_TV_HOME_SETTINGS_HANDOFF_PASS');
   assert.equal((await phone.goto(origin+'/present?memory='+encodeURIComponent(fixtures.id))).status(),200);
   await phone.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id&&typeof window.__taleraTvControllerOpen==='function'&&Boolean(window.__taleraMoreMenu?.state?.()?.accountId),fixtures.id,{timeout:30000});
-  await installCamera();
   await phone.evaluate(()=>window.__taleraMoreMenu.open());
   assert.equal(await phone.locator('#talera-more-menu [data-view="tv"]').count(),0);
   await phone.locator('#talera-more-menu [data-view="settings"]').click();
   await phone.locator('#talera-more-menu [data-view="tv"]').click();
   await phone.locator('#talera-tv-controller').waitFor({state:'visible'});
+  // Install into the final active phone document, after all menu handoffs.
+  await installCamera();
+  assert.equal(await phone.evaluate(()=>window.__tvSyntheticCamera?.phase),'installed');
   await phone.locator('#talera-tv-controller button').filter({hasText:'Scan de QR-code'}).click();
   const code=tv.locator('#talera-tv-code');
   try{await code.waitFor({state:'visible',timeout:30000})}catch(error){
    const camera=await phone.evaluate(()=>{
     const v=document.querySelector('#talera-tv-controller video'),p=window.__tvSyntheticCamera;
-    return {cameraCalled:!!p,frames:p?.frames,track:p?.state,videoReady:v?.readyState,videoWidth:v?.videoWidth,videoHeight:v?.videoHeight,videoPaused:v?.paused,videoHidden:v?.hidden,scanVisible:[...document.querySelectorAll('#talera-tv-controller button')].some(b=>!b.hidden&&b.textContent.includes('Scan de QR-code'))};
+    return {cameraInstalled:!!p,cameraCalled:(p?.calls||0)>0,calls:p?.calls,phase:p?.phase,error:p?.error,frames:p?.frames,track:p?.state,videoReady:v?.readyState,videoWidth:v?.videoWidth,videoHeight:v?.videoHeight,videoPaused:v?.paused,videoHidden:v?.hidden,route:location.pathname,scanStatus:document.querySelector('#talera-tv-controller [role=status]')?.textContent?.slice(0,120),scanVisible:[...document.querySelectorAll('#talera-tv-controller button')].some(b=>!b.hidden&&b.textContent.includes('Scan de QR-code'))};
    });
    console.error('TALERA_TV_PAIRING_DIAGNOSTIC',JSON.stringify({camera,signal,assetFailures}));
    throw error;
@@ -328,6 +343,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   });
   assert.deepEqual(cameraPicture,{decoded:true},'The actual camera-size JPEG is decoded at its original dimensions');
   await assertPhotoTransport(cameraFrame,[fixtures.otherKey]);
+  assert.equal(await originalDigest(cameraFrame,fixtures.otherKey),digest(cameraJpeg),'The original camera JPEG bytes from the sender reach the TV unchanged');
   assert.equal(await tv.locator('#talera-tv-photo-status').count(),0);
   const videoFrame=await selectOnPhone(fixtures.videoId);
   assert.equal(await originalDigest(videoFrame,fixtures.videoKey),digest(movie),'Original video bytes preserved');

@@ -3,11 +3,11 @@ import {drawTvPairingQR,readTvPairingPayload} from './f5-transfer-qr.mjs';
 import {pairingScanner} from './f5-transfer-scan.mjs';
 
 const words={
- nl:['Presenteren op TV','Open op je televisie','Scan de QR-code','Vergelijk de code op beide schermen en bevestig','Verbinden','Verbonden. Kies een herinnering op je telefoon.','Stoppen','Opnieuw proberen','Geen verbinding. Controleer of beide apparaten op dezelfde wifi zitten.','Bevestigen','Vorige foto','Volgende foto','Pauzeren','Hervatten','Sluiten','Open TALERA op je telefoon'],
- en:['Present on TV','Open on your television','Scan the QR code','Compare the code on both screens and confirm','Connect','Connected. Choose a memory on your phone.','Stop','Try again','Connection unavailable. Check that both devices use the same Wi-Fi.','Confirm','Previous photo','Next photo','Pause','Resume','Close','Open TALERA on your phone'],
- de:['Auf dem TV präsentieren','Auf dem Fernseher öffnen','QR-Code scannen','Code auf beiden Bildschirmen vergleichen und bestätigen','Verbinden','Verbunden. Wähle eine Erinnerung auf dem Telefon.','Beenden','Erneut versuchen','Keine Verbindung. Prüfe, ob beide Geräte im selben WLAN sind.','Bestätigen','Vorheriges Foto','Nächstes Foto','Pause','Fortsetzen','Schließen','TALERA auf dem Telefon öffnen'],
- fr:['Présenter sur la TV','Ouvrir sur le téléviseur','Scanner le QR code','Comparer le code sur les deux écrans et confirmer','Connecter','Connecté. Choisis un souvenir sur le téléphone.','Arrêter','Réessayer','Connexion indisponible. Vérifie que les deux appareils utilisent le même Wi-Fi.','Confirmer','Photo précédente','Photo suivante','Pause','Reprendre','Fermer','Ouvrir TALERA sur le téléphone'],
- es:['Presentar en TV','Abrir en el televisor','Escanear el código QR','Compara el código en ambas pantallas y confirma','Conectar','Conectado. Elige un recuerdo en el teléfono.','Detener','Reintentar','No hay conexión. Comprueba que ambos dispositivos usan la misma red wifi.','Confirmar','Foto anterior','Foto siguiente','Pausar','Reanudar','Cerrar','Abre TALERA en el teléfono']
+ nl:['Presenteren op TV','Open op je televisie','Scan de QR-code','Vergelijk de code op beide schermen en bevestig','Verbinden','Verbonden. Kies een herinnering op je telefoon.','Stoppen','Opnieuw proberen','Geen verbinding. Controleer of beide apparaten op dezelfde wifi zitten.','Bevestigen','Vorige foto','Volgende foto','Pauzeren','Hervatten','Sluiten','Open TALERA op je telefoon','De televisie kan de presentatie nog niet openen.','De herinnering is ontvangen, maar nog niet geopend.','De foto wordt nog niet ontvangen.','De foto kan niet worden geopend.','De foto is ontvangen, maar nog niet zichtbaar.'],
+ en:['Present on TV','Open on your television','Scan the QR code','Compare the code on both screens and confirm','Connect','Connected. Choose a memory on your phone.','Stop','Try again','Connection unavailable. Check that both devices use the same Wi-Fi.','Confirm','Previous photo','Next photo','Pause','Resume','Close','Open TALERA on your phone','The TV has not opened the presentation yet.','The memory was received but has not opened yet.','The photo has not been received yet.','The photo could not be opened.','The photo was received but is not visible yet.'],
+ de:['Auf dem TV präsentieren','Auf dem Fernseher öffnen','QR-Code scannen','Code auf beiden Bildschirmen vergleichen und bestätigen','Verbinden','Verbunden. Wähle eine Erinnerung auf dem Telefon.','Beenden','Erneut versuchen','Keine Verbindung. Prüfe, ob beide Geräte im selben WLAN sind.','Bestätigen','Vorheriges Foto','Nächstes Foto','Pause','Fortsetzen','Schließen','TALERA auf dem Telefon öffnen','Der Fernseher konnte die Präsentation noch nicht öffnen.','Die Erinnerung wurde empfangen, aber noch nicht geöffnet.','Das Foto wurde noch nicht empfangen.','Das Foto kann nicht geöffnet werden.','Das Foto wurde empfangen, ist aber noch nicht sichtbar.'],
+ fr:['Présenter sur la TV','Ouvrir sur le téléviseur','Scanner le QR code','Comparer le code sur les deux écrans et confirmer','Connecter','Connecté. Choisis un souvenir sur le téléphone.','Arrêter','Réessayer','Connexion indisponible. Vérifie que les deux appareils utilisent le même Wi-Fi.','Confirmer','Photo précédente','Photo suivante','Pause','Reprendre','Fermer','Ouvrir TALERA sur le téléphone','Le téléviseur ne peut pas encore ouvrir la présentation.','Le souvenir a été reçu, mais pas encore ouvert.','La photo n’a pas encore été reçue.','La photo ne peut pas être ouverte.','La photo a été reçue, mais n’est pas encore visible.'],
+ es:['Presentar en TV','Abrir en el televisor','Escanear el código QR','Compara el código en ambas pantallas y confirma','Conectar','Conectado. Elige un recuerdo en el teléfono.','Detener','Reintentar','No hay conexión. Comprueba que ambos dispositivos usan la misma red wifi.','Confirmar','Foto anterior','Foto siguiente','Pausar','Reanudar','Cerrar','Abre TALERA en el teléfono','El televisor aún no puede abrir la presentación.','El recuerdo se ha recibido, pero aún no se ha abierto.','La foto aún no se ha recibido.','No se puede abrir la foto.','La foto se ha recibido, pero aún no es visible.']
 };
 const labels=()=>words[(window.TaleraI18n?.language||navigator.language||'en').slice(0,2)]||words.en;
 const el=(tag,text)=>{const a=document.createElement(tag);if(text!==undefined)a.textContent=text;return a};
@@ -15,7 +15,7 @@ const button=(text,action)=>{const b=el('button',text);b.type='button';b.addEven
 const by=id=>document.getElementById(id);
 function receiverUi(){
  const t=labels(),status=by('talera-tv-status'),canvas=by('talera-tv-qr'),code=by('talera-tv-code'),confirm=by('talera-tv-confirm'),start=by('talera-tv-start'),stop=by('talera-tv-stop'),stage=by('talera-tv-stage'),wait=by('talera-tv-wait');
- let session=null,library=null,frame=null,epoch=0,confirmation=null,paused=[];
+ let session=null,library=null,frame=null,epoch=0,confirmation=null,paused=[],photoTimer=null,photoNotice=null;
  // WebKit grants audible playback per native media element. Keep the one
  // existing shared output in this receiver document for the whole approved
  // session, even though each private projection frame is replaced.
@@ -38,7 +38,10 @@ function receiverUi(){
   audible.pause();audible.removeAttribute('src');audible.load();
   for(const url of urls)if(typeof url==='string'&&url.startsWith('blob:'))URL.revokeObjectURL(url);
  };
- const clearFrame=()=>{paused=[];const previous=frame;frame=null;clearAudible();previous?.remove();stage.hidden=true;wait.hidden=false};
+ const stopPhotoWatch=()=>{clearInterval(photoTimer);photoTimer=null;photoNotice?.remove();photoNotice=null};
+ const clearFrame=()=>{paused=[];stopPhotoWatch();const previous=frame;frame=null;clearAudible();
+  try{previous?.contentWindow?.__taleraTvReleaseDisplayUrls?.()}catch{}
+  previous?.remove();stage.hidden=true;wait.hidden=false};
  const retireAudible=()=>{const previous=audible;audible=null;previous?.remove()};
  // A short zero-amplitude PCM WAV allows the actual receiver confirmation
  // click to request playback of this element, without user data or sound.
@@ -63,10 +66,57 @@ function receiverUi(){
  // read-only projection. A standalone visit has no authorized library.
  Object.defineProperty(window,'__taleraTvTakeLibrary',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?library:null});
  Object.defineProperty(window,'__taleraTvTakeAudible',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?audible:null});
- const render=()=>{
+ // For an ordinary photo memory, distinguish receipt, receiver startup,
+ // native image decode and visible layout. Do not equate an open iframe
+ // with a picture. No private data is logged or sent; there is no new route.
+ function photoReadiness(presentation,id){
+  try{
+   const w=presentation.contentWindow,d=presentation.contentDocument;
+   if(w?.__taleraTvFrameAuthorized!==true)return 16;
+   const m=w.__taleraTimelineRuntime?.currentMemory?.();
+   if(m?.storyId!==id){
+    const state=w.__taleraTvPictureState?.();
+    return state==='receiving'?18:state==='missing'||state==='failed'?19:17;
+   }
+   const images=d?.getElementById('photoStage')?.querySelectorAll('img')||[];
+   const current=m.image;
+   if(typeof current==='string'&&current.startsWith('blob:')){
+    for(const image of images){
+     if(image.src!==current||!image.complete||!image.naturalWidth||!image.naturalHeight)continue;
+     const box=image.getBoundingClientRect();if(box.width<=0||box.height<=0)continue;
+     let visible=true;
+     for(let node=image;node;node=node.parentElement){
+      const style=w.getComputedStyle(node);
+      if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0){visible=false;break}
+     }
+     if(visible)return 0;
+    }
+   }
+   const state=w.__taleraTvPictureState?.();
+   return state==='missing'||state==='failed'?19:state==='received'?20:18;
+  }catch{return 16}
+ }
+ function watchFirstPhoto(presentation,row){
+  if(!row?.items?.length||!row.items.every(item=>item.kind==='photo'))return;
+  const started=Date.now();
+  photoTimer=setInterval(()=>{
+   if(frame!==presentation||!session?.approved){stopPhotoWatch();return}
+   const problem=photoReadiness(presentation,row.id);
+   if(!problem){stopPhotoWatch();return}
+   if(Date.now()-started<12000)return;
+   if(!photoNotice){
+    photoNotice=el('p');photoNotice.setAttribute('role','status');photoNotice.id='talera-tv-photo-status';
+    photoNotice.style.cssText='position:fixed;z-index:2;left:8%;right:8%;bottom:64px;margin:0;padding:16px;background:#102d49;color:white;border-radius:12px;text-align:center;pointer-events:none';
+    stage.append(photoNotice);
+   }
+   photoNotice.textContent=t[problem]+' (TV-'+(problem-15)+')';
+  },500);
+ }
+ const render=row=>{
   clearFrame();if(!library||!session?.approved)return;
   frame=el('iframe');frame.title='TALERA';frame.allow='autoplay';
   frame.src='/tv/present';stage.append(frame);stage.hidden=false;wait.hidden=true;stop.hidden=false;
+  watchFirstPhoto(frame,row);
  };
  function command(name){
   try{
@@ -98,7 +148,7 @@ function receiverUi(){
     onInvitation:x=>{if(run!==epoch){x.close();return}drawTvPairingQR(canvas,x.claim);canvas.hidden=false;status.textContent=t[15]},
     onVerification:(value,approve)=>{if(run!==epoch)return;canvas.hidden=true;code.textContent=value;code.hidden=confirm.hidden=false;status.textContent=t[3];confirmation=approve},
     onReady:lib=>{if(run!==epoch)return;library=lib;canvas.hidden=code.hidden=confirm.hidden=true;status.textContent=t[5]},
-    onSelection:()=>{if(run===epoch)render()},onClear:()=>{if(run===epoch)clearFrame()},
+    onSelection:row=>{if(run===epoch)render(row)},onClear:()=>{if(run===epoch)clearFrame()},
     onCommand:name=>{if(run===epoch)command(name)},
     onClosed:()=>{if(run===epoch){session=null;reset(t[8])}}
    });

@@ -22,6 +22,11 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     const revoke=URL.revokeObjectURL;
     URL.revokeObjectURL=function(value){revoked.add(value);return revoke.call(this,value)};
    }
+   if(location.pathname==='/tv/present'){
+    const pictures=new Set();window.__taleraTvTestOwnPictureUrls=pictures;
+    const create=URL.createObjectURL;
+    URL.createObjectURL=function(blob){const url=create.call(this,blob);if(blob instanceof Blob&&/^image\//i.test(blob.type))pictures.add(url);return url};
+   }
    const trace=[];window.__taleraTvTestMediaTrace=trace;
    const state=m=>({tag:m.tagName,id:m.id||null,cls:m.className||null,paused:m.paused,
     muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,
@@ -79,7 +84,12 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     return new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],name+'.png',{type:'image/png'});
    };
    const a=await window.TaleraMemories.save({title:'TV synthetic active memory',date:'2026-11-11',time:'12:00:00',text:'TV private synthetic story'},[await picture('#ee1122','red'),await picture('#22cc33','green')]);
-   const b=await window.TaleraMemories.save({title:'TV unselected memory',date:'2026-11-12',time:'12:00:00',text:'Not for the TV'},[await picture('#1122ee','blue')]);
+   // A real camera-size JPEG, not only tiny PNGs. The original remains
+   // untouched and is still unselected during the preceding privacy checks.
+   const large=document.createElement('canvas');large.width=4032;large.height=3024;
+   const largeContext=large.getContext('2d');largeContext.fillStyle='#1122ee';largeContext.fillRect(0,0,large.width,large.height);
+   const largeFile=new File([await new Promise(ok=>large.toBlob(ok,'image/jpeg',.92))],'camera-size.jpg',{type:'image/jpeg'});
+   const b=await window.TaleraMemories.save({title:'TV unselected memory',date:'2026-11-12',time:'12:00:00',text:'Not for the TV'},[largeFile]);
    const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
    const video=()=>new File([bytes(movie)],'tv-original.webm',{type:'video/webm'});
    const audio=()=>new File([bytes(voice)],'tv-voice.wav',{type:'audio/wav'});
@@ -190,6 +200,42 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.deepEqual(primed,{one:true,paused:true,sourceCleared:true,privateToFrame:true,trustedPrime:true,primePlayed:true},
    'The existing receiver confirmation must activate the single persistent audio element without retaining the priming source');
   const target=tv.frameLocator('#talera-tv-stage iframe');
+  // Check actually composited TV pixels, not merely a loaded DOM/Blob.
+  // The two original synthetic photos have deliberately distinct saturated
+  // colors; a visible black/empty stage must never pass this test.
+  async function expectTvPhotoPixels(activeFrame,expectedIndex,color=expectedIndex===0?'red':'green'){
+   const stage=target.locator('#photoStage');
+   const deadline=Date.now()+7000;
+   let last={red:0,green:0,blue:0},diagnostic=null;
+   do{
+    const png=await stage.screenshot({timeout:5000,animations:'allow'});
+    const rgb=execFileSync('ffmpeg',['-v','error','-f','image2pipe','-i','pipe:0','-f','rawvideo','-pix_fmt','rgb24','-'],
+      {input:png,maxBuffer:40*1024*1024,timeout:10000});
+    let red=0,green=0,blue=0;
+    for(let i=0;i<rgb.length;i+=3){const r=rgb[i],g=rgb[i+1],b=rgb[i+2];
+     if(r>140&&r>g*1.6&&r>b*1.6)red++;
+     if(g>140&&g>r*1.6&&g>b*1.6)green++;
+     if(b>140&&b>r*1.6&&b>g*1.6)blue++;
+    }
+    const count=rgb.length/3;
+    last={red:red/count,green:green/count,blue:blue/count};
+    if(last[color]>=0.08&&Object.entries(last).every(([key,value])=>key===color||last[color]>value)){
+     console.log('TALERA_TV_COMPOSITED_PHOTO_PIXELS_PASS',{expectedIndex,...last});return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,200));
+   }while(Date.now()<deadline);
+   try{diagnostic=await activeFrame.evaluate(()=>{
+    const m=window.__taleraTimelineRuntime?.currentMemory?.();
+    const stage=document.getElementById('photoStage');
+    return {authorized:window.__taleraTvFrameAuthorized===true,loading:!!m?._photoLoading,
+     index:m?._photoIndex,photoCount:m?.photos?.length??0,
+     stageVisible:!!stage&&getComputedStyle(stage).visibility==='visible',
+     imageNodes:[...stage?.querySelectorAll('img')||[]].map(n=>({loaded:n.complete&&n.naturalWidth>0,
+      width:n.naturalWidth,height:n.naturalHeight,hasBlob:n.src.startsWith('blob:')}))};
+   })}catch{diagnostic={frameGone:true}}
+   console.error('TALERA_TV_COMPOSITED_PHOTO_FAILURE',JSON.stringify({expectedIndex,...last,diagnostic}));
+   assert.fail('Expected actual colored photo pixels on the TV; received blank or wrong photo');
+  }
   await target.locator('#photoStage').waitFor({state:'visible',timeout:30000});
   const element=await tv.locator('#talera-tv-stage iframe').elementHandle();
   const frame=await element.contentFrame();
@@ -205,18 +251,24 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.deepEqual(state.rows,[fixtures.id]);assert.deepEqual(state.keys,fixtures.keys);
   assert.equal(state.text,'TV private synthetic story');assert.equal(state.other,null);assert.equal(state.guarded,true);
   assert.ok(state.originals.every(x=>x.native&&x.size>0&&x.type==='image/png'));
+  assert.equal(await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory().photos.every(url=>window.__taleraTvTestOwnPictureUrls.has(url))),true,'Photos are created in the actual presenting document');
   assert.equal(await frame.evaluate(()=>window.TaleraLibrary.blob('unselected-key').then(x=>x===null,()=>true)),true);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
   await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
   const previousIndex=await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex||0);
+  assert.equal(previousIndex,0,'The first selected photo must be the first displayed photo');
+  await expectTvPhotoPixels(frame,previousIndex);
+  assert.equal(await tv.locator('#talera-tv-photo-status').count(),0,'No warning on confirmed real photo');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Volgende foto'}).click();
   await frame.waitForFunction(expected=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===expected,(previousIndex+1)%2,{timeout:10000});
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
   await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
+  await expectTvPhotoPixels(frame,(previousIndex+1)%2);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Vorige foto'}).click();
   await frame.waitForFunction(expected=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===expected,previousIndex,{timeout:10000});
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
   await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'attached',timeout:5000});
+  await expectTvPhotoPixels(frame,previousIndex);
   const pausedIndex=await frame.evaluate(()=>window.__taleraTimelineRuntime.currentMemory()._photoIndex);
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Hervatten'}).click();
   await target.locator('#talera-ordinary-pause-indicator').waitFor({state:'detached',timeout:5000});
@@ -243,6 +295,15 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
    },key);
   }
+  const cameraFrame=await selectOnPhone(fixtures.other);
+  await expectTvPhotoPixels(cameraFrame,0,'blue');
+  const cameraPicture=await cameraFrame.evaluate(()=>{
+   const m=window.__taleraTimelineRuntime.currentMemory();
+   const images=[...document.querySelectorAll('#photoStage img')];
+   return {localUrl:window.__taleraTvTestOwnPictureUrls.has(m.image),decoded:images.some(n=>n.src===m.image&&n.complete&&n.naturalWidth===4032&&n.naturalHeight===3024)};
+  });
+  assert.deepEqual(cameraPicture,{localUrl:true,decoded:true},'The actual camera-size JPEG is decoded at its original dimensions');
+  assert.equal(await tv.locator('#talera-tv-photo-status').count(),0);
   const videoFrame=await selectOnPhone(fixtures.videoId);
   assert.equal(await originalDigest(videoFrame,fixtures.videoKey),digest(movie),'Original video bytes preserved');
   assert.equal(await videoFrame.evaluate(id=>window.TaleraLibrary.get(id),fixtures.id),null);

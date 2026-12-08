@@ -40,17 +40,19 @@ function fixtureNarratorDetach(s){if(s.audio.parentElement!==document.body)docum
 </script></body>`);
 const scripts=html=>[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(x=>x[1]);
 function frame(parent,storage={getDirectory(){throw Error('original')}}){
- const calls=[];
+ const calls=[],created=[],revoked=[],events=new Map();
  class FrameBlob extends Blob {}
  const context=vm.createContext({parent,Blob:FrameBlob,navigator:{storage,serviceWorker:{register(){calls.push('serviceWorker')}}},
   indexedDB:{open(){calls.push('DB')}},localStorage:{getItem(){calls.push('localStorage')}},sessionStorage:{getItem(){calls.push('sessionStorage')}},
   caches:{open(){calls.push('cache')}},
+  URL:{createObjectURL(blob){assert.ok(blob instanceof FrameBlob);created.push(blob);return 'blob:frame-'+created.length},revokeObjectURL(url){revoked.push(url)}},
+  addEventListener(name,fn){events.set(name,fn)},
   TaleraLibraryFactory:{create:store=>store},
   document:{documentElement:{classList:{add(){calls.push('visible')}}},addEventListener(){}}
  });
  vm.runInContext('window=globalThis',context);
  for(const script of scripts(renderTvPresentationFrame(original)))vm.runInContext(script,context);
- return {context,calls};
+ return {context,calls,created,revoked,events};
 }
 test('exact static module allowlist, no data URLs and receiver from same app',()=>{
  for(const file of TV_MODULE_NAMES)assert.ok(tvModule('/__f5/tv/'+file));
@@ -68,11 +70,30 @@ test('existing stage and motor remain; standalone frame has empty/read-only libr
  assert.equal(context.__taleraTvFrameAuthorized,false);
  assert.equal((await context.TaleraLibrary.list()).length,0);
  assert.equal(await context.TaleraLibrary.blob('private'),null);
+ assert.equal(await context.TaleraLibrary.displayUrl('private'),null);
  await assert.rejects(context.TaleraLibrary.save({}));
  assert.throws(()=>context.indexedDB.open('private'));
  assert.throws(()=>context.navigator.storage.getDirectory());
  assert.throws(()=>context.navigator.serviceWorker.register('/sw.js'));
  assert.deepEqual(calls,[]);
+});
+test('TV photo URLs use the frame native Blob realm, preserve exact bytes, revoke on departure and reject stale reads',async()=>{
+ const original=new Blob(['original-photo'],{type:'image/jpeg'});let active=true,resolveLate;
+ const library={list:async()=>[],get:async()=>null,blob:async key=>key==='photo'?original:key==='late'?new Promise(resolve=>resolveLate=resolve):null,
+  mediaUrl:async()=> 'blob:original-video',displayUrl:async()=>{throw Error('PARENT_PHOTO_URL_MUST_NOT_BE_USED')}};
+ const {context,created,revoked}=frame({__taleraTvTakeLibrary:()=>active?library:null});
+ const store=context.TaleraLibrary;
+ assert.equal(context.__taleraTvPictureState(),'not-requested');
+ assert.equal(await store.displayUrl('photo'),'blob:frame-1');
+ assert.equal(context.__taleraTvPictureState(),'received');
+ assert.equal(created[0].type,original.type);assert.equal(await created[0].text(),await original.text());
+ assert.equal(await store.mediaUrl('video'),'blob:original-video');
+ assert.equal(await store.displayUrl('private'),null);assert.equal(context.__taleraTvPictureState(),'missing');
+ const late=store.displayUrl('late');assert.equal(context.__taleraTvPictureState(),'receiving');
+ active=false;context.__taleraTvReleaseDisplayUrls();resolveLate(original);
+ assert.equal(await late,null);assert.equal(created.length,1);assert.deepEqual(revoked,['blob:frame-1']);
+ assert.equal(await store.displayUrl('photo'),null);
+ context.__taleraTvReleaseDisplayUrls();assert.deepEqual(revoked,['blob:frame-1']);
 });
 test('only paired parent supplies scoped library; its native IDs and blob preserved',async()=>{
  const originalBlob=new Blob(['original'],{type:'image/jpeg'});
@@ -195,13 +216,14 @@ test('TV frame uses only the approved receiver audio, leaves it in the parent an
  assert.throws(()=>renderTvPresentationFrame(original.replace('layer.appendChild(audio);s.audio=audio;','return;')),/TV_SHARED_AUDIBLE_SOURCE_DRIFT/);
 });
 
-test('receiver retires the actual session audio and revokes source URLs even if currentSrc stays stale',async()=>{
+test('receiver retires audio and distinguishes missing, hidden and actually loaded TV images',async()=>{
  const source=readFileSync(new URL('../f5-tv-ui.mjs',import.meta.url),'utf8');
  const start=source.indexOf('function receiverUi(){'),end=source.indexOf('function controllerUi(){');
  assert.ok(start>=0&&end>start,'Actual receiver source boundary');
  class Node {
   constructor(tag){this.tagName=tag;this.children=[];this.handlers=new Map();this.attrs=new Map();this.style={};this.paused=true;this.ended=false;this.currentSrc='';this.plays=0;this.contentWindow={}}
   addEventListener(name,fn){this.handlers.set(name,fn)}
+  setAttribute(name,value){this.attrs.set(name,value)}
   async fire(name){await this.handlers.get(name)?.({isTrusted:true})}
   appendChild(node){node.parent=this;this.children.push(node);return node}
   append(node){this.appendChild(node)}
@@ -219,11 +241,13 @@ test('receiver retires the actual session audio and revokes source URLs even if 
   querySelectorAll(){return []}
  }
  const body=new Node('body'),nodes=Object.fromEntries(['status','qr','code','confirm','start','stop','stage','wait'].map(n=>['talera-tv-'+n,new Node(n)]));
- const revoked=new Set(),library={},labels=()=>Array.from({length:16},(_,i)=>'label'+i);
- let callbacks,serial=0;
+ const revoked=new Set(),library={},labels=()=>Array.from({length:21},(_,i)=>'label'+i),timers=new Map();
+ let callbacks,serial=0,now=0,timerSerial=0;
  const session={approved:false,close(){this.approved=false;callbacks.onClosed()}};
  const ctx=vm.createContext({document:{body,addEventListener(){}},addEventListener(){},labels,el:tag=>new Node(tag),by:id=>nodes[id],
-  Blob,setTimeout,clearTimeout,URL:{createObjectURL:()=> 'blob:prime-'+(++serial),revokeObjectURL:url=>revoked.add(url)},
+  Blob,setTimeout,clearTimeout,Date:class extends Date{static now(){return now}},
+  setInterval:fn=>{timers.set(++timerSerial,fn);return timerSerial},clearInterval:id=>timers.delete(id),
+  URL:{createObjectURL:()=> 'blob:prime-'+(++serial),revokeObjectURL:url=>revoked.add(url)},
   openTvPresentationReceiver:async options=>(callbacks=options,session),drawTvPairingQR(){}});
  vm.runInContext('window=globalThis',ctx);
  vm.runInContext(source.slice(start,end)+'\nreceiverUi();',ctx);
@@ -243,10 +267,27 @@ test('receiver retires the actual session audio and revokes source URLs even if 
  assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow),null);
  assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow),audio);
  assert.ok(revoked.has('blob:memory-one'));assert.equal(audio.paused,true);assert.equal(audio.hasAttribute('src'),false);
+ // A connected iframe is NOT a successful image. Inspect real code's
+ // bounded status transition without touching the parent audio path.
+ callbacks.onSelection({id:'local-photo',items:[{key:'pic',kind:'photo'}]});
+ const third=stage.children[0],w=third.contentWindow;
+ const tick=()=>{for(const t of [...timers.values()])t()};
+ now=13000;tick();assert.equal(stage.children[1].textContent,'label16 (TV-1)');
+ w.__taleraTvFrameAuthorized=true;w.__taleraTvPictureState=()=> 'receiving';tick();
+ assert.equal(stage.children[1].textContent,'label18 (TV-3)');
+ w.__taleraTimelineRuntime={currentMemory:()=>({storyId:'local-photo',image:'blob:frame-1'})};
+ w.__taleraTvPictureState=()=> 'missing';tick();assert.equal(stage.children[1].textContent,'label19 (TV-4)');
+ const img={src:'blob:frame-1',complete:true,naturalWidth:400,naturalHeight:300,getBoundingClientRect:()=>({width:400,height:300})};
+ third.contentDocument={getElementById:()=>({querySelectorAll:()=>[img]})};
+ let visible=false;w.getComputedStyle=()=>({display:'block',visibility:visible?'visible':'hidden',opacity:'1'});
+ w.__taleraTvPictureState=()=> 'received';tick();assert.equal(stage.children[1].textContent,'label20 (TV-5)');
+ visible=true;tick();assert.equal(stage.children.length,1);assert.equal(timers.size,0);
+ let released=0;w.__taleraTvReleaseDisplayUrls=()=>released++;
  audio.src='blob:memory-two';audio.paused=false;
  await nodes['talera-tv-stop'].fire('click');
+ assert.equal(released,1);
  assert.ok(revoked.has('blob:memory-two'));assert.equal(audio.paused,true);
  assert.equal(audio.hasAttribute('src'),false);assert.equal(audio.isConnected,false);
  assert.equal(body.children.length,0);assert.equal(stage.children.length,0);
- assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow),null);
+ assert.equal(ctx.__taleraTvTakeAudible(third.contentWindow),null);
 });

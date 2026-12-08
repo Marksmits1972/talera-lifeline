@@ -35,9 +35,28 @@ export function renderTvPresentationFrame(original){
   // Rewrap the same immutable bytes so native Blob checks in both unchanged
   // presentation motors succeed; no persistence or extra network read.
   const frameBlob=async key=>{const blob=await read.blob(key);return blob==null?null:new Blob([blob],{type:blob.type})};
+  // The actual photo element lives in THIS document. Create its object URL
+  // here as well, instead of depending on cross-document Blob URL loading
+  // in embedded TV browsers. Keep the original media/audio path unchanged.
+  const pictureUrls=new Set();let departed=false,pictureState='not-requested';
+  const current=()=>{try{return !departed&&!!library&&window.parent.__taleraTvTakeLibrary?.(window)===library}catch{return false}};
+  const releasePictures=()=>{departed=true;for(const url of pictureUrls)URL.revokeObjectURL(url);pictureUrls.clear()};
+  const frameDisplayUrl=async key=>{
+   if(!current())return null;
+   pictureState='receiving';
+   try{
+    const blob=await frameBlob(key);
+    if(!current())return null;
+    if(!blob?.size){pictureState='missing';return null}
+    const url=URL.createObjectURL(blob);pictureUrls.add(url);pictureState='received';return url;
+   }catch(error){if(current())pictureState='failed';throw error}
+  };
+  Object.defineProperty(window,'__taleraTvPictureState',{value:()=>pictureState});
+  Object.defineProperty(window,'__taleraTvReleaseDisplayUrls',{value:releasePictures});
+  window.addEventListener('pagehide',releasePictures,{once:true});
   window.TaleraGuestOneMemory={list:read.list,get:read.get};
   window.__taleraTvFrameAuthorized=Boolean(library);
-  return Object.freeze({localOnly:true,list:read.list,get:read.get,blob:frameBlob,mediaUrl:read.mediaUrl,displayUrl:read.displayUrl,
+  return Object.freeze({localOnly:true,list:read.list,get:read.get,blob:frameBlob,mediaUrl:read.mediaUrl,displayUrl:frameDisplayUrl,
    save:deny,remove:deny,retime:deny,setTags:deny,setBirthday:deny,birthday:()=>null,audit:deny});
  })();`;
  // Expose only a TV-specific adapter to the existing ordinary motor. The

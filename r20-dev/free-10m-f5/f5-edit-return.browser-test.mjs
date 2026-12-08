@@ -67,7 +67,9 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
     const b=document.getElementById('publish'),dock=b?.closest('.talera-r16-toolbar'),work=dock?.parentElement,content=work?.querySelector(':scope > .talera-memory-scroll');
     if(!b||!dock||!content||!work.classList.contains('talera-memory-dock'))return false;
     const r=b.getBoundingClientRect(),v=window.visualViewport,top=v?.offsetTop||0,bottom=top+(v?.height||innerHeight),cs=getComputedStyle(dock),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-    return document.querySelectorAll('#publish').length===1&&getComputedStyle(content).overflowY==='auto'&&!content.contains(b)&&!['fixed','sticky'].includes(cs.position)&&r.width>0&&r.height>=44&&r.top>=top&&r.bottom<=bottom+.5&&(b===target||b.contains(target))&&(!ready||!b.disabled);
+    const dockRect=dock.getBoundingClientRect(),contentRect=content.getBoundingClientRect(),main=document.getElementById('main');
+    // The old fixed-toolbar margin must not consume space with the in-flow dock.
+    return Math.abs(dockRect.bottom-bottom)<=1&&Math.abs(contentRect.bottom-dockRect.top)<=1&&getComputedStyle(main).marginBottom==='0px'&&getComputedStyle(content).justifyContent==='space-between'&&document.querySelectorAll('#publish').length===1&&getComputedStyle(content).overflowY==='auto'&&!content.contains(b)&&!['fixed','sticky'].includes(cs.position)&&r.width>0&&r.height>=44&&r.top>=top&&r.bottom<=bottom+.5&&(b===target||b.contains(target))&&(!ready||!b.disabled);
    },ready,{timeout:12000});
    const box=await page.locator('#publish').boundingBox();
    const shot=await page.screenshot({type:'png',scale:'css'});
@@ -87,6 +89,16 @@ export async function verifyEditReturn({browser,origin,gate,sid,mobileDevice,nat
     await assertEditorDock();
     await page.evaluate(()=>{const c=document.querySelector('.talera-memory-scroll');c.scrollTop=c.scrollHeight});
     await assertEditorDock();
+    for(const field of ['#title','#dateToggle','.talera-tags-toggle']){
+     await page.locator(field).scrollIntoViewIfNeeded();
+     await page.waitForFunction(selector=>{
+      const input=document.querySelector(selector),scroll=document.querySelector('.talera-memory-scroll');
+      if(!input||!scroll||!scroll.contains(input))return false;
+      const r=input.getBoundingClientRect(),s=scroll.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      return r.height>=44&&r.top>=s.top-.5&&r.bottom<=s.bottom+.5&&(input===hit||input.contains(hit));
+     },field,{timeout:5000});
+     await assertEditorDock();
+    }
    }
    await page.evaluate(()=>{document.querySelector('.talera-memory-scroll').scrollTop=0});
   };

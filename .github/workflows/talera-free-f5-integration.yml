@@ -2672,13 +2672,17 @@ jobs:
       - name: Real WebKit photo and video picker with prior shared originals
         env:
           TALERA_EXACT_NATIVE_COMPARISON: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
+          TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES: ${{ github.event_name == 'pull_request' && github.head_ref == 'diagnose/free-webkit-native-byte-source-20261209' }}
         run: |
-          npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
+          npm install --no-save --no-package-lock playwright@1.65.0 @ffmpeg-installer/linux-x64
           npx --no-install playwright install --with-deps webkit
           if ! command -v ffmpeg >/dev/null 2>&1; then
             export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
           fi
           ffmpeg -version | head -n 1
+          if ! command -v gst-launch-1.0 >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends gstreamer1.0-tools || echo 'Direct GStreamer diagnostic unavailable'
+          fi
           if [ "$TALERA_EXACT_NATIVE_COMPARISON" = "true" ]; then
             export TALERA_EXACT_LARGE_VIDEO_DIR="$RUNNER_TEMP/talera-exact-large-video"
             export TALERA_EXACT_LARGE_VIDEO_MODE=read

@@ -270,7 +270,7 @@ test('unified release activates exactly one verified version and keeps the previ
  const previous={id:expectedDeploymentId,versions:[{version_id:active.id,percentage:100}]};
  const older={versions:[{version_id:recovery.id,percentage:100}]};
  const next={id:newId,versions:[{version_id:uploaded.id,percentage:100}]};
- for(const fault of [null,'preflight','write-error','response','postflight']){
+ for(const fault of [null,'id-only','preflight','write-error','response','wrong-traffic','postflight']){
   let writes=0,live=previous;
   const api=async(method,path,body)=>{
    assert.ok(path.startsWith('/workers/scripts/'+WORKER+'/'));
@@ -280,7 +280,10 @@ test('unified release activates exactly one verified version and keeps the previ
     assert.deepEqual(body,{strategy:'percentage',versions:next.versions});
     if(fault==='write-error')throw Error('Connection interrupted');
     if(fault!=='postflight')live=next;
-    return fault==='response'?previous:next;
+    if(fault==='response')return previous;
+    if(fault==='id-only')return {id:newId};
+    if(fault==='wrong-traffic')return {...next,versions:previous.versions};
+    return next;
    }
    assert.equal(method,'GET');
    if(path.endsWith('/deployments'))return {deployments:live===next?[next,previous,older]:[previous,older]};
@@ -289,7 +292,7 @@ test('unified release activates exactly one verified version and keeps the previ
    return {id:v.id,annotations:versionEvidence(v.candidateSha,v.archiveSha256,'r2'),resources:{bindings:structuredClone(currentTwenty),script_runtime:{compatibility_date:'2026-09-18'}}};
   };
   const task=activatePreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded});
-  if(fault)await assert.rejects(task,fault==='preflight'?/previews/:/activation unverified/);
+  if(fault&&fault!=='id-only')await assert.rejects(task,fault==='preflight'?/previews/:/activation unverified/);
   else {
    const proof=await task;
    assert.equal(proof.activated,true);assert.equal(proof.activeVersion,uploaded.id);

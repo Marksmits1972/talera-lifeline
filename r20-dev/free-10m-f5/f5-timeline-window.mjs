@@ -136,7 +136,7 @@ export function installBoundedTimelineSelection(html){
      '      const width=isVideo?media.videoWidth:bitmap===media?media.naturalWidth:bitmap.width;\n      const height=isVideo?media.videoHeight:bitmap===media?media.naturalHeight:bitmap.height;','CONTRAST_ORIGINAL_DIMENSIONS');
  // Don't open the wheel with its last index before a time lookup has run.
  one("    open();\n  }\n  function followTimeline(ms){","  }\n  function followTimeline(ms){",'NO_STALE_FIRST_FRAME');
- one('    const now=performance.now(),pos=positionForTimestamp(ms);',`    const items=all(),preferred=items[Math.round(state.p)]?.id;
+ one('    const now=performance.now(),pos=positionForTimestamp(ms);',`    const items=all(),preferred=ms>=items.at(-1)?.ms?items.at(-1).id:items[Math.round(state.p)]?.id;
     const eligible=runtime.windowMemory(ms,preferred);
     runtime.previewTimelineMemory(eligible);
     if(!eligible){
@@ -148,7 +148,7 @@ export function installBoundedTimelineSelection(html){
     if(pos<0)return;
     state.p=pos;open();`,'BOUND_WHEEL');
  one('    state.timelineTracking=false;state.timelineSpeed=0;\n    // Keep the actual finger-chosen date while the original book settles.',
-     `    const items=all(),eligible=runtime.windowMemory(runtime.centerMs(),items[Math.round(state.p)]?.id);
+     `    const items=all(),ms=runtime.centerMs(),eligible=runtime.windowMemory(ms,ms>=items.at(-1)?.ms?items.at(-1).id:items[Math.round(state.p)]?.id);
     state.timelineTracking=false;state.timelineSpeed=0;
     if(!eligible){
       state.visible=false;state.snap=false;state.landing=null;state.v=0;

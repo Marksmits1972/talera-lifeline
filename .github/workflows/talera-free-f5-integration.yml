@@ -3166,6 +3166,7 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
 
   f5_release_token_independent_read_only:
+    # Read-only release preflight on the technical branch.
     name: Verify independent scoped TALERA release credential (GET only)
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/technical/free-f5-release-token-readonly-20261209' && github.event.head_commit.message == 'Run exact TALERA scoped release credential GET-only probe 20261209' }}
     environment: talera-free-release

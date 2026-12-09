@@ -2366,6 +2366,26 @@ for(const [route,filename] of Object.entries(routes)){
  if(route==='/mijn-leven')html=optimizeExistingHome(html);
  html=improveExistingHomeSheet(html,route);
  if(route==='/present')html=optimizeExistingPresentation(html);
+ // Finalize only the existing wheel handoff after all source transformations.
+ // Do not change either player, landing curve, layout or media storage.
+ if(route==='/present'){
+   const change=(a,b,k)=>{assert.equal(html.split(a).length,2,k);html=html.replace(a,()=>b)};
+   change("  function commit(){\n    const items=all(),i=clip(Math.round(state.p),0,items.length-1);",
+     "  let stopWheelFinish=()=>{};\n  function commit(){\n    stopWheelFinish();\n    const items=all(),i=clip(Math.round(state.p),0,items.length-1);",
+     "WHEEL_COMPLETION_OWNER");
+   change("    const finish=()=>{\n      if(state.drag||state.snap||Math.abs(state.v)>.01){requestAnimationFrame(finish);return;}\n      belt.classList.remove('is-visible');state.visible=false;window.__taleraBandRolling=false;\n      state.timelineFocusReleased=false;\n      document.dispatchEvent(new CustomEvent('talera:wheel-motion',{detail:{active:false}}));\n    };\n    // Never expose a white base photo when a freshly saved iPhone image needs\n    // longer than 1400 ms to load. The existing wheel remains the painted\n    // surface until the actual selected image has loaded.\n    if(current&&current.complete&&current.naturalWidth)requestAnimationFrame(finish);\n    else if(current)current.addEventListener('load',finish,{once:true});\n    else requestAnimationFrame(finish);",
+     "    let retired=false,frameId=null;\n    const cleanup=()=>{\n      retired=true;\n      if(frameId!==null)cancelAnimationFrame(frameId);\n      frameId=null;\n      current?.removeEventListener('load',queueFinish);\n      current?.removeEventListener('error',queueFinish);\n      if(stopWheelFinish===cleanup)stopWheelFinish=()=>{};\n    };\n    stopWheelFinish=cleanup;\n    const finish=()=>{\n      frameId=null;\n      if(retired)return;\n      if(state.drag||state.snap||state.timelineTracking||Math.abs(state.v)>.01){queueFinish();return;}\n      cleanup();\n      belt.classList.remove('is-visible');state.visible=false;window.__taleraBandRolling=false;\n      state.timelineFocusReleased=false;\n      document.dispatchEvent(new CustomEvent('talera:wheel-motion',{detail:{active:false}}));\n    };\n    function queueFinish(){if(!retired&&frameId===null)frameId=requestAnimationFrame(finish);}\n    // Keep the existing painted wheel while a valid image is decoding.\n    // Missing or failed images must not hold navigation open. Old callbacks\n    // cannot finish a later gesture; there is no forced slow-image timeout.\n    if(!current||current.complete)queueFinish();\n    else {\n      current.addEventListener('load',queueFinish,{once:true});\n      current.addEventListener('error',queueFinish,{once:true});\n    }",
+     "WHEEL_COMPLETION_LOAD_ERROR_AND_CANCEL");
+   change("    if(!ordinaryTap){\n      window.__taleraBandRolling=true;",
+     "    if(!ordinaryTap){\n      stopWheelFinish();\n      window.__taleraNativeTimelineReleaseMs=null;\n      window.__taleraBandRolling=true;",
+     "WHEEL_NEW_LEGACY_GESTURE");
+   change("    if(d.ordinaryTap&&d.started&&!d.wheelOpened){\n      d.wheelOpened=true;",
+     "    if(d.ordinaryTap&&d.started&&!d.wheelOpened){\n      stopWheelFinish();\n      window.__taleraNativeTimelineReleaseMs=null;\n      d.wheelOpened=true;",
+     "WHEEL_NEW_LOCAL_GESTURE");
+   change("    if(!all().length||state.timelineTracking)return;\n    const now=performance.now();",
+     "    if(!all().length||state.timelineTracking)return;\n    stopWheelFinish();\n    const now=performance.now();",
+     "WHEEL_NEW_NATIVE_GESTURE");
+ }
  if(route==='/tell')html=retireLegacyTellPrototype(html);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');

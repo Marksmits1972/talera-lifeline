@@ -298,3 +298,23 @@ test('unified release activates exactly one verified version and keeps the previ
   assert.equal(writes,fault==='preflight'?0:1);
  }
 });
+
+test('live approval gates use only the seven completed checks of the exact selected push run',async()=>{
+ for(const fault of [null,'different-run','other-job','failed-gate','wrong-intent','red-job']){
+  const fixture=githubFixture(fault==='red-job'?'red-job':null);
+  const get=async(path,raw)=>{
+   const response=await fixture.get(path,raw);
+   if(path==='/actions/runs/123')return {...response,status:'in_progress',conclusion:null,event:'push',head_commit:{message:fault==='wrong-intent'?'ordinary push':'Prepare TALERA QA release'}};
+   if(path.includes('/jobs?')){
+    const jobs=[...response.jobs,
+     {name:'Verify the selected green TALERA package for release',status:'in_progress',conclusion:fault==='failed-gate'?'failure':null},
+     {name:'Publish the verified TALERA package to the existing test link',status:'queued',conclusion:null}];
+    if(fault==='other-job')jobs.push({name:'Other job',status:'in_progress',conclusion:null});
+    return {jobs,total_count:jobs.length};
+   }
+   return response;
+  };
+  if(!fault)assert.equal((await verifyGreenCandidate(get,{...candidate,currentReleaseRunId:'123'})).greenJobs,7);
+  else await assert.rejects(verifyGreenCandidate(get,{...candidate,currentReleaseRunId:fault==='different-run'?'124':'123'}),fault);
+ }
+});

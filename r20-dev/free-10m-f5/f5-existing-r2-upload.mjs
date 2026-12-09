@@ -12,7 +12,12 @@ assert.ok(['--check-only','--upload','--release'].includes(mode));
 const candidate={candidateSha:e.F5_TESTED_SOURCE_SHA,archiveSha256:e.F5_TESTED_ARCHIVE_SHA256,zipSha256:e.F5_TESTED_ZIP_SHA256,runId:e.F5_TESTED_RUN_ID,artifactId:e.F5_TESTED_ARTIFACT_ID};
 assert.equal(e.GITHUB_REPOSITORY,'Marksmits1972/talera-lifeline');
 assert.equal(e.GITHUB_REF_NAME,mode==='--release'?CANDIDATE_BRANCH:'technical/free-f5-release-token-readonly-20261209');
-if(mode==='--release')assert.equal(e.GITHUB_EVENT_NAME,'workflow_dispatch');
+if(mode==='--release'){
+ assert.equal(e.GITHUB_EVENT_NAME,'push');
+ assert.equal(candidate.candidateSha,e.GITHUB_SHA);
+ assert.match(e.GITHUB_RUN_ID,/^[1-9][0-9]*$/);
+ candidate.currentReleaseRunId=e.GITHUB_RUN_ID;
+}
 assert.ok(e.GH_TOKEN);
 const get=async(path,raw=false)=>{
  const r=await fetch('https://api.github.com/repos/'+e.GITHUB_REPOSITORY+path,{headers:{Authorization:'Bearer '+e.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(60000)});

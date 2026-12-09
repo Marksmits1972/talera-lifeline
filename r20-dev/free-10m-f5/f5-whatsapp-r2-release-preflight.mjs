@@ -361,3 +361,53 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  }else console.log('TALERA_PRIVATE_R2_PREPARATION_PASS',JSON.stringify(await preparePrivateBucket(api,{create})));
 }
 }
+
+// Existing R2 Worker: prepare the same configuration without introducing a
+// migration, preview origin, or change of storage identity. Pure, no API calls.
+export function prepareExistingR2UploadConfig(source,bindings){
+ assert.equal(bindings.length,20,'Expected all twenty current bindings');
+ assert.equal(new Set(bindings.map(b=>b.name)).size,20,'Duplicate binding');
+ const original=bindings.filter(b=>!['R2_WHATSAPP_MEDIA','WHATSAPP_MEDIA_WRITE_MODE'].includes(b.name));
+ assertR2ReleaseBindings(original,bindings,'r2');
+ const c=prepareR2ReleaseConfig(source,original,'r2');
+ delete c.migrations;
+ c.previews_enabled=false;
+ return c;
+}
+// Actual uploaded version must match the approved existing resource identities.
+// This is a read-only check, never an activation or a rollback.
+export async function verifyPreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded}){
+ const before=await verifyExistingR2Recovery(api,{expectedDeploymentId,active,recovery});
+ assert.match(uploaded.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+ assert.ok(![active.id,recovery.id].includes(uploaded.id),'Expected a distinct uploaded version');
+ const root='/workers/scripts/'+WORKER;
+ const [current,next]=await Promise.all([api('GET',root+'/versions/'+active.id),api('GET',root+'/versions/'+uploaded.id)]);
+ assert.equal(current.id,active.id);
+ assert.equal(next.id,uploaded.id);
+ for(const [k,v] of Object.entries(versionEvidence(uploaded.candidateSha,uploaded.archiveSha256,'r2')))assert.equal(next.annotations?.[k],v,'Uploaded provenance mismatch');
+ assert.ok(isDeepStrictEqual(sorted(current.resources.bindings),sorted(next.resources.bindings)),'Uploaded bindings changed');
+ assert.ok(isDeepStrictEqual(current.resources.script_runtime,next.resources.script_runtime),'Uploaded runtime changed');
+ assert.deepEqual(await verifyExistingR2Recovery(api,{expectedDeploymentId,active,recovery}),before);
+ return {...before,uploadedVersion:uploaded.id,activated:false};
+}
+
+// Orchestrate one version-only upload. Transport is injected so the contract
+// can be tested without credentials. A failed/ambiguous upload is never retried
+// and never triggers rollback, deployment, or deletion of an uploaded version.
+export async function prepareAndUploadExistingR2({get,api,upload,source,candidate,expectedDeploymentId,active,recovery}){
+ const proof=await verifyGreenCandidate(get,candidate);
+ const gate={expectedDeploymentId,active,recovery};
+ await verifyExistingR2Recovery(api,gate);
+ const root='/workers/scripts/'+WORKER;
+ const current=await api('GET',root+'/versions/'+active.id);
+ assert.equal(current.id,active.id);
+ const config=prepareExistingR2UploadConfig(source,current.resources.bindings);
+ assert.equal(config.compatibility_date,current.resources.script_runtime?.compatibility_date,'Runtime compatibility differs');
+ assert.equal(config.previews_enabled,false);
+ const annotations=versionEvidence(candidate.candidateSha,candidate.archiveSha256,'r2');
+ // Recheck immediately before the single upload; no activation callback exists.
+ await verifyExistingR2Recovery(api,gate);
+ const result=await upload({worker:WORKER,config,annotations,proof});
+ assert.ok(result?.id,'Upload result missing version ID; inspect remotely, do not retry');
+ return verifyPreparedR2Upload(api,{...gate,uploaded:{id:result.id,candidateSha:candidate.candidateSha,archiveSha256:candidate.archiveSha256}});
+}

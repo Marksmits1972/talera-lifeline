@@ -2730,10 +2730,10 @@ jobs:
           }
 
           # Prepare both browsers and OS dependencies before measuring either version.
-          install_playwright 1.65.0
-          npx --no-install playwright install --with-deps webkit
           install_playwright 1.56.1
           npx --no-install playwright install webkit
+          install_playwright 1.65.0
+          npx --no-install playwright install --with-deps webkit
           if ! command -v ffmpeg >/dev/null 2>&1; then
             export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
           fi
@@ -2750,10 +2750,10 @@ jobs:
             timeout --signal=TERM --kill-after=10s 7m node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs || status=$?
             echo "TALERA_LINUX_WEBKIT_COMPARISON_END playwright=$version status=$status"
           }
-          run_version 1.56.1
-          install_playwright 1.65.0
-          npx --no-install playwright install webkit
           run_version 1.65.0
+          install_playwright 1.56.1
+          npx --no-install playwright install webkit
+          run_version 1.56.1
 
 
   diagnose_exact_large_video_macos_20261203:

@@ -390,3 +390,24 @@ export async function verifyPreparedR2Upload(api,{expectedDeploymentId,active,re
  assert.deepEqual(await verifyExistingR2Recovery(api,{expectedDeploymentId,active,recovery}),before);
  return {...before,uploadedVersion:uploaded.id,activated:false};
 }
+
+// Orchestrate one version-only upload. Transport is injected so the contract
+// can be tested without credentials. A failed/ambiguous upload is never retried
+// and never triggers rollback, deployment, or deletion of an uploaded version.
+export async function prepareAndUploadExistingR2({get,api,upload,source,candidate,expectedDeploymentId,active,recovery}){
+ const proof=await verifyGreenCandidate(get,candidate);
+ const gate={expectedDeploymentId,active,recovery};
+ await verifyExistingR2Recovery(api,gate);
+ const root='/workers/scripts/'+WORKER;
+ const current=await api('GET',root+'/versions/'+active.id);
+ assert.equal(current.id,active.id);
+ const config=prepareExistingR2UploadConfig(source,current.resources.bindings);
+ assert.equal(config.compatibility_date,current.resources.script_runtime?.compatibility_date,'Runtime compatibility differs');
+ assert.equal(config.previews_enabled,false);
+ const annotations=versionEvidence(candidate.candidateSha,candidate.archiveSha256,'r2');
+ // Recheck immediately before the single upload; no activation callback exists.
+ await verifyExistingR2Recovery(api,gate);
+ const result=await upload({worker:WORKER,config,annotations,proof});
+ assert.ok(result?.id,'Upload result missing version ID; inspect remotely, do not retry');
+ return verifyPreparedR2Upload(api,{...gate,uploaded:{id:result.id,candidateSha:candidate.candidateSha,archiveSha256:candidate.archiveSha256}});
+}

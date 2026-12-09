@@ -233,3 +233,30 @@ test('uploaded version gate rejects changed bindings, runtime, provenance, previ
   if(fault)await assert.rejects(task,fault);else assert.equal((await task).activated,false);
  }
 });
+
+const {prepareAndUploadExistingR2}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+test('version-only orchestration verifies exact package and live state before one upload; never deploys or retries',async()=>{
+ const active={id:'11111111-1111-4111-8111-111111111111',candidateSha:'a'.repeat(40),archiveSha256:'b'.repeat(64)};
+ const recovery={id:'22222222-2222-4222-8222-222222222222',candidateSha:'c'.repeat(40),archiveSha256:'d'.repeat(64)};
+ const uploaded={id:'33333333-3333-4333-8333-333333333333',candidateSha:candidate.candidateSha,archiveSha256:candidate.archiveSha256};
+ const expectedDeploymentId='44444444-4444-4444-8444-444444444444';
+ for(const fault of [null,'red','preview','runtime','upload-error','bad-id','changed-after']){
+  let uploads=0;const api=async(method,path)=>{
+   assert.equal(method,'GET');
+   if(path.endsWith('/deployments'))return {deployments:[{id:fault==='changed-after'&&uploads?'changed':expectedDeploymentId,versions:[{version_id:active.id,percentage:100}]},{versions:[{version_id:recovery.id,percentage:100}]}]};
+   if(path.endsWith('/subdomain'))return {enabled:true,previews_enabled:fault==='preview'};
+   const v=[active,recovery,uploaded].find(x=>path.endsWith('/versions/'+x.id));assert.ok(v);
+   return {id:v.id,annotations:versionEvidence(v.candidateSha,v.archiveSha256,'r2'),resources:{bindings:structuredClone(currentTwenty),script_runtime:{compatibility_date:fault==='runtime'?'2020-01-01':'2026-09-18'}}};
+  };
+  const upload=async request=>{
+   uploads++;assert.equal(request.worker,WORKER);assert.equal(request.config.previews_enabled,false);
+   assert.equal(request.config.migrations,undefined);assert.equal(request.proof.greenJobs,7);
+   assert.deepEqual(request.annotations,versionEvidence(candidate.candidateSha,candidate.archiveSha256,'r2'));
+   if(fault==='upload-error')throw Error('Ambiguous upload');
+   return {id:fault==='bad-id'?active.id:uploaded.id};
+  };
+  const task=prepareAndUploadExistingR2({get:githubFixture(fault==='red'?'red-run':undefined).get,api,upload,source:stageConfig,candidate,expectedDeploymentId,active,recovery});
+  if(fault)await assert.rejects(task,fault);else assert.equal((await task).activated,false);
+  assert.equal(uploads,['red','preview','runtime'].includes(fault)?0:1,fault);
+ }
+});

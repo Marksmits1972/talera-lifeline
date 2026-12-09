@@ -82,7 +82,7 @@ export async function diagnoseLocalNativeOriginal(page,key,options={}){
 // If the real product has already failed, probe the same exact input on
 // the existing anonymous TV receiver route in a fresh document. No new route,
 // app, data store, or product player; this diagnostic cannot pass the test.
-async function diagnoseFreshNativeInput(page,origin,file){
+async function diagnoseFreshNativeInput(page,origin,file,httpSource=null){
  const fresh=await page.context().newPage();
  try{
   const response=await fresh.goto(origin+'/tv',{waitUntil:'domcontentloaded'});
@@ -90,11 +90,11 @@ async function diagnoseFreshNativeInput(page,origin,file){
   await fresh.evaluate(()=>{
    const input=document.createElement('input');input.type='file';input.id='talera-ci-native-file-control';input.hidden=true;document.body.append(input);
   });
-  await fresh.locator('#talera-ci-native-file-control').setInputFiles(file);
-  return await fresh.evaluate(async()=>{
+  if(!httpSource)await fresh.locator('#talera-ci-native-file-control').setInputFiles(file);
+  return await fresh.evaluate(async({httpSource,size})=>{
    const f=document.getElementById('talera-ci-native-file-control')?.files?.[0];
-   if(!(f instanceof File))return {error:'missing-native-file'};
-   const v=document.createElement('video'),url=URL.createObjectURL(f),trace=[],start=performance.now();
+   if(!httpSource&&!(f instanceof File))return {error:'missing-native-file'};
+   const v=document.createElement('video'),url=httpSource||URL.createObjectURL(f),trace=[],start=performance.now();
    v.muted=true;v.defaultMuted=true;v.playsInline=true;v.preload='auto';
    v.setAttribute('muted','');v.setAttribute('playsinline','');
    v.style.cssText='position:fixed;left:0;top:0;width:160px;height:90px;z-index:10000';document.body.append(v);
@@ -107,11 +107,63 @@ async function diagnoseFreshNativeInput(page,origin,file){
       v.addEventListener(event,()=>{trace.push(state(event));if(event==='playing')finish(v.readyState>=2&&v.videoWidth>0);if(event==='error')finish(false)});
      v.src=url;v.load();void v.play().catch(e=>{trace.push(state('play-rejected',e?.name||'Error'));finish(false)});
     });
-    return {size:f.size,type:f.type,played,trace:trace.slice(0,30)};
-   }finally{v.pause();v.removeAttribute('src');v.load();v.remove();URL.revokeObjectURL(url)}
-  });
+    return {size:f?.size??size,type:f?.type??'video/quicktime',played,trace:trace.slice(0,30)};
+   }finally{v.pause();v.removeAttribute('src');v.load();v.remove();if(!httpSource)URL.revokeObjectURL(url)}
+  },{httpSource,size:httpSource?statSync(file).size:null});
  }catch(error){return {error:error.message.slice(0,200)}}finally{await fresh.close().catch(()=>{})}
 }
+
+async function compareNativeByteSources(seed,origin,file){
+ const size=statSync(file).size;
+ const url=origin+'/tv?talera-ci-native-byte-source=1';
+ const requests=[];
+ const fd=openSync(file,'r');
+ const hash=fixtureSha256(file);
+ const report={size,sha256:hash,requests};
+ const direct=spawnSync('gst-launch-1.0',['-q','filesrc','location='+file,'!','qtdemux','!','fakesink','sync=false'],
+  {timeout:15000,encoding:'utf8',maxBuffer:65536});
+ report.directDemux={status:direct.status,error:direct.error?.code||null,signal:direct.signal,
+  stderr:direct.stderr?.replaceAll(file,'[fixture]').trim().slice(0,800)||null};
+ const context=seed.context();
+ const handler=async route=>{
+  const range=route.request().headers().range;
+  if(!range){
+   if(requests.length<40)requests.push({range:null,status:200});
+   await route.fulfill({status:200,path:file,contentType:'video/quicktime',headers:{'accept-ranges':'bytes','cache-control':'no-store'}});
+   return;
+  }
+  const match=/^bytes=(\d+)-(\d*)$/.exec(range);
+  const start=match?Number(match[1]):NaN;
+  const requestedEnd=match?.[2]?Number(match[2]):size-1;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(requestedEnd)||start>=size||requestedEnd<start){
+   if(requests.length<40)requests.push({range,status:416});
+   await route.fulfill({status:416,headers:{'content-range':'bytes */'+size}});
+   return;
+  }
+  const end=Math.min(requestedEnd,size-1);
+  const body=Buffer.alloc(end-start+1);
+  let length=0;
+  while(length<body.length){
+   const count=readSync(fd,body,length,body.length-length,start+length);
+   if(!count)throw Error('Incomplete diagnostic range');
+   length+=count;
+  }
+  if(requests.length<40)requests.push({range,status:206,start,end,
+   prefix:body.subarray(0,16).toString('hex'),suffix:body.subarray(-16).toString('hex')});
+  await route.fulfill({status:206,body,contentType:'video/quicktime',headers:{
+   'accept-ranges':'bytes','content-range':'bytes '+start+'-'+end+'/'+size,'cache-control':'no-store'}});
+ };
+ try{
+  await context.route(url,handler);
+  report.http=await diagnoseFreshNativeInput(seed,origin,file,url);
+  report.blob=await diagnoseFreshNativeInput(seed,origin,file);
+ }finally{
+  await context.unroute(url,handler);
+  closeSync(fd);
+ }
+ return report;
+}
+
 function runnerMemoryDiagnostic(){
  const result={};
  for(const [key,file] of [['cgroupCurrent','/sys/fs/cgroup/memory.current'],['cgroupMax','/sys/fs/cgroup/memory.max'],['procMem','/proc/meminfo']]){
@@ -192,6 +244,10 @@ async function diagnoseFreshWebKitProcess(origin,generated,original,nativeGate){
   const seed=await ctx.newPage();
   for(let i=0;i<2;i++){
    report.probes.push({attempt:i+1,probe:await diagnoseFreshNativeInput(seed,origin,original),runner:runnerMemoryDiagnostic()});
+  }
+  if(process.platform==='linux'){
+   try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(seed,origin,original)))}
+   catch(error){console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES_ERROR',JSON.stringify({message:String(error?.message||error).slice(0,200)}))}
   }
  }catch(error){report.error=String(error?.message||error).slice(0,200)}
  finally{

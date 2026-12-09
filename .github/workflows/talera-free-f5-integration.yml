@@ -3116,3 +3116,31 @@ jobs:
           F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-existing-r2-recovery
+
+  f5_release_token_read_only:
+    name: Verify scoped release credential with reads only (no deployment)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Verify TALERA release token without deployment' }}
+    environment: talera-free-release
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify the new scoped release token using the existing recovery read-only gate
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TALERA_CLOUDFLARE_PREFLIGHT_TOKEN: ${{ secrets.TALERA_CLOUDFLARE_RELEASE_TOKEN }}
+          F5_EXPECTED_DEPLOYMENT_ID: ${{ vars.TALERA_EXPECTED_DEPLOYMENT_ID }}
+          F5_EXPECTED_ACTIVE_VERSION: ${{ vars.TALERA_EXPECTED_ACTIVE_VERSION }}
+          F5_EXPECTED_ACTIVE_SOURCE_SHA: ${{ vars.TALERA_EXPECTED_ACTIVE_SOURCE_SHA }}
+          F5_EXPECTED_ACTIVE_ARCHIVE_SHA256: ${{ vars.TALERA_EXPECTED_ACTIVE_ARCHIVE_SHA256 }}
+          F5_COMPATIBLE_RECOVERY_VERSION: ${{ vars.TALERA_COMPATIBLE_RECOVERY_VERSION }}
+          F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
+          F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
+        run: node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-existing-r2-recovery

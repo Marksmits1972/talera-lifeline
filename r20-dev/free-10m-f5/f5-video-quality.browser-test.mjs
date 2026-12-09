@@ -314,7 +314,7 @@ function fixtureSha256(file){
 }
 // Make the exact synthetic original before either browser runner starts.
 // The same helper remains mandatory inside the original product picker test.
-export function prepareLargeVideoFixture(generated){
+export function prepareLargeVideoFixture(generated,{withAudio=false}={}){
  const large=path.join(generated,'video-187500000.mov'),size=187500000;
  // An opt-in CI diagnostic shares one synthetic file between the two native
  // ports. Ordinary tests retain the original generator and every assertion.
@@ -343,6 +343,7 @@ export function prepareLargeVideoFixture(generated){
   assert.equal(fixtureSha256(large),record.sha256);
  }else{
   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
+   ...(withAudio?['-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=90','-c:a','aac','-b:a','128k']:[]),
    '-vf','noise=alls=15:allf=t+u','-c:v','libx264','-preset','ultrafast','-b:v','35M','-maxrate','40M','-bufsize','40M',
    '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
   start=statSync(large).size;
@@ -363,6 +364,7 @@ export function prepareLargeVideoFixture(generated){
  if(decode.error)throw decode.error;
  assert.equal(decode.status,0,'Exact padded fixture full decode failed: '+decode.stderr);
  const info=decode.stderr.split(/\r?\n/).filter(line=>/Input #|Duration:|Stream #.*Video:|major_brand|compatible_brands/.test(line));
+ if(withAudio)assert.ok(info.some(line=>/Audio: aac/i.test(line)),'Audio diagnostic requires an actual AAC track');
  console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({ffmpeg:info,runner:runnerMemoryDiagnostic()}));
  if(sharedDir){
   const digest=fixtureSha256(large);
@@ -496,7 +498,8 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  // This is not a claim of actual 4K iPhone HDR acceptance.
  {
   await choose('original');
-  const {large,size}=prepareLargeVideoFixture(generated);
+  const withAudio=webkit&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true';
+  const {large,size}=prepareLargeVideoFixture(generated,{withAudio});
   await page.locator('#taleraV9AddMediaInput').setInputFiles(large);
   await awaitDraft(3);
   // The picker/provider's original object is no longer alive after reload.
@@ -637,6 +640,24 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   }catch(error){productError=error.message.slice(0,160)}
   const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
+  if(withAudio&&productDecoded){
+   await page.waitForFunction(()=>{
+    const sound=document.getElementById('talera-f5-shared-audio');
+    return sound?.error||sound?.currentTime>.25||document.getElementById('talera-f5-ordinary-sound-hint');
+   },null,{timeout:8000}).catch(()=>{});
+   const audioState=await page.evaluate(()=>{
+    const video=document.querySelector('video.talera-v61-inline-video');
+    const sound=document.getElementById('talera-f5-shared-audio');
+    return {enabled:window.__taleraAudioControls?.isEnabled?.()??null,
+     hint:!!document.getElementById('talera-f5-ordinary-sound-hint'),
+     sameSource:!!video?.currentSrc&&video.currentSrc===sound?.currentSrc,
+     pictureTime:video?.currentTime??null,soundTime:sound?.currentTime??null,
+     paused:sound?.paused??null,muted:sound?.muted??null,volume:sound?.volume??null,
+     ready:sound?.readyState??null,error:sound?.error?.code??null,
+     decodedAudioBytes:sound?.webkitAudioDecodedByteCount??null};
+   });
+   console.log('TALERA_LARGE_AAC_PRESENTATION_AUDIO',JSON.stringify({sha256:fixtureSha256(large),...audioState}));
+  }
   if(webkit&&process.platform==='linux'&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true'){
    try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(page,origin,large,nativeGate)))}
    catch(error){console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES_ERROR',JSON.stringify({message:String(error?.message||error).slice(0,200)}))}

@@ -11,7 +11,7 @@ on:
       - 'r20-dev/free-10m-social-do/**'
       - '.github/workflows/talera-free-f5-integration.yml'
   pull_request:
-    branches: [feature/free-10m-social-memory-do-20261108, feature/free-f5-library-boundary-20261117]
+    branches: [feature/free-10m-social-memory-do-20261108, feature/free-f5-library-boundary-20261117, technical/free-f5-release-token-readonly-20261209]
   workflow_dispatch:
 
 permissions:
@@ -495,7 +495,7 @@ jobs:
   f5_isolated_local:
     name: F5 - real local Worker, seven DOs, existing PWA anonymous shell
     needs: f5_candidate_package
-    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref_name == 'technical/free-f5-release-token-readonly-20261209') && (!(github.ref_name == 'feature/free-f5-library-boundary-20261117' || (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117')) || needs.f5_candidate_package.result == 'success') && (github.event_name != 'push' || github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127') }}
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'technical/free-f5-release-token-readonly-20261209') && !cancelled() && !(github.event_name == 'push' && github.ref_name == 'technical/free-f5-release-token-readonly-20261209') && (!(github.ref_name == 'feature/free-f5-library-boundary-20261117' || (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117')) || needs.f5_candidate_package.result == 'success') && (github.event_name != 'push' || github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-backup-exact-tested-now-20261124' && github.event.head_commit.message != 'qa-restore-TALERA-free-official-morning-anchor-20261125' && github.event.head_commit.message != 'qa-deploy-TALERA-free-worldwide-places-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-presentation-only-video-timing-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-location-settled-layout-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-only-orb-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-internal-people-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-compact-whatsapp-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-visual-exact-green-20261128' && github.event.head_commit.message != 'qa-deploy-TALERA-free-editor-video-cover-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-playing-video-poster-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-confirmed-video-thumbnails-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-voice-preview-exact-green-20261129' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130' && github.event.head_commit.message != 'qa-deploy-TALERA-free-integral-performance-exact-green-20261130-poster-guard' && github.event.head_commit.message != 'qa-deploy-TALERA-free-mine-sheet-exact-green-20261130' && github.event.head_commit.message != 'prepare-TALERA-free-global-geonames-data-20261127' && github.event.head_commit.message != 'freeze-TALERA-free-verified-global-geonames-data-20261127' && github.event.head_commit.message != 'prepare-TALERA-free-world-independent-settlements-20261127') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
@@ -3151,7 +3151,7 @@ jobs:
 
   f5_release_security_contracts:
     name: TALERA Free F5 release security contracts
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117' }}
+    if: ${{ github.event_name == 'pull_request' && (github.base_ref == 'feature/free-f5-library-boundary-20261117' || github.base_ref == 'technical/free-f5-release-token-readonly-20261209') }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -3324,3 +3324,120 @@ jobs:
           F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --upload
+
+  f5_verified_release_package:
+    name: Verify the selected green TALERA package for release
+    needs: [f5_candidate_package, f5_isolated_local, diagnose_owner_local_delete_source_20261119, f5_actual_registration_button, f5_home_sheet_gesture, f5_owner_reset_exact_home_smoke, f5_guest_actual_playback]
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Prepare TALERA QA release' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source: ${{ steps.lock.outputs.source }}
+      archive: ${{ steps.lock.outputs.archive }}
+      zip: ${{ steps.lock.outputs.zip }}
+      artifact: ${{ steps.lock.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - id: lock
+        name: Lock the current source, exact artifact, and seven green checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          F5_TESTED_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$F5_TESTED_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          endpoint="/repos/$GITHUB_REPOSITORY/actions/runs/$F5_TESTED_RUN_ID"
+          export F5_TESTED_SOURCE_SHA="$(gh api "$endpoint" --jq .head_sha)"
+          test "$F5_TESTED_SOURCE_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$F5_TESTED_SOURCE_SHA"
+          IFS=$'\t' read -r F5_TESTED_ARTIFACT_ID digest < <(
+            gh api "$endpoint/artifacts?name=talera-free-f5-candidate-package&per_page=100" --jq '.artifacts[] | [.id,.digest] | @tsv'
+          )
+          F5_TESTED_ZIP_SHA256="${digest#sha256:}"
+          [[ "$F5_TESTED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$F5_TESTED_ZIP_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          export F5_TESTED_ARTIFACT_ID F5_TESTED_ZIP_SHA256
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip" > "$RUNNER_TEMP/talera.zip"
+          echo "$F5_TESTED_ZIP_SHA256  $RUNNER_TEMP/talera.zip" | sha256sum -c -
+          test "$(unzip -p "$RUNNER_TEMP/talera.zip" source.sha)" = "$F5_TESTED_SOURCE_SHA"
+          export F5_TESTED_ARCHIVE_SHA256="$(unzip -p "$RUNNER_TEMP/talera.zip" candidate.tar.gz | sha256sum | cut -d' ' -f1)"
+          node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-current-release-candidate
+          {
+            echo "source=$F5_TESTED_SOURCE_SHA"
+            echo "archive=$F5_TESTED_ARCHIVE_SHA256"
+            echo "zip=$F5_TESTED_ZIP_SHA256"
+            echo "artifact=$F5_TESTED_ARTIFACT_ID"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo '### TALERA Free release'
+            echo "Test run: $F5_TESTED_RUN_ID"
+            echo "Source: $F5_TESTED_SOURCE_SHA"
+            echo "Archive SHA-256: $F5_TESTED_ARCHIVE_SHA256"
+            echo 'After approval, the checked version will become active on the existing test origin.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  f5_one_approval_release:
+    name: Publish the verified TALERA package to the existing test link
+    needs: f5_verified_release_package
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && github.event.head_commit.message == 'Prepare TALERA QA release' }}
+    environment: talera-free-release
+    concurrency:
+      group: talera-free-f5-storage-only-iphone-qa-20261109
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      F5_TESTED_RUN_ID: ${{ github.run_id }}
+      F5_TESTED_SOURCE_SHA: ${{ needs.f5_verified_release_package.outputs.source }}
+      F5_TESTED_ARCHIVE_SHA256: ${{ needs.f5_verified_release_package.outputs.archive }}
+      F5_TESTED_ZIP_SHA256: ${{ needs.f5_verified_release_package.outputs.zip }}
+      F5_TESTED_ARTIFACT_ID: ${{ needs.f5_verified_release_package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify the protected release package again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$F5_TESTED_SOURCE_SHA"
+          [[ "$F5_TESTED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$F5_TESTED_ZIP_SHA256" =~ ^[a-f0-9]{64}$ && "$F5_TESTED_ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip" > "$RUNNER_TEMP/talera.zip"
+          echo "$F5_TESTED_ZIP_SHA256  $RUNNER_TEMP/talera.zip" | sha256sum -c -
+          test "$(unzip -p "$RUNNER_TEMP/talera.zip" source.sha)" = "$F5_TESTED_SOURCE_SHA"
+          unzip -p "$RUNNER_TEMP/talera.zip" candidate.tar.gz > "$RUNNER_TEMP/candidate.tar.gz"
+          echo "$F5_TESTED_ARCHIVE_SHA256  $RUNNER_TEMP/candidate.tar.gz" | sha256sum -c -
+          cd candidate
+          test "$(git rev-parse HEAD)" = "$F5_TESTED_SOURCE_SHA"
+          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
+          rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
+          tar -xzf "$RUNNER_TEMP/candidate.tar.gz"
+          npm ci
+      - name: Upload, verify, activate once, and verify current and recovery versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TALERA_CLOUDFLARE_RELEASE_TOKEN: ${{ secrets.TALERA_CLOUDFLARE_RELEASE_TOKEN }}
+          F5_EXPECTED_DEPLOYMENT_ID: ${{ vars.TALERA_EXPECTED_DEPLOYMENT_ID }}
+          F5_EXPECTED_ACTIVE_VERSION: ${{ vars.TALERA_EXPECTED_ACTIVE_VERSION }}
+          F5_EXPECTED_ACTIVE_SOURCE_SHA: ${{ vars.TALERA_EXPECTED_ACTIVE_SOURCE_SHA }}
+          F5_EXPECTED_ACTIVE_ARCHIVE_SHA256: ${{ vars.TALERA_EXPECTED_ACTIVE_ARCHIVE_SHA256 }}
+          F5_COMPATIBLE_RECOVERY_VERSION: ${{ vars.TALERA_COMPATIBLE_RECOVERY_VERSION }}
+          F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
+          F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
+        run: node candidate/r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --release

@@ -249,7 +249,10 @@ const REQUIRED_JOBS=[
  ['Verify retired automatic cleanup and guest library isolation on exact TALERA Home',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256'],
  ['Verify secure guest playback in the same Free package (Chromium and WebKit)',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256']
 ];
-export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId}){
+const CURRENT_RELEASE_JOBS=new Set(['Verify the selected green TALERA package for release','Publish the verified TALERA package to the existing test link']);
+export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId,currentReleaseRunId}){
+ const sameRun=currentReleaseRunId!==undefined;
+ if(sameRun)assert.equal(String(runId),String(currentReleaseRunId),'Release must use its own exact run');
  assert.match(candidateSha,/^[a-f0-9]{40}$/);assert.match(archiveSha256,/^[a-f0-9]{64}$/);assert.match(zipSha256,/^[a-f0-9]{64}$/);
  for(const id of [runId,artifactId])assert.match(String(id),/^[1-9][0-9]*$/);
  const root='/actions/runs/'+runId;
@@ -258,7 +261,13 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
   assert.equal(String(r.id),String(runId));assert.equal(r.head_sha,candidateSha);
   assert.equal(r.head_branch,CANDIDATE_BRANCH);assert.equal(r.name,CANDIDATE_WORKFLOW);
   assert.equal(r.path,'.github/workflows/talera-free-f5-integration.yml');
-  assert.equal(r.status,'completed');assert.equal(r.conclusion,'success','Exact candidate is not fully green');
+  if(sameRun){
+   assert.equal(r.event,'push');
+   assert.equal(r.head_commit?.message,'Prepare TALERA QA release');
+   assert.equal(r.status,'in_progress');
+  }else{
+   assert.equal(r.status,'completed');assert.equal(r.conclusion,'success','Exact candidate is not fully green');
+  }
   assert.ok(Number.isInteger(r.run_attempt)&&r.run_attempt>0);
   return r.run_attempt;
  }
@@ -267,8 +276,10 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
   get(root+'/jobs?filter=latest&per_page=100'),get(root+'/artifacts?name=talera-free-f5-candidate-package&per_page=100')
  ]);
  assert.equal(jobs.length,jobCount,'Incomplete job evidence');assert.equal(artifactCount,1);assert.equal(artifacts.length,1);
- assert.ok(jobs.every(j=>j.status==='completed'&&['success','skipped'].includes(j.conclusion)),'Red or incomplete job');
- assert.ok(jobs.filter(j=>/^(Publish|Restore|Prepare only the empty private|Complete exact green R2|Prepare exact green R2 and TV)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');
+ const judged=sameRun?jobs.filter(j=>!CURRENT_RELEASE_JOBS.has(j.name)):jobs;
+ if(sameRun)assert.ok(jobs.filter(j=>CURRENT_RELEASE_JOBS.has(j.name)).every(j=>!j.conclusion||['success','skipped'].includes(j.conclusion)),'Release job previously failed');
+ assert.ok(judged.every(j=>j.status==='completed'&&['success','skipped'].includes(j.conclusion)),'Red or incomplete job');
+ assert.ok(judged.filter(j=>/^(Publish|Restore|Prepare only the empty private|Complete exact green R2|Prepare exact green R2 and TV)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');
  const artifact=artifacts[0];
  assert.equal(artifact.name,'talera-free-f5-candidate-package');assert.equal(String(artifact.id),String(artifactId));
  assert.equal(artifact.expired,false);assert.equal(artifact.digest,'sha256:'+zipSha256);
@@ -289,7 +300,7 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
  assert.equal(await run(),attempt,'CI rerun started while verifying; recheck first');
  return {candidateSha,archiveSha256,zipSha256,runId:String(runId),artifactId:String(artifactId),attempt,greenJobs:REQUIRED_JOBS.length,workerDeployed:false};
 }
-async function githubCandidateGate(){
+async function githubCandidateGate(currentReleaseRunId){
  const token=process.env.GH_TOKEN;assert.ok(token,'GitHub read token required');
  const get=async(path,raw=false)=>{
   const response=await fetch('https://api.github.com/repos/Marksmits1972/talera-lifeline'+path,{
@@ -298,7 +309,7 @@ async function githubCandidateGate(){
   assert.equal(response.status,200,'GitHub evidence read failed');return raw?response.text():response.json();
  };
  return verifyGreenCandidate(get,{candidateSha:process.env.F5_TESTED_SOURCE_SHA,archiveSha256:process.env.F5_TESTED_ARCHIVE_SHA256,
-  zipSha256:process.env.F5_TESTED_ZIP_SHA256,runId:process.env.F5_TESTED_RUN_ID,artifactId:process.env.F5_TESTED_ARTIFACT_ID});
+  zipSha256:process.env.F5_TESTED_ZIP_SHA256,runId:process.env.F5_TESTED_RUN_ID,artifactId:process.env.F5_TESTED_ARTIFACT_ID,currentReleaseRunId});
 }
 async function cloudflareRecoveryGate(){
  const account=String(process.env.CLOUDFLARE_ACCOUNT_ID||'').trim();
@@ -333,6 +344,12 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  if(process.argv.includes('--verify-existing-r2-recovery')){
   assert.deepEqual(process.argv.slice(2),['--verify-existing-r2-recovery'],'Recovery preflight cannot be combined with other options');
   console.log('TALERA_EXISTING_R2_RECOVERY_READ_ONLY_PASS',JSON.stringify(await cloudflareRecoveryGate()));
+ }else if(process.argv.includes('--verify-current-release-candidate')){
+  assert.deepEqual(process.argv.slice(2),['--verify-current-release-candidate']);
+  assert.equal(process.env.GITHUB_EVENT_NAME,'push');
+  assert.equal(process.env.F5_TESTED_SOURCE_SHA,process.env.GITHUB_SHA);
+  assert.match(process.env.GITHUB_RUN_ID,/^[1-9][0-9]*$/);
+  console.log('TALERA_EXACT_RELEASE_CANDIDATE_PASS',JSON.stringify(await githubCandidateGate(process.env.GITHUB_RUN_ID)));
  }else if(process.argv.includes('--verify-candidate')){
   assert.ok(!process.argv.includes('--create-empty-bucket')&&!process.argv.includes('--verify-version-pair'));
   console.log('TALERA_R2_EXACT_GREEN_CANDIDATE_READ_ONLY_PASS',JSON.stringify(await githubCandidateGate()));
@@ -410,4 +427,27 @@ export async function prepareAndUploadExistingR2({get,api,upload,source,candidat
  const result=await upload({worker:WORKER,config,annotations,proof});
  assert.ok(result?.id,'Upload result missing version ID; inspect remotely, do not retry');
  return verifyPreparedR2Upload(api,{...gate,uploaded:{id:result.id,candidateSha:candidate.candidateSha,archiveSha256:candidate.archiveSha256}});
+}
+// Switch one verified inactive version on the existing Worker. If a write
+// has an uncertain outcome, stop and preserve both version IDs for inspection.
+export async function activatePreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded}){
+ await verifyPreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded});
+ const root='/workers/scripts/'+WORKER+'/deployments';
+ const versions=[{version_id:uploaded.id,percentage:100}];
+ const previous={previousDeploymentId:expectedDeploymentId,previousVersion:active.id,uploadedVersion:uploaded.id};
+ let deployment;
+ try{
+  deployment=await api('POST',root,{strategy:'percentage',versions});
+  assert.match(deployment.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.notEqual(deployment.id,expectedDeploymentId);
+  assert.deepEqual(deployment.versions,versions);
+  const proof=await verifyExistingR2Recovery(api,{
+   expectedDeploymentId:deployment.id,active:uploaded,recovery:active
+  });
+  return {...proof,...previous,activated:true,workerDeployed:true};
+ }catch(cause){
+  const observed=await api('GET',root).then(x=>x.deployments?.[0],()=>null);
+  const evidence={...previous,attemptedDeploymentId:deployment?.id,observedDeploymentId:observed?.id,observedVersions:observed?.versions};
+  throw new Error('TALERA activation unverified; inspect before retrying: '+JSON.stringify(evidence),{cause});
+ }
 }

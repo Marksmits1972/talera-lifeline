@@ -44,10 +44,13 @@ if(process.argv.includes('--check-only')){
  const upload=async({worker,config,annotations})=>{
   assert.equal(worker,WORKER);await current();
   const file=join(dir,'wrangler.release-generated.json');
-  writeFileSync(file,JSON.stringify(config),{flag:'wx',mode:0o600});
+  // Wrangler does not recognize previews_enabled; the API gate verifies it remotely.
+  const {previews_enabled,...wranglerConfig}=config;
+  assert.equal(previews_enabled,false);
+  writeFileSync(file,JSON.stringify(wranglerConfig),{flag:'wx',mode:0o600});
   try{
    const args=['versions','upload','--config',file,'--keep-vars','--tag',annotations['workers/tag'],'--message',annotations['workers/message']];
-   const env={PATH:e.PATH,HOME:e.HOME,CI:'true',CLOUDFLARE_ACCOUNT_ID:e.CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN:token,WRANGLER_SEND_METRICS:'false'};
+   const env={PATH:e.PATH,HOME:e.HOME,CI:'true',CLOUDFLARE_ACCOUNT_ID:e.CLOUDFLARE_ACCOUNT_ID.trim(),CLOUDFLARE_API_TOKEN:token.trim(),WRANGLER_SEND_METRICS:'false'};
    const out=execFileSync(cli,args,{cwd,env,encoding:'utf8',timeout:600000});
    const ids=[...out.matchAll(/(?:Worker )?Version ID:\s*([a-f0-9-]{36})/gi)].map(m=>m[1]);
    assert.equal(new Set(ids).size,1,'Ambiguous upload ID; do not retry');

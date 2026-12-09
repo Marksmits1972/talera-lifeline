@@ -1,3 +1,4 @@
+// Explicit protected upload trigger; no runtime changes.
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';

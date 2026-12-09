@@ -2672,6 +2672,7 @@ jobs:
       - name: Real WebKit photo and video picker with prior shared originals
         env:
           TALERA_EXACT_NATIVE_COMPARISON: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
+          TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES: ${{ github.event_name == 'pull_request' && github.head_ref == 'diagnose/free-webkit-native-byte-source-20261209' }}
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
           npx --no-install playwright install --with-deps webkit

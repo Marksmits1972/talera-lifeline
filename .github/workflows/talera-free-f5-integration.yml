@@ -2679,6 +2679,9 @@ jobs:
             export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
           fi
           ffmpeg -version | head -n 1
+          if ! command -v gst-launch-1.0 >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends gstreamer1.0-tools || echo 'Direct GStreamer diagnostic unavailable'
+          fi
           if [ "$TALERA_EXACT_NATIVE_COMPARISON" = "true" ]; then
             export TALERA_EXACT_LARGE_VIDEO_DIR="$RUNNER_TEMP/talera-exact-large-video"
             export TALERA_EXACT_LARGE_VIDEO_MODE=read

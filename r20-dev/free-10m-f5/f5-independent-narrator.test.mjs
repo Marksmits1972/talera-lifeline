@@ -33,6 +33,24 @@ assert.ok(page.includes('if(d.ordinaryTap&&d.started&&!d.wheelOpened)'),
 assert.ok(page.includes('const taleraIndependentNarrator=taleraCreateIndependentNarrator'));
 assert.ok(page.includes("if(memory._zeroItems?.some(item=>item.kind==='audio'))"));
 assert.ok(page.includes('return; // No ordinary presentation functions for voice memories.'));
+// Verify the actual packaged activation router closes the outgoing narrator
+// before dispatching a fully hydrated ordinary memory. Engines stay unchanged.
+const routeStart=page.indexOf(' function activate(memory){');
+const routeEnd=page.indexOf(' // The RH19 photo gesture picker',routeStart);
+assert.ok(routeStart>=0&&routeEnd>routeStart);
+const routeCalls=[];
+const routeMemory={id:'pwa:ordinary-route-contract',_taleraLocal:true,_zeroItems:[{kind:'photo'}]};
+vm.runInNewContext(page.slice(routeStart,routeEnd)+'\nactivate(routeMemory);',{
+  routeMemory,runtime:{currentMemory:()=>routeMemory},
+  taleraIndependentNarrator:{stop:()=>routeCalls.push('stop')},
+  window:{__taleraOrdinaryActivate:()=>routeCalls.push('ordinary')},
+  f5PresentationClosed:false,loaded:new Map(),f5VoiceRead:null,
+  f5CancelObsoletePosterWork:()=>{},f5ClearPreparedOrdinaryOriginal:()=>{},f5TouchFrames:()=>{},
+  disposePresentation:()=>routeCalls.push('dispose'),activeId:null,
+  hydrate:async()=>{},present:()=>routeCalls.push('present')
+});
+assert.deepEqual(routeCalls,['stop','ordinary'],'Outgoing narrator must stop before ordinary activation');
+console.log('TALERA_ROUTER_STOPS_NARRATOR_BEFORE_ORDINARY_PASS');
 assert.ok(page.includes('function taleraInlineOrdinaryStep(s,index)'),
   'Existing ordinary presentation must remain unchanged');
 assert.ok(!/taleraInline|__taleraV31SelectPhoto|scheduleAuto|showPhoto\(/.test(source),

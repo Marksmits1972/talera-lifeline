@@ -238,3 +238,82 @@ console.log('TALERA_NATIVE_TIMELINE_GRIP_AND_INTENTIONAL_LOUPE_PASS',
  JSON.stringify({initialOverviewYears:initial,afterLoupeOverviewYears:6,yearViewYears:.8,
  shortTap:false,shortHold:false,cancelledHold:false,deliberateHold:2000,pausedDrag:false,
  emptyAndPopulated:true,releaseDatePreserved:true,physicalIphoneAccepted:false}));
+
+// At the real upper time boundary all equal-date memories remain reachable.
+// Exercise the existing native timeline handoff, not a second selection engine.
+const lastTime=rt.lifeEnd-day/2;
+const sameDateEnd=Array.from({length:6},(_,i)=>({id:'timeline-edge-'+i,storyId:'timeline-edge-'+i,ms:lastTime,image:'data:image/png;base64,AA',photos:['data:image/png;base64,AA'],story:'End '+i,fullStory:'End '+i,tags:[]}));
+rt.registerMemories(sameDateEnd);
+for(const i of [0,3,5]){
+  const memory=sameDateEnd[i];
+  rt.setCenter(memory.ms);rt.writeMemory(memory);rt.draw();
+  band.beginTimeline();rt.setCenter(rt.lifeEnd);band.followTimeline(rt.lifeEnd);band.endTimeline();wait(640);
+  assert.equal(rt.currentMemory()?.id,sameDateEnd[5].id,'Timeline upper edge must reach the last equal-date memory from '+i);
+}
+console.log('TALERA_NATIVE_TIMELINE_LAST_EQUAL_DATE_MEMORY_PASS');
+
+
+// Regressions for the existing wheel's selection handoff. The source below
+// is extracted from the exact packaged presentation controller.
+const finishStart=wheel.indexOf('  let stopWheelFinish=()=>{};');
+const finishEnd=wheel.indexOf('  /* V37:',finishStart);
+assert.ok(finishStart>=0&&finishEnd>finishStart);
+const finishSource=wheel.slice(finishStart,finishEnd);
+for(const kind of ['successful','failed','alreadyFailed','overlapping','slow','missing']){
+ const state={p:1,v:0,drag:null,snap:false,visible:true,timelineTracking:false};
+ let events=0,seq=0,current=new EventTarget();
+ current.complete=kind==='alreadyFailed';current.naturalWidth=0;
+ const queue=new Map(),items=[{id:'one',ms:1},{id:'two',ms:2}],selected=[];
+ const env={document:{getElementById:()=>kind==='missing'?null:current,dispatchEvent:()=>events++},
+  window:{__taleraBandRolling:true},all:()=>items,clip:(x,a,b)=>Math.max(a,Math.min(x,b)),
+  state,caption:null,focus:null,belt:{classList:{remove(){}}},
+  book:{choose:i=>selected.push(i)},requestAnimationFrame:f=>{queue.set(++seq,f);return seq},
+  cancelAnimationFrame:id=>queue.delete(id),CustomEvent:MockEvent};
+ vm.runInNewContext(finishSource+'\nthis.testWheel={commit,cancel:()=>stopWheelFinish()};',env);
+ const tick=()=>{const q=[...queue.values()];queue.clear();q.forEach(f=>f())};
+ env.testWheel.commit();
+ if(kind==='successful'){current.complete=true;current.naturalWidth=20;current.dispatchEvent(new Event('load'))}
+ if(kind==='failed'){current.complete=true;current.dispatchEvent(new Event('error'))}
+ if(kind==='overlapping'){
+  const obsolete=current;state.drag={};obsolete.dispatchEvent(new Event('load'));
+  env.testWheel.cancel();state.drag=null;state.visible=true;current=new EventTarget();
+  current.complete=false;current.naturalWidth=0;env.testWheel.commit();
+  obsolete.dispatchEvent(new Event('error'));
+ }
+ for(let n=0;n<4;n++)tick();
+ if(kind==='slow'||kind==='overlapping'){
+  assert.equal(state.visible,true,kind+' must not expose an undecoded photo');
+  assert.equal(events,0,kind+' obsolete callback must not close the new wheel');
+  current.complete=true;current.naturalWidth=20;current.dispatchEvent(new Event('load'));
+  for(let n=0;n<4;n++)tick();
+ }
+ assert.equal(state.visible,false,kind+' must settle');
+ assert.equal(events,1,kind+' must close exactly once');
+ assert.equal(queue.size,0,kind+' must not retain old animation work');
+ assert.ok(selected.every(i=>i===1),kind+' must not change the selected index');
+}
+console.log('TALERA_WHEEL_LANDING_LOAD_ERROR_AND_OBSOLETE_CALLBACK_PASS');
+
+// Test the actual move handler: an old native date is cleared ONLY when a
+// new lower-region swipe crosses its existing threshold, before book.scrub.
+const moveStart=wheel.indexOf('  function move(e){',finishEnd);
+const moveEnd=wheel.indexOf('  function up(e){',moveStart);
+assert.ok(moveStart>=0&&moveEnd>moveStart);
+const moveState={p:0,drag:{id:99,x:300,y:45,startX:300,startY:45,ordinaryTap:true,
+ started:false,wheelOpened:false,usefulV:0,samples:[{x:300,y:45,t:0}]}};
+const oldDate=12345,moveWindow={__taleraNativeTimelineReleaseMs:oldDate};let stopped=0;
+const seen=[];
+const moveEnv={state:moveState,window:moveWindow,performance:{now:()=>40},all:()=>[{id:'a'},{id:'b'}],
+ dimension:()=>390,clip:(x,a,b)=>Math.max(a,Math.min(b,x)),stopWheelFinish:()=>stopped++,
+ document:{dispatchEvent(){}},CustomEvent:MockEvent,open(){},render(){},
+ book:{scrub:()=>seen.push(moveWindow.__taleraNativeTimelineReleaseMs)}};
+vm.runInNewContext(wheel.slice(moveStart,moveEnd)+'\nthis.testMove=move;',moveEnv);
+const touch=x=>({pointerId:99,clientX:x,clientY:45,cancelable:true,preventDefault(){},stopImmediatePropagation(){}});
+moveEnv.testMove(touch(294));
+assert.equal(moveWindow.__taleraNativeTimelineReleaseMs,oldDate,'Sub-threshold movement is not a swipe');
+assert.equal(stopped,0);
+moveEnv.testMove(touch(280));
+assert.equal(moveWindow.__taleraNativeTimelineReleaseMs,null,'A genuine new swipe cannot reuse a native release date');
+assert.equal(stopped,1);
+assert.deepEqual(seen,[null],'Clear the old date before the first actual scrub');
+console.log('TALERA_WHEEL_NEW_SWIPE_REJECTS_STALE_NATIVE_DATE_PASS');

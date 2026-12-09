@@ -82,16 +82,16 @@ export async function diagnoseLocalNativeOriginal(page,key,options={}){
 // If the real product has already failed, probe the same exact input on
 // the existing anonymous TV receiver route in a fresh document. No new route,
 // app, data store, or product player; this diagnostic cannot pass the test.
-async function diagnoseFreshNativeInput(page,origin,file,httpSource=null){
+async function diagnoseFreshNativeInput(page,origin,file,httpSource=null,documentPath='/tv'){
  const fresh=await page.context().newPage();
  try{
-  const response=await fresh.goto(origin+'/tv',{waitUntil:'domcontentloaded'});
+  const response=await fresh.goto(origin+documentPath,{waitUntil:'domcontentloaded'});
   if(response?.status()!==200)return {httpStatus:response?.status()};
   await fresh.evaluate(()=>{
    const input=document.createElement('input');input.type='file';input.id='talera-ci-native-file-control';input.hidden=true;document.body.append(input);
   });
   if(!httpSource)await fresh.locator('#talera-ci-native-file-control').setInputFiles(file);
-  return await fresh.evaluate(async({httpSource,size})=>{
+  return await fresh.evaluate(async({httpSource,size,documentPath})=>{
    const f=document.getElementById('talera-ci-native-file-control')?.files?.[0];
    if(!httpSource&&!(f instanceof File))return {error:'missing-native-file'};
    const v=document.createElement('video'),url=httpSource||URL.createObjectURL(f),trace=[],start=performance.now();
@@ -107,24 +107,38 @@ async function diagnoseFreshNativeInput(page,origin,file,httpSource=null){
       v.addEventListener(event,()=>{trace.push(state(event));if(event==='playing')finish(v.readyState>=2&&v.videoWidth>0);if(event==='error')finish(false)});
      v.src=url;v.load();void v.play().catch(e=>{trace.push(state('play-rejected',e?.name||'Error'));finish(false)});
     });
-    return {size:f?.size??size,type:f?.type??'video/quicktime',played,trace:trace.slice(0,30)};
+    let seeked=null;
+    if(documentPath==='/present'&&played&&Number.isFinite(v.duration)&&v.duration>2){
+     const target=v.duration*0.9;
+     seeked=await new Promise(resolve=>{
+      const finish=ok=>{clearTimeout(timer);v.removeEventListener('seeked',onSeek);resolve(ok)};
+      const onSeek=()=>{trace.push(state('seeked'));finish(Math.abs(v.currentTime-target)<1)};
+      const timer=setTimeout(()=>{trace.push(state('seek-timeout'));finish(false)},8000);
+      v.addEventListener('seeked',onSeek);
+      v.currentTime=target;
+     });
+    }
+    return {size:f?.size??size,type:f?.type??'video/quicktime',played,seeked,trace:trace.slice(0,30)};
    }finally{v.pause();v.removeAttribute('src');v.load();v.remove();if(!httpSource)URL.revokeObjectURL(url)}
-  },{httpSource,size:httpSource?statSync(file).size:null});
+  },{httpSource,documentPath,size:httpSource?statSync(file).size:null});
  }catch(error){return {error:error.message.slice(0,200)}}finally{await fresh.close().catch(()=>{})}
 }
 
-async function compareNativeByteSources(seed,origin,file){
+async function compareNativeByteSources(page,origin,file,nativeGate){
  const size=statSync(file).size;
  const url=origin+'/tv?talera-ci-native-byte-source=1';
  const requests=[];
- const fd=openSync(file,'r');
  const hash=fixtureSha256(file);
  const report={size,sha256:hash,requests};
  const direct=spawnSync('gst-launch-1.0',['-q','filesrc','location='+file,'!','qtdemux','!','fakesink','sync=false'],
   {timeout:15000,encoding:'utf8',maxBuffer:65536});
  report.directDemux={status:direct.status,error:direct.error?.code||null,signal:direct.signal,
   stderr:direct.stderr?.replaceAll(file,'[fixture]').trim().slice(0,800)||null};
- const context=seed.context();
+ const browser=page.context().browser();
+ assert.ok(browser,'Missing browser for isolated media document');
+ const context=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',serviceWorkers:'block',
+  extraHTTPHeaders:{'x-talera-f5-key':nativeGate}});
+ let fd;
  const handler=async route=>{
   const range=route.request().headers().range;
   if(!range){
@@ -154,12 +168,14 @@ async function compareNativeByteSources(seed,origin,file){
    'accept-ranges':'bytes','content-range':'bytes '+start+'-'+end+'/'+size,'cache-control':'no-store'}});
  };
  try{
+  await context.addCookies(await page.context().cookies(origin));
+  fd=openSync(file,'r');
   await context.route(url,handler);
-  report.http=await diagnoseFreshNativeInput(seed,origin,file,url);
-  report.blob=await diagnoseFreshNativeInput(seed,origin,file);
+  const seed=await context.newPage();
+  report.http=await diagnoseFreshNativeInput(seed,origin,file,url,'/present');
+  report.blob=await diagnoseFreshNativeInput(seed,origin,file,null,'/present');
  }finally{
-  await context.unroute(url,handler);
-  closeSync(fd);
+  try{await context.close()}finally{if(fd!==undefined)closeSync(fd)}
  }
  return report;
 }
@@ -244,10 +260,6 @@ async function diagnoseFreshWebKitProcess(origin,generated,original,nativeGate){
   const seed=await ctx.newPage();
   for(let i=0;i<2;i++){
    report.probes.push({attempt:i+1,probe:await diagnoseFreshNativeInput(seed,origin,original),runner:runnerMemoryDiagnostic()});
-  }
-  if(process.platform==='linux'){
-   try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(seed,origin,original)))}
-   catch(error){console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES_ERROR',JSON.stringify({message:String(error?.message||error).slice(0,200)}))}
   }
  }catch(error){report.error=String(error?.message||error).slice(0,200)}
  finally{
@@ -625,8 +637,8 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   }catch(error){productError=error.message.slice(0,160)}
   const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
-  if(productDecoded&&webkit&&process.platform==='linux'&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true'){
-   try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(page,origin,large)))}
+  if(webkit&&process.platform==='linux'&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true'){
+   try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(page,origin,large,nativeGate)))}
    catch(error){console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES_ERROR',JSON.stringify({message:String(error?.message||error).slice(0,200)}))}
   }
   if(!productDecoded){

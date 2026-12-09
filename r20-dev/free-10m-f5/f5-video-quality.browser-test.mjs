@@ -625,6 +625,10 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   }catch(error){productError=error.message.slice(0,160)}
   const nativeTrace=await page.evaluate(()=>window.__taleraLargeNativeTrace||[]);
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
+  if(productDecoded&&webkit&&process.platform==='linux'&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true'){
+   try{console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES',JSON.stringify(await compareNativeByteSources(page,origin,large)))}
+   catch(error){console.log('TALERA_EXACT_NATIVE_BYTE_SOURCES_ERROR',JSON.stringify({message:String(error?.message||error).slice(0,200)}))}
+  }
   if(!productDecoded){
    largeDecodeFailure='Existing presentation player did not play the saved large original';
    if(webkit){

@@ -440,7 +440,9 @@ export async function activatePreparedR2Upload(api,{expectedDeploymentId,active,
   deployment=await api('POST',root,{strategy:'percentage',versions});
   assert.match(deployment.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
   assert.notEqual(deployment.id,expectedDeploymentId);
-  assert.deepEqual(deployment.versions,versions);
+  // Cloudflare may acknowledge creation with only the deployment ID.
+  // The readback below always verifies the precise 100% traffic assignment.
+  if(deployment.versions!==undefined)assert.deepEqual(deployment.versions,versions);
   const proof=await verifyExistingR2Recovery(api,{
    expectedDeploymentId:deployment.id,active:uploaded,recovery:active
   });

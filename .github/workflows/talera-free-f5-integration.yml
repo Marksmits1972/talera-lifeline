@@ -3144,3 +3144,23 @@ jobs:
           F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-existing-r2-recovery
+
+  f5_release_security_contracts:
+    name: TALERA Free F5 release security contracts
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify release and recovery contracts without Cloudflare credentials or writes
+        run: |
+          set -euo pipefail
+          node --check r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs
+          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs

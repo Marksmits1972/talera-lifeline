@@ -343,7 +343,7 @@ export function prepareLargeVideoFixture(generated,{withAudio=false}={}){
   assert.equal(fixtureSha256(large),record.sha256);
  }else{
   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=90',
-   ...(withAudio?['-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=90','-c:a','aac','-b:a','128k']:[]),
+   ...(withAudio?['-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=90','-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','128k']:[]),
    '-vf','noise=alls=15:allf=t+u','-c:v','libx264','-preset','ultrafast','-b:v','35M','-maxrate','40M','-bufsize','40M',
    '-pix_fmt','yuv420p','-threads','4','-movflags','+faststart','-fs','186000000',large],{timeout:120000,stdio:'ignore'});
   start=statSync(large).size;
@@ -364,7 +364,15 @@ export function prepareLargeVideoFixture(generated,{withAudio=false}={}){
  if(decode.error)throw decode.error;
  assert.equal(decode.status,0,'Exact padded fixture full decode failed: '+decode.stderr);
  const info=decode.stderr.split(/\r?\n/).filter(line=>/Input #|Duration:|Stream #.*Video:|major_brand|compatible_brands/.test(line));
- if(withAudio)assert.ok(info.some(line=>/Audio: aac/i.test(line)),'Audio diagnostic requires an actual AAC track');
+ if(withAudio){
+  const audioDecode=spawnSync('ffmpeg',['-hide_banner','-loglevel','info','-nostats','-xerror','-i',large,
+   '-map','0:a:0','-f','null','-'],{timeout:120000,encoding:'utf8',maxBuffer:4*1024*1024});
+  if(audioDecode.error)throw audioDecode.error;
+  const audioInfo=audioDecode.stderr.split(/\r?\n/).filter(line=>/Stream #|matches no streams/.test(line));
+  console.log('TALERA_EXACT_AAC_TRACK_VALIDATE',JSON.stringify({status:audioDecode.status,streams:audioInfo}));
+  assert.equal(audioDecode.status,0,'The large original AAC track must decode');
+  assert.ok(audioInfo.some(line=>/Audio:\s*aac\b/i.test(line)),'The large original must contain AAC');
+ }
  console.log('TALERA_EXACT_PADDED_NATIVE_FIXTURE_VALIDATE',JSON.stringify({ffmpeg:info,runner:runnerMemoryDiagnostic()}));
  if(sharedDir){
   const digest=fixtureSha256(large);

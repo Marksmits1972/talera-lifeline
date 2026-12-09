@@ -2711,6 +2711,51 @@ jobs:
           test "$loupe_status" -eq 0 && test "$cover_status" -eq 0 && test "$edit_status" -eq 0 && test "$picker_status" -eq 0
 
 
+      - name: Compare exact large original across two pinned Linux WebKit versions
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.head_ref == 'diagnose/free-webkit-native-byte-source-20261209' }}
+        env:
+          TALERA_WEBKIT_PICKER_ONLY: '1'
+          TALERA_EXACT_NATIVE_VIDEO_ONLY: '1'
+          TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES: 'true'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$F5_EXACT_SOURCE_SHA"
+          export TALERA_EXACT_LARGE_VIDEO_DIR="$RUNNER_TEMP/talera-version-fixture"
+          export TALERA_EXACT_LARGE_VIDEO_MODE=create
+          mkdir -p "$TALERA_EXACT_LARGE_VIDEO_DIR" "$RUNNER_TEMP/talera-version-fixture-work"
+
+          install_playwright() {
+            npm install --no-save --no-package-lock "playwright@$1" @ffmpeg-installer/linux-x64
+            test "$(node -p "require('playwright/package.json').version")" = "$1"
+          }
+
+          # Prepare both browsers and OS dependencies before measuring either version.
+          install_playwright 1.65.0
+          npx --no-install playwright install --with-deps webkit
+          install_playwright 1.56.1
+          npx --no-install playwright install webkit
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
+          fi
+          node --input-type=module <<'NODE'
+          import path from 'node:path';
+          import {prepareLargeVideoFixture} from './r20-dev/free-10m-f5/f5-video-quality.browser-test.mjs';
+          prepareLargeVideoFixture(path.join(process.env.RUNNER_TEMP,'talera-version-fixture-work'));
+          NODE
+          export TALERA_EXACT_LARGE_VIDEO_MODE=read
+          run_version() {
+            local version="$1"
+            local status=0
+            echo "TALERA_LINUX_WEBKIT_COMPARISON_BEGIN playwright=$version"
+            timeout --signal=TERM --kill-after=10s 7m node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs || status=$?
+            echo "TALERA_LINUX_WEBKIT_COMPARISON_END playwright=$version status=$status"
+          }
+          run_version 1.56.1
+          install_playwright 1.65.0
+          npx --no-install playwright install webkit
+          run_version 1.65.0
+
+
   diagnose_exact_large_video_macos_20261203:
     name: Compare exact same TALERA original on macOS WebKit (no publish)
     needs: f5_candidate_package

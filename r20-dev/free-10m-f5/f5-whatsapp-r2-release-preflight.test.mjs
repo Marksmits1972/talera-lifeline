@@ -200,3 +200,36 @@ test('existing recovery refuses changed source proof, settings, storage, deploym
  await assert.rejects(verifyExistingR2Recovery(api,{...existingRecovery,recovery:existingRecovery.active}),/distinct/);
  assert.equal(calls.length,0);
 });
+
+const {prepareExistingR2UploadConfig,verifyPreparedR2Upload}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+const currentTwenty=[...knownLive,{name:'R2_WHATSAPP_MEDIA',type:'r2_bucket',bucket_name:BUCKET,jurisdiction:'eu'},{name:'WHATSAPP_MEDIA_WRITE_MODE',type:'plain_text',text:'r2'}];
+test('existing twenty-binding upload config preserves original values and disables previews without migrations',()=>{
+ const snapshot=JSON.stringify(currentTwenty);
+ const c=prepareExistingR2UploadConfig(stageConfig,currentTwenty);
+ assert.equal(c.name,WORKER);assert.equal(c.previews_enabled,false);assert.equal(c.migrations,undefined);
+ assert.equal(c.keep_vars,true);assert.equal(c.vars.WHATSAPP_MEDIA_WRITE_MODE,'r2');
+ assert.deepEqual(c.r2_buckets,stageConfig.r2_buckets);
+ assert.deepEqual(c.durable_objects,stageConfig.durable_objects);
+ assert.equal(JSON.stringify(currentTwenty),snapshot);
+ for(const wrong of [currentTwenty.slice(1),[...currentTwenty,currentTwenty[0]],currentTwenty.map(b=>b.name==='WHATSAPP_MEDIA_WRITE_MODE'?{...b,text:'legacy'}:b),currentTwenty.map(b=>b.name==='R2_WHATSAPP_MEDIA'?{...b,jurisdiction:'default'}:b)])assert.throws(()=>prepareExistingR2UploadConfig(stageConfig,wrong));
+});
+test('uploaded version gate rejects changed bindings, runtime, provenance, previews or active deployment',async()=>{
+ const active={id:'11111111-1111-4111-8111-111111111111',candidateSha:'a'.repeat(40),archiveSha256:'b'.repeat(64)};
+ const recovery={id:'22222222-2222-4222-8222-222222222222',candidateSha:'c'.repeat(40),archiveSha256:'d'.repeat(64)};
+ const uploaded={id:'33333333-3333-4333-8333-333333333333',candidateSha:'e'.repeat(40),archiveSha256:'f'.repeat(64)};
+ const expectedDeploymentId='44444444-4444-4444-8444-444444444444';
+ for(const fault of [null,'binding','runtime','tag','preview','race']){
+  let deploymentReads=0;
+  const api=async(method,path)=>{
+   assert.equal(method,'GET');
+   if(path.endsWith('/deployments'))return {deployments:[{id:fault==='race'&&++deploymentReads>2?'changed':expectedDeploymentId,versions:[{version_id:active.id,percentage:100}]},{versions:[{version_id:recovery.id,percentage:100}]}]};
+   if(path.endsWith('/subdomain'))return {enabled:true,previews_enabled:fault==='preview'};
+   const v=[active,recovery,uploaded].find(x=>path.endsWith('/versions/'+x.id));assert.ok(v);
+   const result={id:v.id,annotations:versionEvidence(v.candidateSha,v.archiveSha256,'r2'),resources:{bindings:structuredClone(currentTwenty),script_runtime:{compatibility_date:'2026-09-18'}}};
+   if(v===uploaded){if(fault==='binding')result.resources.bindings[0].name='WRONG';if(fault==='runtime')result.resources.script_runtime.compatibility_date='2020-01-01';if(fault==='tag')result.annotations['workers/tag']='wrong';}
+   return result;
+  };
+  const task=verifyPreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded});
+  if(fault)await assert.rejects(task,fault);else assert.equal((await task).activated,false);
+ }
+});

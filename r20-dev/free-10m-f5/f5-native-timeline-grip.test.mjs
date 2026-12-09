@@ -238,3 +238,16 @@ console.log('TALERA_NATIVE_TIMELINE_GRIP_AND_INTENTIONAL_LOUPE_PASS',
  JSON.stringify({initialOverviewYears:initial,afterLoupeOverviewYears:6,yearViewYears:.8,
  shortTap:false,shortHold:false,cancelledHold:false,deliberateHold:2000,pausedDrag:false,
  emptyAndPopulated:true,releaseDatePreserved:true,physicalIphoneAccepted:false}));
+
+// At the real upper time boundary all equal-date memories remain reachable.
+// Exercise the existing native timeline handoff, not a second selection engine.
+const lastTime=rt.lifeEnd-day/2;
+const sameDateEnd=Array.from({length:6},(_,i)=>({id:'timeline-edge-'+i,storyId:'timeline-edge-'+i,ms:lastTime,image:'data:image/png;base64,AA',photos:['data:image/png;base64,AA'],story:'End '+i,fullStory:'End '+i,tags:[]}));
+rt.registerMemories(sameDateEnd);
+for(const i of [0,3,5]){
+  const memory=sameDateEnd[i];
+  rt.setCenter(memory.ms);rt.writeMemory(memory);rt.draw();
+  band.beginTimeline();rt.setCenter(rt.lifeEnd);band.followTimeline(rt.lifeEnd);band.endTimeline();wait(640);
+  assert.equal(rt.currentMemory()?.id,sameDateEnd[5].id,'Timeline upper edge must reach the last equal-date memory from '+i);
+}
+console.log('TALERA_NATIVE_TIMELINE_LAST_EQUAL_DATE_MEMORY_PASS');

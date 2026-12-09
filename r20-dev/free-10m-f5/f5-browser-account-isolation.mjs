@@ -1348,6 +1348,8 @@ try{
  await ownerPeople.getByText('Contact owner A',{exact:true}).waitFor();
  await ownerPeople.getByRole('button',{name:'Contact owner A als favoriet markeren'}).click();
  await ownerPeople.getByRole('button',{name:'Contact owner A uit favorieten halen'}).waitFor();
+ assert.equal(await ownerPeople.locator('[data-people-management]').count(),0,'Contact management must start collapsed');
+ await ownerPeople.locator('[data-people-contact]').filter({hasText:'Contact owner A'}).locator('[data-people-manage]').click();
  await ownerPeople.getByRole('button',{name:'TALERA koppelen',exact:true}).click();
  await ownerPeople.getByRole('button',{name:'Uitnodiging maken',exact:true}).click();
  const inviteField=ownerPeople.getByLabel('Uitnodigingscode',{exact:true});
@@ -1396,6 +1398,8 @@ try{
  await page.locator('[data-talera-people]').getByText('Contact owner A',{exact:true}).waitFor();
  await page.locator('[data-talera-people]').getByRole('button',{name:'Contact owner A uit favorieten halen'}).waitFor();
  const returningPeople=page.locator('[data-talera-people]');
+ assert.equal(await returningPeople.locator('[data-people-management]').count(),0,'Contact management must start collapsed');
+ await returningPeople.locator('[data-people-contact]').filter({hasText:'Contact owner A'}).locator('[data-people-manage]').click();
  await returningPeople.getByRole('button',{name:'TALERA koppelen',exact:true}).click();
  await returningPeople.getByLabel('Bevestigingscode',{exact:true}).fill(personalProof);
  let confirmedAccount=false;

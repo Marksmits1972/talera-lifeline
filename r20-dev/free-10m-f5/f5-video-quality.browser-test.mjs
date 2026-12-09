@@ -666,7 +666,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    });
    console.log('TALERA_LARGE_AAC_PRESENTATION_AUDIO',JSON.stringify({sha256:fixtureSha256(large),...audioState}));
    assert.equal(audioState.enabled,true,'Presenter sound must be enabled for the failure regression');
-   if(!audioState.hint){
+   if(audioState.sameSource||!audioState.hint){
     // Exercise recovery even if native audio happens to load on this run.
     await page.evaluate(()=>{
      const audio=document.getElementById('talera-f5-shared-audio');
@@ -676,7 +676,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    }
    await page.locator('#talera-f5-ordinary-sound-hint').waitFor({state:'visible',timeout:5000});
    const before=await page.locator('video.talera-v61-inline-video').evaluate(video=>({time:video.currentTime,src:video.currentSrc}));
-   await page.locator('#memoryStoryScroll').click({position:{x:10,y:10}});
+   await page.locator('#memoryStoryScroll').tap({timeout:6000});
    await page.waitForFunction(({time,src})=>{
     const video=document.querySelector('video.talera-v61-inline-video');
     const audio=document.getElementById('talera-f5-shared-audio');

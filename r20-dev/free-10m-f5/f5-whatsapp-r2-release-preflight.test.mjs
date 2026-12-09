@@ -260,3 +260,41 @@ test('version-only orchestration verifies exact package and live state before on
   assert.equal(uploads,['red','preview','runtime'].includes(fault)?0:1,fault);
  }
 });
+const {activatePreparedR2Upload}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+test('unified release activates exactly one verified version and keeps the previous live version recoverable',async()=>{
+ const active={id:'11111111-1111-4111-8111-111111111111',candidateSha:'a'.repeat(40),archiveSha256:'b'.repeat(64)};
+ const recovery={id:'22222222-2222-4222-8222-222222222222',candidateSha:'c'.repeat(40),archiveSha256:'d'.repeat(64)};
+ const uploaded={id:'33333333-3333-4333-8333-333333333333',candidateSha:'e'.repeat(40),archiveSha256:'f'.repeat(64)};
+ const expectedDeploymentId='44444444-4444-4444-8444-444444444444';
+ const newId='55555555-5555-4555-8555-555555555555';
+ const previous={id:expectedDeploymentId,versions:[{version_id:active.id,percentage:100}]};
+ const older={versions:[{version_id:recovery.id,percentage:100}]};
+ const next={id:newId,versions:[{version_id:uploaded.id,percentage:100}]};
+ for(const fault of [null,'preflight','write-error','response','postflight']){
+  let writes=0,live=previous;
+  const api=async(method,path,body)=>{
+   assert.ok(path.startsWith('/workers/scripts/'+WORKER+'/'));
+   if(method==='POST'){
+    assert.ok(path.endsWith('/deployments'));
+    assert.equal(++writes,1);
+    assert.deepEqual(body,{strategy:'percentage',versions:next.versions});
+    if(fault==='write-error')throw Error('Connection interrupted');
+    if(fault!=='postflight')live=next;
+    return fault==='response'?previous:next;
+   }
+   assert.equal(method,'GET');
+   if(path.endsWith('/deployments'))return {deployments:live===next?[next,previous,older]:[previous,older]};
+   if(path.endsWith('/subdomain'))return {enabled:true,previews_enabled:fault==='preflight'};
+   const v=[active,recovery,uploaded].find(x=>path.endsWith('/versions/'+x.id));assert.ok(v);
+   return {id:v.id,annotations:versionEvidence(v.candidateSha,v.archiveSha256,'r2'),resources:{bindings:structuredClone(currentTwenty),script_runtime:{compatibility_date:'2026-09-18'}}};
+  };
+  const task=activatePreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded});
+  if(fault)await assert.rejects(task,fault==='preflight'?/previews/:/activation unverified/);
+  else {
+   const proof=await task;
+   assert.equal(proof.activated,true);assert.equal(proof.activeVersion,uploaded.id);
+   assert.equal(proof.recoveryVersion,active.id);assert.equal(proof.previousDeploymentId,expectedDeploymentId);
+  }
+  assert.equal(writes,fault==='preflight'?0:1);
+ }
+});

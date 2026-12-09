@@ -411,3 +411,26 @@ export async function prepareAndUploadExistingR2({get,api,upload,source,candidat
  assert.ok(result?.id,'Upload result missing version ID; inspect remotely, do not retry');
  return verifyPreparedR2Upload(api,{...gate,uploaded:{id:result.id,candidateSha:candidate.candidateSha,archiveSha256:candidate.archiveSha256}});
 }
+// Switch one verified inactive version on the existing Worker. If a write
+// has an uncertain outcome, stop and preserve both version IDs for inspection.
+export async function activatePreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded}){
+ await verifyPreparedR2Upload(api,{expectedDeploymentId,active,recovery,uploaded});
+ const root='/workers/scripts/'+WORKER+'/deployments';
+ const versions=[{version_id:uploaded.id,percentage:100}];
+ const previous={previousDeploymentId:expectedDeploymentId,previousVersion:active.id,uploadedVersion:uploaded.id};
+ let deployment;
+ try{
+  deployment=await api('POST',root,{strategy:'percentage',versions});
+  assert.match(deployment.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.notEqual(deployment.id,expectedDeploymentId);
+  assert.deepEqual(deployment.versions,versions);
+  const proof=await verifyExistingR2Recovery(api,{
+   expectedDeploymentId:deployment.id,active:uploaded,recovery:active
+  });
+  return {...proof,...previous,activated:true,workerDeployed:true};
+ }catch(cause){
+  const observed=await api('GET',root).then(x=>x.deployments?.[0],()=>null);
+  const evidence={...previous,attemptedDeploymentId:deployment?.id,observedDeploymentId:observed?.id,observedVersions:observed?.versions};
+  throw new Error('TALERA activation unverified; inspect before retrying: '+JSON.stringify(evidence),{cause});
+ }
+}

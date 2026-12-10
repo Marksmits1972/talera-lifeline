@@ -447,33 +447,40 @@ async function measureChromiumPickerStorage({page,origin,nativeGate,input,source
     return draft.originals.some(([,file])=>file.name===name);
    },name,{timeout:45000,polling:150});
    const usage=await picker.evaluate(()=>window.__taleraPickerStorageReport());
-   await picker.reload({waitUntil:'domcontentloaded'});
-   await picker.waitForFunction(()=>typeof window.TaleraMemories?.draftReadPayload==='function');
-   const stored=await picker.evaluate(async name=>{
+   const draft=await picker.evaluate(async name=>{
     const mem=window.TaleraMemories;
     const draft=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
     const [id,file]=draft.originals.find(([,value])=>value.name===name)??[];
-    if(!file)throw Error('Missing video after reload');
+    if(!file)throw Error('Missing video in imported draft');
     const quality=draft.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
     const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
-    const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
     const saved=await mem.save({title:'Video storage measurement',date:'2026-11-23',text:'synthetic'},[file]);
-    const published=await mem.blob(saved.items[0].key);
+    return {key:saved.items[0].key,hash,draftBytes:file.size,
+     compactSourceBytes:quality?.source.length,compactStoredVerified:quality?await matchesMediaSource(file,quality.stored):false,
+     draftMediaBytes:draft.originals.reduce((sum,[,blob])=>sum+blob.size,0)};
+   },name);
+   await picker.reload({waitUntil:'domcontentloaded'});
+   await picker.waitForFunction(async key=>{
+    const mem=window.TaleraMemories;
+    return typeof mem?.blob==='function'&&Boolean(await mem.blob(key));
+   },draft.key,{timeout:20000,polling:150});
+   const stored=await picker.evaluate(async ({key,hash})=>{
+    const published=await window.TaleraMemories.blob(key);
+    const publishedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await published.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
     const media=await import('/__clean/talera-mediabunny.mjs');
     const input=new media.Input({source:new media.BlobSource(published),formats:media.ALL_FORMATS});
     try{
      const video=await input.getPrimaryVideoTrack();
      const audio=await input.getAudioTracks();
-     return {draftBytes:file.size,publishedBytes:published.size,publishedHash:await hash(published),
-      draftMatchesPublished:await hash(file)===await hash(published),
-      compactSourceBytes:quality?.source.length,compactStoredVerified:quality?await matchesMediaSource(file,quality.stored):false,
+     return {publishedBytes:published.size,publishedHash,draftMatchesPublished:hash===publishedHash,
       width:await video.getDisplayWidth(),height:await video.getDisplayHeight(),color:await video.getColorSpace(),
-      codec:await video.getCodec(),duration:await input.computeDuration(),
-      audio:await Promise.all(audio.map(async track=>({codec:await track.getCodec(),duration:await track.computeDuration()}))),
-      draftMediaBytes:draft.originals.reduce((sum,[,blob])=>sum+blob.size,0)};
+      codec:await video.getCodecParameterString(),duration:await input.computeDuration(),
+      audio:await Promise.all(audio.map(async track=>({codec:await track.getCodec(),duration:await track.computeDuration()})))};
     }finally{input.dispose()}
-   },name);
-   return {...stored,estimatedOriginUsageDuringPicker:usage};
+   },{key:draft.key,hash:draft.hash});
+   const {key,hash,...draftMetrics}=draft;
+   return {...draftMetrics,...stored,estimatedOriginUsageDuringPicker:usage};
   }finally{await ctx.close()}
  };
  const original=await measure(false);
@@ -491,7 +498,7 @@ async function measureChromiumPickerStorage({page,origin,nativeGate,input,source
  assert.deepEqual(compact.color,original.color);
  assert.deepEqual(compact.audio,original.audio);
  assert.equal(compact.duration,original.duration);
- assert.equal(compact.codec,'avc');
+ assert.match(compact.codec,/^(avc1|avc3)\./);
 }
 
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit,nativeGate}){

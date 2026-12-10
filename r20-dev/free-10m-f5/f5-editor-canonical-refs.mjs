@@ -44,6 +44,8 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
   if(refs.length!==entries.length||refs.some(key=>typeof key!=='string'||!key))
    throw Error('De oorspronkelijke mediaverwijzingen zijn onvolledig. De herinnering blijft ongewijzigd.');
   g.canonicalByDraft=Object.fromEntries(entries.map(([draftId],i)=>[draftId,refs[i]]));
+  const quality=entries.flatMap(([draftId],i)=>row.items[i]?.mediaQuality!=null?[[draftId,structuredClone(row.items[i].mediaQuality)]]:[]);
+  if(quality.length)g.mediaQualityByDraft=Object.fromEntries(quality);
  }
  `;
  const restorePosters=`
@@ -66,7 +68,7 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
  `;
  exact(original,mapping+original+restorePosters,'EDIT_BOOT_MEDIA_MAP');
  exact("voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))",
-  "voiceDurationMs:g.voiceDurationMs||0,existing:g.taleraSavedReceipt?.existing||g.existing||'',canonicalByDraft:(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)?{...(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)}:null}))",
+  "voiceDurationMs:g.voiceDurationMs||0,existing:g.taleraSavedReceipt?.existing||g.existing||'',canonicalByDraft:(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)?{...(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)}:null,...(g.mediaQualityByDraft?{mediaQualityByDraft:Object.fromEntries(g.media.filter(id=>Object.hasOwn(g.mediaQualityByDraft,id)).map(id=>[id,structuredClone(g.mediaQualityByDraft[id])]))}:{})}))",
   'DRAFT_CANONICAL_ID_SNAPSHOT');
  return html;
 }

@@ -418,31 +418,41 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    assert.equal(exit[route].late,0,'Optional proof must not open native readers after /'+route+' beforeunload');
   }
  };
- const openRestoredDraft=async()=>{
-  await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
-  if(!await page.locator('#taleraV9AddMediaInput').count()){
+ const openRestoredDraft=async (full=false)=>{
+  const readySelector=full?'#main .talera-work-tiles .tiles .tile[data-id]':'#taleraV9AddMediaInput';
+  await page.waitForFunction(selector=>!!document.querySelector(selector)||!!document.querySelector('#cards [data-open]'),readySelector,{timeout:20000});
+  if(!await page.locator(readySelector).count()){
    assert.equal(await page.locator('#cards [data-open]').count(),1,'Exactly one existing synthetic draft');
    await page.locator('#cards [data-open]').click();
   }
-  await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
+  await page.locator(readySelector).first().waitFor({state:'attached',timeout:20000});
+  if(full)assert.equal(await page.locator(readySelector).count(),6,'Reopened full draft still has all six media');
  };
- const choose=async value=>{
+ const choose=async (value,compact=false,full=false)=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   const select=page.locator('#talera-video-quality');
   await select.waitFor({state:'visible'});
   assert.deepEqual(await select.locator('option').evaluateAll(v=>v.map(x=>x.value)),['original','4k','1080','720']);
   await select.selectOption(value);
+  const profile=page.locator('#talera-compact-storage');
+  if(compact){
+   if(await profile.inputValue()!=='compact'){
+    page.once('dialog',dialog=>dialog.accept());
+    await profile.selectOption('compact');
+   }
+  }else if(await profile.inputValue()!=='maximum')await profile.selectOption('maximum');
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   assert.equal(await page.locator('#talera-video-quality').inputValue(),value);
+  assert.equal(await page.locator('#talera-compact-storage').inputValue(),compact?'compact':'maximum');
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
-  await openRestoredDraft();
+  await openRestoredDraft(full);
  };
 
  // Exercise the new photo encoder in the actual served TALERA module.
  // This fixture is generated locally by the browser; it is not user media.
- const photoTrial=await page.evaluate(async webkit=>{
+ const {fixtureData,...photoTrial}=await page.evaluate(async webkit=>{
   const {optimizePlainPhoto,fingerprintMediaSource,matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=768;
   const ctx=canvas.getContext('2d',{alpha:false,colorSpace:'srgb'});
@@ -472,7 +482,10 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   try{await optimizePlainPhoto(source,{signal:stop.signal})}catch(e){aborted=e.name==='AbortError'}
   const image=await createImageBitmap(result.file);
   const dimensions=[image.width,image.height];image.close();
-  return {webkit,sourceBytes:source.size,storedBytes:result.file.size,status:result.status,reason:result.reason,
+  const fixtureData=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(source);
+  });
+  return {fixtureData,webkit,sourceBytes:source.size,storedBytes:result.file.size,status:result.status,reason:result.reason,
    screening:result.screening,dimensions,sourceUntouched:await matchesMediaSource(source,fingerprint),
    sameObject:result.file===source,storedName:result.file.name,storedModified:result.file.lastModified,metadataOriginal:fallback.file===metadata,aborted};
  });
@@ -496,7 +509,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   '-c:a','aac','-threads','1','-movflags','+faststart',input],{timeout:40000,stdio:'ignore'});
  const bytes=readFileSync(input);
  const beforeHash=createHash('sha256').update(bytes).digest('hex');
- await choose('720');
+ await choose('720',true);
  await page.locator('#taleraV9AddMediaInput').setInputFiles(input);
  const awaitDraft=async count=>{
   for(let i=0;i<180;i++){
@@ -520,20 +533,25 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  await awaitDraft(2);
  const encoded=await page.evaluate(async name=>{
   const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-  const f=d.originals.find(([,v])=>v.name===name)?.[1];
+  const [id,f]=d.originals.find(([,v])=>v.name===name)||[];
   if(!f)throw Error('VIDEO_QUALITY_NEW_FILE_MISSING');
+  const mediaQuality=d.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
+  const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
+  const storedVerified=mediaQuality?await matchesMediaSource(f,mediaQuality.stored):false;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
   let width=0,height=0;
   const video=document.createElement('video'),url=URL.createObjectURL(f);
   try{video.muted=true;video.playsInline=true;
    await new Promise(resolve=>{const timer=setTimeout(resolve,15000);video.onloadeddata=()=>{clearTimeout(timer);width=video.videoWidth;height=video.videoHeight;resolve()};video.onerror=()=>{clearTimeout(timer);resolve()};video.src=url;video.load()})
   }finally{video.removeAttribute('src');URL.revokeObjectURL(url)}
-  return {size:f.size,hash,width,height};
+  return {size:f.size,hash,width,height,sourceSize:mediaQuality?.source.length,storedVerified};
  },path.basename(input));
  assert.equal(createHash('sha256').update(readFileSync(input)).digest('hex'),beforeHash,'Source file changed');
- if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
+ if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);assert.equal(encoded.sourceSize,undefined);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
  else{
   assert.ok(encoded.size<bytes.length,'Encoded output must be smaller');
+  assert.equal(encoded.sourceSize,bytes.length);
+  assert.equal(encoded.storedVerified,true);
   assert.deepEqual([encoded.width,encoded.height],[1280,720]);
   console.log('TALERA_VIDEO_QUALITY_ACTUAL_EDITOR_ENCODE_PASS',JSON.stringify({webkit,source:bytes.length,...encoded}));
  }
@@ -700,14 +718,16 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   if(withAudio&&productDecoded){
    await page.waitForFunction(()=>{
     const sound=document.getElementById('talera-f5-shared-audio');
-    return sound?.error||sound?.currentTime>.25||document.getElementById('talera-f5-ordinary-sound-hint');
+    const video=document.querySelector('video.talera-v61-inline-video');
+    return sound?.error||sound?.currentTime>.25||document.getElementById('talera-f5-ordinary-sound-hint')||
+      (video&&!video.muted&&!video.paused&&!sound?.getAttribute('src'));
    },null,{timeout:8000}).catch(()=>{});
    const audioState=await page.evaluate(()=>{
     const video=document.querySelector('video.talera-v61-inline-video');
     const sound=document.getElementById('talera-f5-shared-audio');
     return {enabled:window.__taleraAudioControls?.isEnabled?.()??null,
      hint:!!document.getElementById('talera-f5-ordinary-sound-hint'),
-     sameSource:!!video?.currentSrc&&video.currentSrc===sound?.currentSrc,
+     sameSource:!!video?.currentSrc&&(video.currentSrc===sound?.currentSrc||video.currentSrc===sound?.getAttribute('src')),
      pictureTime:video?.currentTime??null,soundTime:sound?.currentTime??null,
      paused:sound?.paused??null,muted:sound?.muted??null,volume:sound?.volume??null,
      ready:sound?.readyState??null,error:sound?.error?.code??null,
@@ -715,7 +735,8 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    });
    console.log('TALERA_LARGE_AAC_PRESENTATION_AUDIO',JSON.stringify({sha256:fixtureSha256(large),...audioState}));
    assert.equal(audioState.enabled,true,'Presenter sound must be enabled for the failure regression');
-   if(audioState.sameSource||!audioState.hint){
+   const before=await page.locator('video.talera-v61-inline-video').evaluate(video=>({time:video.currentTime,src:video.currentSrc}));
+   if(audioState.sameSource){
     // Exercise recovery even if native audio happens to load on this run.
     await page.evaluate(()=>{
      const audio=document.getElementById('talera-f5-shared-audio');
@@ -723,9 +744,15 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
      try{audio.dispatchEvent(new Event('error'))}finally{delete audio.error}
     });
    }
-   await page.locator('#talera-f5-ordinary-sound-hint').waitFor({state:'visible',timeout:5000});
-   const before=await page.locator('video.talera-v61-inline-video').evaluate(video=>({time:video.currentTime,src:video.currentSrc}));
-   await page.locator('#memoryStoryScroll').tap({timeout:6000});
+   await page.waitForFunction(()=>{
+    const video=document.querySelector('video.talera-v61-inline-video');
+    const audio=document.getElementById('talera-f5-shared-audio');
+    return !!document.getElementById('talera-f5-ordinary-sound-hint')||
+      (video&&!video.muted&&!video.paused&&audio?.paused&&!audio.getAttribute('src'));
+   },null,{timeout:10000});
+   const genuinePolicyHint=await page.locator('#talera-f5-ordinary-sound-hint').count()>0;
+   if(genuinePolicyHint)await page.locator('#memoryStoryScroll').tap({timeout:6000});
+   console.log('TALERA_NATIVE_AUDIO_ACTIVATION_PATH',JSON.stringify({genuinePolicyHint}));
    await page.waitForFunction(({time,src})=>{
     const video=document.querySelector('video.talera-v61-inline-video');
     const audio=document.getElementById('talera-f5-shared-audio');
@@ -816,6 +843,39 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.deepEqual(Object.fromEntries(outcome.files),{'batch-mixed-photo.png':createHash('sha256').update(photo).digest('hex'),'batch-mixed-video.mp4':createHash('sha256').update(video).digest('hex')});
   console.log('TALERA_BATCH_MIXED_SELECTION_REAL_PROGRESS_PASS',JSON.stringify({webkit,values:outcome.values}));
  }
+ // Use the ordinary picker and the existing draft transaction with the same JPEG.
+ await choose('original',true);
+ const originalJpeg=Buffer.from(fixtureData,'base64');
+ const fixtureName='smart-storage-picker.jpg';
+ await page.locator('#taleraV9AddMediaInput').setInputFiles({name:fixtureName,mimeType:'image/jpeg',buffer:originalJpeg});
+ await awaitDraft(6);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await openRestoredDraft(true);
+ const importedPhoto=await page.evaluate(async ({name,source})=>{
+  const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+  const [id,file]=d.originals.find(([,value])=>value.name===name)||[];
+  if(!file)throw Error('SMART_STORAGE_PICKER_FILE_MISSING');
+  const quality=d.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
+  const {matchesMediaSource,fingerprintMediaSource}=await import('/__clean/talera-video-quality.mjs');
+  const original=new File([Uint8Array.from(atob(source),char=>char.charCodeAt(0))],name,{type:'image/jpeg'});
+  const bitmap=await createImageBitmap(file);
+  const dimensions=[bitmap.width,bitmap.height];bitmap.close();
+  return {storedBytes:file.size,sourceBytes:original.size,dimensions,compact:Boolean(quality),
+   sourceMatch:quality?await matchesMediaSource(original,quality.source):false,
+   storedMatch:quality?await matchesMediaSource(file,quality.stored):false,
+   originalMatch:!quality&&await matchesMediaSource(file,await fingerprintMediaSource(original))};
+ },{name:fixtureName,source:fixtureData});
+ assert.deepEqual(importedPhoto.dimensions,[1024,768]);
+ if(importedPhoto.compact){
+  assert.ok(importedPhoto.storedBytes<importedPhoto.sourceBytes);
+  assert.ok(importedPhoto.sourceMatch&&importedPhoto.storedMatch);
+ }else{
+  assert.ok(webkit,'Chromium must demonstrate real JPEG compression through the picker');
+  assert.equal(importedPhoto.storedBytes,importedPhoto.sourceBytes);
+  assert.ok(importedPhoto.originalMatch);
+ }
+ console.log('TALERA_SMART_STORAGE_PHOTO_PICKER_READBACK',JSON.stringify({webkit,...importedPhoto}));
+ await choose('original',false,true);
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');

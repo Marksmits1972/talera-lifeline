@@ -23,7 +23,7 @@ import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birt
 import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets} from './generated/public-template-map.mjs';
 import {privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
-import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
+import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
@@ -396,7 +396,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-UCGPlstFYVTrO1KKC3rdWn5nYRRVmQc+0TmxtUIseFI='",
-  "'sha256-fWIEhKwEPXV2/2aPKj9bBziWO6SH9VVemyXoiGVPuRI='",
+  "'sha256-gNGNAbqOmnwZ2QdYbKn+RvuRycmpZ9swioige4WQiEA='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -406,8 +406,8 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-m66Nx6ZmE+mraryd958WQkJJuPXotUA0WNggMLO88FU='",
-  "'sha256-C05oS9eZnaB+9zHc+Z52CAh9X3q6qHoQl7NPNxq8AZc='",
+  "'sha256-mabKZQMSW++kV57P1fjchQA99FWMlUs7rrNVPtxga6w='",
+  "'sha256-DdcrGbPPeriOVTWOmbHoZA++Zdm67HBKAd+79ooIqrs='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -425,7 +425,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
 ].join(' ');
 const ANONYMOUS_HOME_SCRIPT_SRC=[
   "script-src 'self'",
-  "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
+  "'sha256-ZYzsrelLRx3vI08k8ljd/bzSJabZn1R7q5b2NLFskD8='",
   "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
   "'sha256-FYDSRSx0edsszYJor3VbGNG4KmKHnrQ2Myz6Pr3CGi0='",
   "'sha256-WuptdB9ILYDlqx7u9d0aHfoazAg5qKxLHmxtF4/OLj0='",
@@ -448,7 +448,7 @@ const ANONYMOUS_HOME_SCRIPT_SRC=[
 const HOME_MENU_SCRIPT="'sha256-46alyAOGg3JXCT9H+CkSyn02UoART5MMpHghG6bsg/I='";
 const ANONYMOUS_PRESENT_SCRIPT_SRC=[
   "script-src 'self'",
-  "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
+  "'sha256-ZYzsrelLRx3vI08k8ljd/bzSJabZn1R7q5b2NLFskD8='",
   "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
   "'sha256-kofVytvyfdn1bbugqd15OUWkGZT42AovMwWY6mtG1WE='",
   "'sha256-K9uB4JVBYmHo0fUuYnK4GfUnRBroAgnwnVL+gM6vPDU='",
@@ -520,7 +520,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
   "'sha256-WsungwaVwT7K2T1LlZ5BHlYUc1raQBlqTeE5XROkrAE='",
-  "'sha256-fWIEhKwEPXV2/2aPKj9bBziWO6SH9VVemyXoiGVPuRI='",
+  "'sha256-gNGNAbqOmnwZ2QdYbKn+RvuRycmpZ9swioige4WQiEA='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -530,8 +530,8 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-0WcX7jPWydvE2tPFa+AOuGR6wuZpRqRVuLvTcmVv/ms='",
-  "'sha256-8BCjzCYdFiw+OG7XmtmsGe+HgSFI/cTrrSgcU7uqNdU='",
+  "'sha256-18nNHsk8nGx7TQjC7ewpabHRv4XNt/qica8WXpH0aqs='",
+  "'sha256-cpTW+v3b/BBDcUQUlq9ne028Cvlm9QVqxp9zA5ZB258='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -549,6 +549,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-jLsDeeeuNR5ROnEm0NO5OAss3eh5ZU1qJsHkAbVq5Lw='",
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
+  "'sha256-QchUu0TkpoJAvlGXMVq9wRjgPVoZdogr3czVXSIPejQ='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",
@@ -556,8 +557,8 @@ const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "'sha256-J27Yz4fQtm9fmNfGRgAkGf2CLlFUijFPFRQqdPxPi2s='",
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
-  "'sha256-Wkc9oXCQumdRKEDszwmqFPyBxDiBNrrs6QR7tQZECeY='",
-  "'sha256-/ftwXSCJ96AKmE1O1AE0JWdW0E1V/szG3GcXr1ep6jQ='",
+  "'sha256-tF8JXzC6K1wrdaMnqbC4MFQq0JmI1WicMtlQq/J8CsY='",
+  "'sha256-3eiZ/RX4aqkV0C7JJDs3ZmHyojSytXutT+1tKb5Qegc='",
   "'sha256-bQpEIbOqAx01PUq8FSsK/NM5hMZyMBBN8rx3lIYVcTI='",
   "'sha256-14sz73KUW/3/ACUfXWuQQCi1Kgb4ClrInq8fcWjGyu0='",
   "'sha256-Y39ZQaLwDV2nlNSdQGZvPe0SXsaKy4nTqXtCkneB89w='",
@@ -566,7 +567,7 @@ const AUTHENTICATED_TELL_SCRIPT_SRC=[
 ].join(' ');
 const ANONYMOUS_TELL_SCRIPT_SRC=[
   "script-src",
-  "'sha256-SkdAujxwJbgy1sHkU61kUFwLaq9vMlsc6CagwSi2EW0='",
+  "'sha256-ZYzsrelLRx3vI08k8ljd/bzSJabZn1R7q5b2NLFskD8='",
   "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
   "'sha256-FYDSRSx0edsszYJor3VbGNG4KmKHnrQ2Myz6Pr3CGi0='",
   "'sha256-Q7YN54FSO+dSehM9CZqnAfGeTaFrdYA8Zn3s48jITyQ='",
@@ -1148,7 +1149,8 @@ async function publicWhatsAppMemory(request,env){
  if(!asset||!env.ASSETS)return deny(503,'Originele TALERA-presentatie ontbreekt');
  const original=await env.ASSETS.fetch(new Request(new URL(asset,u.origin)));
  if(!original.ok)return deny(503,'Originele TALERA-presentatie niet bereikbaar');
- const guest=renderOriginalTaleraShare(await original.text(),content,u.pathname,m[1],previewMeta);
+ const guestSource=(await original.text()).replace(/<script id="talera-present-photo-text-script">[\s\S]*?<\/script>/,'');
+ const guest=renderOriginalTaleraShare(guestSource,content,u.pathname,m[1],previewMeta);
  const prepared=await assetizeHtml(guest,new Set([...approvedAssets,...languageAssets]));
  return new Response(prepared.html,{status:200,headers:{
   'content-type':'text/html; charset=utf-8',
@@ -1296,6 +1298,7 @@ async function publicPage(request,env){
     // If the upstream memory-store script ever changes, fail closed.
     const editReturnAccountScope=await privateAccountScope(actor.id);
     let scoped=scopeLocalMemories(privateHtml,editReturnAccountScope);
+    if(pathname==='/tell')scoped=connectCompactPhotoImport(scoped);
     if(pathname==='/present'){
       if(scoped.split('__TALERA_RECEIVED_SCOPE__').length!==2)return deny(503,'Ontvangen herinneringen niet beschikbaar');
       scoped=scoped.replace('__TALERA_RECEIVED_SCOPE__',editReturnAccountScope);

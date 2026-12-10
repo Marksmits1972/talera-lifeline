@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {draftPhotoTextSnapshot} from './f5-memory-location-build.mjs';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {scopeLocalMemories} from './f5-local-scope.mjs';
@@ -63,7 +64,7 @@ const mapA={'draft-0':'local-stable:0'},mapB={'draft-0':'local-saved:0'};
 const baseGroup={id:'draft',media:['draft-0'],existing:'local-stable',canonicalByDraft:mapA};
 for(const [group,id,mapping] of [[baseGroup,'local-stable',mapA],
  [{...baseGroup,taleraSavedReceipt:{existing:'local-saved',canonicalByDraft:mapB}},'local-saved',mapB]]){
- const result=vm.runInNewContext(wired.slice(snapshotStart,snapshotEnd)+';snapshot()', {groups:[group]});
+ const result=vm.runInNewContext(wired.slice(snapshotStart,snapshotEnd)+';snapshot()', {groups:[group],draftPhotoTextSnapshot});
  assert.equal(result[0].existing,id);
  assert.deepEqual({...result[0].canonicalByDraft},mapping);
  assert.notEqual(result[0].canonicalByDraft,mapping);

@@ -628,17 +628,24 @@ try{
   const manifest='talera-v4-work:manifest',prefix='talera-v4-work:';
   const newDraft={id:'completion-proof-draft',existing:'',title:'Completion proof',
    text:'Synthetic completed draft',date:'2026-11-25',tags:[],media:['completion-proof-photo'],
+   photoTextByDraft:{'completion-proof-photo':'Eén foto, eigen tekst.'},
    voice:'',voiceDurationMs:0,voiceCues:[],canonicalByDraft:null,precision:'exact',season:'',dateSource:'photo',dateConfirmed:true,voiceWave:[]};
-  const pending={...newDraft,id:'pending-proof-draft',title:'Still editing',media:['pending-proof-photo']};
+  const pending={...newDraft,id:'pending-proof-draft',title:'Still editing',media:['pending-proof-photo'],
+   photoTextByDraft:{'pending-proof-photo':'Andere fototekst.'}};
   const originalManifest=await mem.blob(manifest)||[];
   await mem.draftWriteRows([[manifest,[...originalManifest,newDraft,pending]],
    [prefix+newDraft.media[0],first],[prefix+pending.media[0],second]]);
   const completion=await mem.save({title:newDraft.title,text:newDraft.text,date:newDraft.date,tags:[]},
    [first],undefined,undefined,newDraft);
+  const savedCaption=await mem.get(completion.id);
+  if(savedCaption?.items[0]?.photoText!=='Eén foto, eigen tekst.'||savedCaption.text!==newDraft.text)
+   throw Error('Per-photo text must survive real placement without changing story text');
   const afterCommit=await mem.blob(manifest);
   const linkedDraft=afterCommit.find(g=>g.id===newDraft.id);
   if(linkedDraft?.existing!==completion.id||linkedDraft.canonicalByDraft?.[newDraft.media[0]]!==completion.items[0].key)
    throw Error('Placement did not atomically record its exact draft-to-story receipt');
+  if(await mem.draftDiscardCompletedEdit({...linkedDraft,photoTextByDraft:{'completion-proof-photo':'Nieuwe tekst in concept'}}))
+   throw Error('An unsaved photo-text edit must never be discarded');
   if(await mem.draftDiscardCompletedEdit({...linkedDraft,text:'Unsaved edit'}))
    throw Error('A changed concept must never be discarded');
   // Exercise the real read path, including malformed redundant length and

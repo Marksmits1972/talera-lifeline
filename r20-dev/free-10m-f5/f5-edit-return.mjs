@@ -191,7 +191,7 @@ export function pristineDraftRemovalPlan(catalog,expected){
 // A resemblance in title/date/photos, missing attachment or unknown field
 // is never sufficient. Unlinked older drafts remain editable.
 export function publishedDraftPairs(draft,story){
- const allowed=new Set(['id','title','text','date','media','voice','voiceCues','tags','voiceDurationMs','existing','canonicalByDraft','precision','season','dateSource','dateConfirmed','voiceWave','manualLocation','photoLocations','photoLocationAutomatic','mediaQualityByDraft']);
+ const allowed=new Set(['id','title','text','date','media','voice','voiceCues','tags','voiceDurationMs','existing','canonicalByDraft','precision','season','dateSource','dateConfirmed','voiceWave','manualLocation','photoLocations','photoLocationAutomatic','mediaQualityByDraft','photoTextByDraft']);
  if(!draft||!story||story.id!==draft.existing||story.source!=='pwa-local'||
     Object.keys(draft).some(k=>!allowed.has(k))||
     typeof draft.title!=='string'||typeof draft.text!=='string'||typeof draft.date!=='string'||
@@ -217,6 +217,8 @@ export function publishedDraftPairs(draft,story){
     Object.keys(draft.canonicalByDraft).length!==ids.length)return null;
  const quality=draft.mediaQualityByDraft;
  if(quality!==undefined&&(!quality||Array.isArray(quality)||typeof quality!=='object'||Object.keys(quality).some(id=>!draft.media.includes(id))))return null;
+ const captions=draft.photoTextByDraft;
+ if(captions!==undefined&&(!captions||Array.isArray(captions)||typeof captions!=='object'||Object.keys(captions).some(id=>!draft.media.includes(id)||typeof captions[id]!=='string')))return null;
  const changes=draft.photoLocations,automatic=draft.photoLocationAutomatic;
  if(automatic!==undefined&&(!automatic||Array.isArray(automatic)||typeof automatic!=='object'||Object.keys(automatic).some(id=>!draft.media.includes(id))||Object.values(automatic).some(v=>!v||!['known','unknown'].includes(v.state)||v.state==='unknown'&&v.reason!==undefined&&!['no-readable-gps','no-place'].includes(v.reason))))return null;
  if(changes!==undefined&&(!changes||Array.isArray(changes)||typeof changes!=='object'||Object.keys(changes).some(id=>!draft.media.includes(id))))return null;
@@ -227,6 +229,9 @@ export function publishedDraftPairs(draft,story){
      typeof item.key!=='string'||!Number.isSafeInteger(item.size)||item.size<1||
      typeof item.mime!=='string'||(i<draft.media.length?!['photo','video'].includes(item.kind):item.kind!=='audio'))return null;
   if(!same(quality?.[draftId]??null,item.mediaQuality??null))return null;
+  if((Object.hasOwn(captions||{},draftId)&&item.kind!=='photo')||
+     (item.photoText!==undefined&&(item.kind!=='photo'||typeof item.photoText!=='string'))||
+     (captions?.[draftId]||'')!==(item.photoText||''))return null;
   if(automatic&&Object.hasOwn(automatic,draftId)){const v=automatic[draftId];if(v.state==='known'&&!same(v.place,item.capturePlace)||v.state==='unknown'&&!item.capturePlace&&item.capturePlaceChecked!==(v.reason===undefined?'v3':'v4-'+v.reason))return null;}
   if(changes&&Object.hasOwn(changes,draftId)&&!same(changes[draftId],item.manualPhotoLocation??null))return null;
   pairs.push({draft:PREFIX+draftId,original:item.key,size:item.size,mime:item.mime});
@@ -297,6 +302,8 @@ export function discardPristineDraftAtomically(db,expected,readLogical,verifiedS
         Object.keys(expected.canonicalByDraft||{}).length!==ids.length||
         ids.some((id,i)=>expected.canonicalByDraft[id]!==original.items[i]?.key||
           !same(expected.mediaQualityByDraft?.[id]??null,original.items[i]?.mediaQuality??null)||
+          (Object.hasOwn(expected.photoTextByDraft||{},id)&&original.items[i]?.kind!=='photo')||
+          (expected.photoTextByDraft?.[id]||'')!==(original.items[i]?.photoText||'')||
           (i<expected.media.length?!['photo','video'].includes(original.items[i]?.kind):original.items[i]?.kind!=='audio')))return;
     }
     const claimed=new Set();

@@ -23,9 +23,27 @@ export function installMemoryLocationStore(html){
  html=exact(html,anchor," applyPhotoLocationInputs(files,input.photoLocations,taleraLocationCountryCodes);\n"+anchor,'PHOTO_INPUTS');
  return html;
 }
+export function draftPhotoTextSnapshot(g){
+  const map=g.photoTextByDraft;
+  if(map===undefined)return {};
+  if(!map||Array.isArray(map)||typeof map!=='object')throw Error('TALERA_INVALID_DRAFT_PHOTO_TEXT');
+  const filtered=Object.fromEntries(g.media.filter(id=>Object.hasOwn(map,id)).map(id=>{
+   if(typeof map[id]!=='string')throw Error('TALERA_INVALID_DRAFT_PHOTO_TEXT');
+   return [id,map[id]];
+  }));
+  return Object.keys(filtered).length?{photoTextByDraft:filtered}:{};
+ }
+function moveDraftPhotoText(source,target,id){
+  if(source===target||!Object.hasOwn(source.photoTextByDraft||{},id))return;
+  const value=source.photoTextByDraft[id];
+  if(typeof value!=='string')throw Error('TALERA_INVALID_DRAFT_PHOTO_TEXT');
+  target.photoTextByDraft={...(target.photoTextByDraft||{}),[id]:value};
+  delete source.photoTextByDraft[id];
+ }
+
 export function installMemoryLocationEditor(html){
  const hook='function workView(){';
- html=exact(html,hook,shared+'\n'+editor+'\n'+hook,'WORK_VIEW');
+ html=exact(html,hook,shared+'\n'+editor+'\n'+draftPhotoTextSnapshot.toString()+'\n'+moveDraftPhotoText.toString()+'\n'+hook,'WORK_VIEW');
  const mount='taleraV16InstallToolbar(g);';
  html=exact(html,mount,mount+"\n mountMemoryLocationEditor({g,anchor:main.querySelector('.talera-tags-v20'),saveDraft,readStory:id=>mem.get(id),getAsset:id=>assets.get(id),inspect:(...args)=>mem.inspectDraftCapturePlace(...args),codes:"+JSON.stringify(codes)+"});",'MOUNT');
  // Optional key absent from existing drafts. Canonical-ID adapter still sees
@@ -37,7 +55,7 @@ export function installMemoryLocationEditor(html){
  const itemBoot="entries.push([id,file]);if(it.kind==='audio')g.voice=id;else g.media.push(id)";
  html=exact(html,itemBoot,"if(it.kind==='photo'&&it.manualPhotoLocation)g.photoLocations={...(g.photoLocations||{}),[id]:it.manualPhotoLocation};"+itemBoot,'LOAD_PHOTO_MANUAL');
  const move="a.media=a.media.filter(id=>id!==media);";
- html=exact(html,move,"moveDraftPhotoLocation(a,b,media);"+move,'MOVE_PHOTO_LOCATION');
+ html=exact(html,move,"moveDraftPhotoLocation(a,b,media);moveDraftPhotoText(a,b,media);"+move,'MOVE_PHOTO_LOCATION');
  const write='mem.save({title,date:g.date,time:';
  html=exact(html,write,"mem.save({photoLocations:draftPhotoInputs(g,id=>assets.get(id)),... (Object.hasOwn(g,'manualLocation')?{manualLocation:g.manualLocation}:{}),title,date:g.date,time:",'PUBLISH');
  // A running optional scan cannot modify the draft receipt while publishing.

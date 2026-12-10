@@ -114,6 +114,8 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await tv.waitForFunction(()=>typeof window.TaleraLibrary?.list==='function');
   assert.equal(await tv.evaluate(()=>window.__taleraTvFrameAuthorized),false);
   assert.deepEqual(await tv.evaluate(()=>window.TaleraLibrary.list()),[]);
+  assert.equal(await tv.evaluate(()=>typeof window.TaleraMemories.updatePhotoText),'undefined');
+  assert.equal(await tv.locator('#talera-present-photo-text-script').count(),0);
   assert.equal((await tv.goto(origin+'/tv')).status(),200);
   await tv.locator('#talera-tv-start').click();
   await tv.locator('#talera-tv-qr').waitFor({state:'visible',timeout:30000});

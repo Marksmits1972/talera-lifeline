@@ -385,6 +385,115 @@ export function prepareLargeVideoFixture(generated,{withAudio=false}={}){
  }
  return {large,size};
 }
+async function measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes,sourceHash,webkit}){
+ const browser=page.context().browser();
+ const cookies=await page.context().cookies(origin);
+ const measure=async compact=>{
+  const ctx=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',serviceWorkers:'block',
+   extraHTTPHeaders:{'x-talera-f5-key':nativeGate}});
+  try{
+   await ctx.addCookies(cookies);
+   const picker=await ctx.newPage();
+   if(compact){
+    await picker.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
+    await picker.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
+    await picker.locator('#talera-video-quality').selectOption('4k');
+    picker.once('dialog',dialog=>dialog.accept());
+    await picker.locator('#talera-compact-storage').selectOption('compact');
+   }
+   await picker.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+   const fileInput=picker.locator('#photoInput');
+   await fileInput.waitFor({state:'attached'});
+   const preference=await picker.evaluate(async()=>{
+    const quality=await import('/__clean/talera-video-quality.mjs');
+    const scope=document.getElementById('talera-memory-store-v1')?.dataset.taleraDatabase;
+    return {video:quality.getVideoQuality(),profile:quality.readMediaImportPreference(scope)?.profile??'maximum'};
+   });
+   assert.deepEqual(preference,compact?{video:'4k',profile:'compact'}:{video:'original',profile:'maximum'});
+   await picker.evaluate(async()=>{
+    const read=async()=>await navigator.storage.estimate().then(value=>value.usage??null).catch(()=>null);
+    const before=await read();
+    let peak=before,samples=0,pending=Promise.resolve();
+    const sample=async()=>{
+     const value=await read();
+     if(value===null)return;
+     samples++;
+     peak=peak===null?value:Math.max(peak,value);
+    };
+    const timer=setInterval(()=>{pending=pending.then(sample)},100);
+    window.__taleraPickerStorageReport=async()=>{
+     clearInterval(timer);
+     await pending;
+     await sample();
+     return {before,peak,samples,after:await read()};
+    };
+   });
+   await fileInput.setInputFiles(input);
+   const name=path.basename(input);
+   let draft=null,lastState=null;
+   for(let attempt=0;attempt<120&&!draft;attempt++){
+    const result=await picker.evaluate(async name=>{
+     const mem=window.TaleraMemories;
+     const draft=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+     const [id,file]=draft.originals.find(([,value])=>value.name===name)??[];
+     const group=draft.catalog.find(group=>group.media.includes(id));
+     if(!file||!group)return {pending:true,names:draft.originals.map(([,value])=>value.name),
+      error:document.getElementById('error')?.textContent?.slice(0,200)};
+     const quality=group.mediaQualityByDraft?.[id];
+     const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
+     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+     const saved=await mem.save({title:'Video storage measurement',date:'2026-11-23',text:'synthetic'},[file]);
+     return {key:saved.items[0].key,hash,draftBytes:file.size,
+      compactSourceBytes:quality?.source.length,compactStoredVerified:quality?await matchesMediaSource(file,quality.stored):false,
+      draftMediaBytes:draft.originals.reduce((sum,[,blob])=>sum+blob.size,0)};
+    },name);
+    if(result.pending){lastState=result;await new Promise(resolve=>setTimeout(resolve,300));}
+    else draft=result;
+   }
+   assert.ok(draft,'Picker draft never became readable: '+JSON.stringify({compact,...lastState}));
+   const usage=await picker.evaluate(()=>window.__taleraPickerStorageReport());
+   await picker.reload({waitUntil:'domcontentloaded'});
+   await picker.waitForFunction(async key=>{
+    const mem=window.TaleraMemories;
+    return typeof mem?.blob==='function'&&Boolean(await mem.blob(key));
+   },draft.key,{timeout:20000,polling:150});
+   const stored=await picker.evaluate(async ({key,hash})=>{
+    const published=await window.TaleraMemories.blob(key);
+    const publishedHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await published.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    const media=await import('/__clean/talera-mediabunny.mjs');
+    const input=new media.Input({source:new media.BlobSource(published),formats:media.ALL_FORMATS});
+    try{
+     const video=await input.getPrimaryVideoTrack();
+     const audio=await input.getAudioTracks();
+     return {publishedBytes:published.size,publishedHash,draftMatchesPublished:hash===publishedHash,
+      width:await video.getDisplayWidth(),height:await video.getDisplayHeight(),color:await video.getColorSpace(),
+      codec:await video.getCodecParameterString(),duration:await input.computeDuration(),
+      audio:await Promise.all(audio.map(async track=>({codec:await track.getCodec(),duration:await track.computeDuration()})))};
+    }finally{input.dispose()}
+   },{key:draft.key,hash:draft.hash});
+   const {key,hash,...draftMetrics}=draft;
+   return {...draftMetrics,...stored,estimatedOriginUsageDuringPicker:usage};
+  }finally{await ctx.close()}
+ };
+ const original=await measure(false);
+ const compact=await measure(true);
+ const marker=webkit?'TALERA_WEBKIT_AVC_PICKER_STORAGE_COMPARISON':'TALERA_CHROMIUM_ACTUAL_PICKER_STORAGE_COMPARISON';
+ console.log(marker,JSON.stringify({sourceBytes,original,compact}));
+ assert.equal(original.publishedHash,sourceHash);
+ assert.equal(original.publishedBytes,sourceBytes);
+ assert.equal(compact.compactSourceBytes,sourceBytes);
+ assert.ok(compact.compactStoredVerified&&compact.publishedBytes<sourceBytes,'Compact picker must store a smaller verified file');
+ for(const result of [original,compact]){
+  assert.ok(result.draftMatchesPublished);
+  assert.equal(result.draftMediaBytes,result.publishedBytes);
+  assert.deepEqual([result.width,result.height],[1440,810]);
+ }
+ assert.deepEqual(compact.color,original.color);
+ assert.deepEqual(compact.audio,original.audio);
+ assert.equal(compact.duration,original.duration);
+ assert.match(compact.codec,/^(avc1|avc3)\./);
+}
+
 export async function verifyVideoQuality({page,origin,generated,sourcePath,priorPhotoKey,webkit,nativeGate}){
  // Observe native optional poster reads from the first actual editor and
  // presentation navigation, including the interval before pagehide.
@@ -509,6 +618,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   '-c:a','aac','-threads','1','-movflags','+faststart',input],{timeout:40000,stdio:'ignore'});
  const bytes=readFileSync(input);
  const beforeHash=createHash('sha256').update(bytes).digest('hex');
+ await measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes:bytes.length,sourceHash:beforeHash,webkit});
  await choose('720',true);
  await page.locator('#taleraV9AddMediaInput').setInputFiles(input);
  const awaitDraft=async count=>{
@@ -547,7 +657,72 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   return {size:f.size,hash,width,height,sourceSize:mediaQuality?.source.length,storedVerified};
  },path.basename(input));
  assert.equal(createHash('sha256').update(readFileSync(input)).digest('hex'),beforeHash,'Source file changed');
- if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);assert.equal(encoded.sourceSize,undefined);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
+ if(encoded.hash===beforeHash){
+  assert.equal(encoded.size,bytes.length);
+  assert.equal(encoded.sourceSize,undefined);
+  console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}));
+  const measure=({name,sameResolution})=>page.evaluate(async ({name,sameResolution})=>{
+   const media=await import('/__clean/talera-mediabunny.mjs');
+   const {optimizeVideo}=await import('/__clean/talera-video-quality.mjs');
+   const draft=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+   const file=draft.originals.find(([,value])=>value.name===name)?.[1];
+   if(!file)throw Error('Missing original synthetic video for encoder probe');
+   const attempts=[],chunks=[];
+   class ProbeTarget extends media.AppendOnlyStreamTarget{
+    constructor(stream){
+     const sink=stream.getWriter();
+     super(new WritableStream({
+      write(bytes){chunks.push(new Blob([bytes]));return sink.write(bytes)},
+      close(){return sink.close()},abort(error){return sink.abort(error)}
+     }));
+    }
+   }
+   const metadata=async blob=>{
+    const input=new media.Input({source:new media.BlobSource(blob),formats:media.ALL_FORMATS});
+    try{
+     const [video,audio,duration]=await Promise.all([input.getPrimaryVideoTrack(),input.getAudioTracks(),input.computeDuration()]);
+     return {duration,width:await video.getDisplayWidth(),height:await video.getDisplayHeight(),
+      color:await video.getColorSpace(),hdr:await video.hasHighDynamicRange(),
+      audio:await Promise.all(audio.map(async track=>({codec:await track.getCodec(),duration:await track.computeDuration()})))};
+    }catch(error){return {error:error.message}}
+    finally{input.dispose()}
+   };
+   const measuredSource=await metadata(file);
+   // The existing 4K preset leaves this fixture's 1440x810 dimensions intact.
+   // Reserve 128 kbit/s of this fixture's budget for audio and container.
+   const targetBitrate=sameResolution?Math.floor(file.size*8/measuredSource.duration*0.70)-128000:null;
+   if(sameResolution&&!Number.isSafeInteger(targetBitrate))throw Error('Missing fixture bitrate');
+   const quality=sameResolution?new media.Quality({bitrate:targetBitrate,bitrateMode:'variable'}):null;
+   const result=await optimizeVideo(file,sameResolution?'4k':'720',{loadMedia:async()=>({
+    ...media,
+    AppendOnlyStreamTarget:ProbeTarget,
+    async canEncodeVideo(codec,config){
+     const supported=await media.canEncodeVideo(codec,quality?{...config,quality}:config);
+     attempts.push({codec,acceleration:config.hardwareAcceleration,supported});
+     return supported;
+    },
+    Conversion:{
+     init(options){
+      return media.Conversion.init(quality?{...options,video:{...options.video,quality}}:options);
+     }
+    }
+   })});
+   const candidate=new Blob(chunks,{type:'video/mp4'});
+   return {engineHasVideoEncoder:typeof globalThis.VideoEncoder==='function',reason:result.reason,
+    status:result.status,sourceBytes:file.size,outputBytes:result.file.size,attempts,targetBitrate,
+    measuredSource,candidateBytes:candidate.size,
+    measuredCandidate:candidate.size?await metadata(candidate):null};
+  },{name,sameResolution});
+  const name=path.basename(input);
+  const probe=await measure({name,sameResolution:false});
+  console.log('TALERA_SMART_STORAGE_VIDEO_ENCODER_PROBE',JSON.stringify({webkit,...probe}));
+  const sameResolution=await measure({name,sameResolution:true});
+  console.log('TALERA_SAME_RESOLUTION_VIDEO_PROBE',JSON.stringify({webkit,...sameResolution}));
+  assert.equal(sameResolution.sourceBytes,probe.sourceBytes);
+  assert.ok(sameResolution.candidateBytes>0,'Same-resolution encoder produced no bytes: '+sameResolution.reason);
+  assert.equal(sameResolution.measuredCandidate.width,probe.measuredSource.width);
+  assert.equal(sameResolution.measuredCandidate.height,probe.measuredSource.height);
+ }
  else{
   assert.ok(encoded.size<bytes.length,'Encoded output must be smaller');
   assert.equal(encoded.sourceSize,bytes.length);

@@ -46,6 +46,8 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
   g.canonicalByDraft=Object.fromEntries(entries.map(([draftId],i)=>[draftId,refs[i]]));
   const quality=entries.flatMap(([draftId],i)=>row.items[i]?.mediaQuality!=null?[[draftId,structuredClone(row.items[i].mediaQuality)]]:[]);
   if(quality.length)g.mediaQualityByDraft=Object.fromEntries(quality);
+  const captions=entries.flatMap(([draftId],i)=>{const item=row.items[i];return item?.kind==='photo'&&typeof item.photoText==='string'&&item.photoText.length?[[draftId,item.photoText]]:[]});
+  if(captions.length)g.photoTextByDraft=Object.fromEntries(captions);
  }
  `;
  const restorePosters=`
@@ -68,7 +70,7 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
  `;
  exact(original,mapping+original+restorePosters,'EDIT_BOOT_MEDIA_MAP');
  exact("voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))",
-  "voiceDurationMs:g.voiceDurationMs||0,existing:g.taleraSavedReceipt?.existing||g.existing||'',canonicalByDraft:(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)?{...(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)}:null,...(g.mediaQualityByDraft?{mediaQualityByDraft:Object.fromEntries(g.media.filter(id=>Object.hasOwn(g.mediaQualityByDraft,id)).map(id=>[id,structuredClone(g.mediaQualityByDraft[id])]))}:{})}))",
+  "voiceDurationMs:g.voiceDurationMs||0,existing:g.taleraSavedReceipt?.existing||g.existing||'',canonicalByDraft:(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)?{...(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)}:null,...(g.mediaQualityByDraft?{mediaQualityByDraft:Object.fromEntries(g.media.filter(id=>Object.hasOwn(g.mediaQualityByDraft,id)).map(id=>[id,structuredClone(g.mediaQualityByDraft[id])]))}:{}),...draftPhotoTextSnapshot(g)}))",
   'DRAFT_CANONICAL_ID_SNAPSHOT');
  // A compact file keeps its source fingerprint even when its draft ID moves
  // to another group. Same-group reordering still uses the original mapping.

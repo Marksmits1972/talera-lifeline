@@ -426,16 +426,24 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   }
   await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
  };
- const choose=async value=>{
+ const choose=async (value,compact=false)=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   const select=page.locator('#talera-video-quality');
   await select.waitFor({state:'visible'});
   assert.deepEqual(await select.locator('option').evaluateAll(v=>v.map(x=>x.value)),['original','4k','1080','720']);
   await select.selectOption(value);
+  const profile=page.locator('#talera-compact-storage');
+  if(compact){
+   if(await profile.inputValue()!=='compact'){
+    page.once('dialog',dialog=>dialog.accept());
+    await profile.selectOption('compact');
+   }
+  }else if(await profile.inputValue()!=='maximum')await profile.selectOption('maximum');
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   assert.equal(await page.locator('#talera-video-quality').inputValue(),value);
+  assert.equal(await page.locator('#talera-compact-storage').inputValue(),compact?'compact':'maximum');
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await openRestoredDraft();
  };
@@ -496,7 +504,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   '-c:a','aac','-threads','1','-movflags','+faststart',input],{timeout:40000,stdio:'ignore'});
  const bytes=readFileSync(input);
  const beforeHash=createHash('sha256').update(bytes).digest('hex');
- await choose('720');
+ await choose('720',true);
  await page.locator('#taleraV9AddMediaInput').setInputFiles(input);
  const awaitDraft=async count=>{
   for(let i=0;i<180;i++){
@@ -520,20 +528,25 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  await awaitDraft(2);
  const encoded=await page.evaluate(async name=>{
   const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-  const f=d.originals.find(([,v])=>v.name===name)?.[1];
+  const [id,f]=d.originals.find(([,v])=>v.name===name)||[];
   if(!f)throw Error('VIDEO_QUALITY_NEW_FILE_MISSING');
+  const mediaQuality=d.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
+  const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
+  const storedVerified=mediaQuality?await matchesMediaSource(f,mediaQuality.stored):false;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
   let width=0,height=0;
   const video=document.createElement('video'),url=URL.createObjectURL(f);
   try{video.muted=true;video.playsInline=true;
    await new Promise(resolve=>{const timer=setTimeout(resolve,15000);video.onloadeddata=()=>{clearTimeout(timer);width=video.videoWidth;height=video.videoHeight;resolve()};video.onerror=()=>{clearTimeout(timer);resolve()};video.src=url;video.load()})
   }finally{video.removeAttribute('src');URL.revokeObjectURL(url)}
-  return {size:f.size,hash,width,height};
+  return {size:f.size,hash,width,height,sourceSize:mediaQuality?.source.length,storedVerified};
  },path.basename(input));
  assert.equal(createHash('sha256').update(readFileSync(input)).digest('hex'),beforeHash,'Source file changed');
- if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
+ if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);assert.equal(encoded.sourceSize,undefined);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
  else{
   assert.ok(encoded.size<bytes.length,'Encoded output must be smaller');
+  assert.equal(encoded.sourceSize,bytes.length);
+  assert.equal(encoded.storedVerified,true);
   assert.deepEqual([encoded.width,encoded.height],[1280,720]);
   console.log('TALERA_VIDEO_QUALITY_ACTUAL_EDITOR_ENCODE_PASS',JSON.stringify({webkit,source:bytes.length,...encoded}));
  }

@@ -180,7 +180,7 @@ async function inspect(media,file){
 // WebCodecs through a pinned local MP4 demux/mux implementation. The output
 // is written in small append-only fragments, not a single growing ArrayBuffer.
 // This is not a guarantee of phone RAM or durable IndexedDB capacity.
-export async function optimizeVideo(file,quality,{onProgress=()=>{},loadMedia=()=>import('/__clean/talera-mediabunny.mjs'),stallMs=90000}={}){
+export async function optimizeVideo(file,quality,{compact=false,onProgress=()=>{},loadMedia=()=>import('/__clean/talera-mediabunny.mjs'),stallMs=90000}={}){
  if(!(file instanceof Blob)||file.size<=0)throw Error('VIDEO_FILE_INVALID');
  if(quality==='original'||!VIDEO_QUALITY_VALUES.includes(quality))return fallback(file,null);
  let original,outputInfo,conversion,output,watch,complete=false;
@@ -193,8 +193,16 @@ export async function optimizeVideo(file,quality,{onProgress=()=>{},loadMedia=()
   // Preserve the original when the available encoder would make a same-size
   // HEVC recording less efficient. Explicit HD selection can still resize SDR.
   const isHevc=/^(hvc1|hev1)/i.test(original.codec||'');
-  const codecs=isHevc&&dims.width===original.width&&dims.height===original.height?['hevc']:['hevc','avc'];
-  const qualityProfile=new media.Quality({quality:'high',bitrateMode:'variable'});
+  const sameResolution=dims.width===original.width&&dims.height===original.height;
+  const compactAvc=compact&&sameResolution;
+  const codecs=compactAvc?['avc']:isHevc&&sameResolution?['hevc']:['hevc','avc'];
+  // This is a target for the encoder. The actual MP4 byte count remains the
+  // acceptance check. Leave room in the compact file for audio and muxing.
+  const bitrate=compactAvc?Math.floor(file.size*8/original.duration*0.70)-128000:null;
+  if(compactAvc&&(!Number.isSafeInteger(bitrate)||bitrate<=0))return fallback(file,'NO_SAVING');
+  const qualityProfile=new media.Quality(bitrate===null
+   ?{quality:'high',bitrateMode:'variable'}
+   :{bitrate,bitrateMode:'variable'});
   let codec=null,hardwareAcceleration='prefer-hardware';
   outer:for(const candidate of codecs)for(const acceleration of ['prefer-hardware','no-preference']){
    if(await timeout(media.canEncodeVideo(candidate,{...dims,quality:qualityProfile,hardwareAcceleration:acceleration}),stallMs,'VIDEO_ENCODER_TIMEOUT')){
@@ -220,7 +228,8 @@ export async function optimizeVideo(file,quality,{onProgress=()=>{},loadMedia=()
   parts.length=0;
   if(!candidate.size||candidate.size>=file.size)return fallback(file,'NO_SAVING');
   outputInfo=await timeout(inspect(media,candidate),stallMs,'VIDEO_VERIFY_TIMEOUT');
-  if(outputInfo.hdr||outputInfo.width!==dims.width||outputInfo.height!==dims.height||
+  if(outputInfo.hdr||(compactAvc&&!/^avc[13]\./i.test(outputInfo.codec||''))||
+     outputInfo.width!==dims.width||outputInfo.height!==dims.height||
      !closeEnough(original.duration,outputInfo.duration)||original.audioCount!==outputInfo.audioCount||
      !sameColor(original.color,outputInfo.color)||
      original.audioInfo.some((a,i)=>a.codec!==outputInfo.audioInfo[i].codec||!closeEnough(a.duration,outputInfo.audioInfo[i].duration)))

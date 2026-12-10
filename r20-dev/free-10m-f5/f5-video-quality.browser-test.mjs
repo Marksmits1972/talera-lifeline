@@ -395,30 +395,6 @@ async function measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes
    await ctx.addCookies(cookies);
    const picker=await ctx.newPage();
    if(compact){
-    const moduleUrl=origin+'/__clean/talera-video-quality.mjs';
-    const response=await ctx.request.get(moduleUrl);
-    assert.ok(response.ok(),'Could not read the packaged optimizer');
-    const source=await response.text();
-    await picker.route(moduleUrl,async route=>{
-     const quality="new media.Quality({quality:'high',bitrateMode:'variable'})";
-     assert.equal(source.split(quality).length,2,'Optimizer quality setting changed');
-     // Reuse the bitrate from the successful same-resolution encoder probe.
-     let instrumented=source.replace(quality,
-      "new media.Quality({bitrate:Math.floor(file.size*8/original.duration*0.70)-128000,bitrateMode:'variable'})");
-     if(webkit){
-      const codecs=instrumented.match(/const codecs=[^\n]+;/g);
-      assert.equal(codecs?.length,1,'Optimizer codec selection changed');
-      instrumented=instrumented.replace(codecs[0],"const codecs=['avc'];");
-     }
-     const fallback="const fallback=(file,reason)=>({file,status:'original',reason});";
-     const candidate="  if(!candidate.size||candidate.size>=file.size)";
-     assert.equal(instrumented.split(fallback).length,2,'Optimizer fallback changed');
-     assert.equal(instrumented.split(candidate).length,2,'Optimizer candidate size check changed');
-     instrumented=instrumented.replace(fallback,
-      "const fallback=(file,reason)=>{globalThis.__taleraAvcProbeReason=reason;return {file,status:'original',reason}};")
-      .replace(candidate,"  globalThis.__taleraAvcProbeCandidateBytes=candidate.size;\n"+candidate);
-     await route.fulfill({status:200,contentType:'text/javascript; charset=utf-8',body:instrumented});
-    });
     await picker.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
     await picker.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
     await picker.locator('#talera-video-quality').selectOption('4k');
@@ -476,10 +452,6 @@ async function measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes
    }
    assert.ok(draft,'Picker draft never became readable: '+JSON.stringify({compact,...lastState}));
    const usage=await picker.evaluate(()=>window.__taleraPickerStorageReport());
-   const encoderProbe=compact?await picker.evaluate(()=>({
-    candidateBytes:globalThis.__taleraAvcProbeCandidateBytes??null,
-    fallback:globalThis.__taleraAvcProbeReason??null
-   })):null;
    await picker.reload({waitUntil:'domcontentloaded'});
    await picker.waitForFunction(async key=>{
     const mem=window.TaleraMemories;
@@ -500,7 +472,7 @@ async function measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes
     }finally{input.dispose()}
    },{key:draft.key,hash:draft.hash});
    const {key,hash,...draftMetrics}=draft;
-   return {...draftMetrics,...stored,encoderProbe,estimatedOriginUsageDuringPicker:usage};
+   return {...draftMetrics,...stored,estimatedOriginUsageDuringPicker:usage};
   }finally{await ctx.close()}
  };
  const original=await measure(false);
@@ -509,14 +481,8 @@ async function measureAvcPickerStorage({page,origin,nativeGate,input,sourceBytes
  console.log(marker,JSON.stringify({sourceBytes,original,compact}));
  assert.equal(original.publishedHash,sourceHash);
  assert.equal(original.publishedBytes,sourceBytes);
- if(webkit&&compact.publishedHash===sourceHash){
-  assert.ok(compact.encoderProbe.fallback,'WebKit must report why the AVC result was rejected');
-  assert.equal(compact.publishedBytes,sourceBytes);
-  assert.equal(compact.compactSourceBytes,undefined);
- }else{
-  assert.equal(compact.compactSourceBytes,sourceBytes);
-  assert.ok(compact.compactStoredVerified&&compact.publishedBytes<sourceBytes,'Compact picker must store a smaller verified file');
- }
+ assert.equal(compact.compactSourceBytes,sourceBytes);
+ assert.ok(compact.compactStoredVerified&&compact.publishedBytes<sourceBytes,'Compact picker must store a smaller verified file');
  for(const result of [original,compact]){
   assert.ok(result.draftMatchesPublished);
   assert.equal(result.draftMediaBytes,result.publishedBytes);

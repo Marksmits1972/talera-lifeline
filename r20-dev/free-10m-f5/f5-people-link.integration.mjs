@@ -300,7 +300,9 @@ try{
    await ownerPage.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory()?.storyId===id&&!window.__taleraTimelineRuntime.currentMemory()._photoLoading,original.id,{timeout:25000});
    await ownerPage.waitForFunction(account=>window.__taleraMoreMenu?.state()?.accountId===account,a.id,{timeout:20000});
    const presentationPeople=await openPeople(ownerPage);
-   await presentationPeople.getByRole('button',{name:'Deel herinnering',exact:true}).click();
+   const shareMemoryButton=presentationPeople.getByRole('button',{name:'Deel herinnering',exact:true});
+   await ownerPage.waitForFunction(()=>{const b=document.querySelector('#talera-clean-social');const m=window.__taleraTimelineRuntime?.currentMemory();const state=window.__taleraCleanSocial?.motionState?.();return b&&!b.hidden&&state?.moving===false&&String(state.settledMemoryId)===String(m?.id)&&b.dataset.memoryId===String(m?.id)},{},{timeout:20000});
+   await shareMemoryButton.click();
    await ownerPage.locator('#talera-clean-panel [data-action="internal-route"]').click({timeout:15000});
    const sendPanel=ownerPage.locator('#talera-clean-panel');
    const check=sendPanel.getByRole('checkbox',{name:/Synthetic relative/});await check.waitFor({timeout:15000});

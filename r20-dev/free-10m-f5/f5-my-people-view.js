@@ -2,7 +2,7 @@
 // No contact details pass into markup, requests, globals, logs or URLs.
 let taleraPeoplePanel=null;
 function taleraClearPeopleView(){
- if(taleraPeoplePanel){taleraPeoplePanel.root.replaceChildren();taleraPeoplePanel.root.remove();taleraPeoplePanel=null}
+ if(taleraPeoplePanel){taleraPeoplePanel.shareObserver?.disconnect();taleraPeoplePanel.root.replaceChildren();taleraPeoplePanel.root.remove();taleraPeoplePanel=null}
 }
 function taleraRenderPeopleView(){
  const mount=document.getElementById('talera-my-people-mount');
@@ -242,13 +242,30 @@ function taleraRenderPeopleView(){
  }
  // From an active saved presentation use the SAME existing share control.
  // It still chooses recipients and verifies permissions; opening is not sending.
- const shareControl=()=>window.location?.pathname==='/present'&&
-  window.__taleraTimelineRuntime?.currentMemory()?.storyId&&
-  !window.__taleraTimelineRuntime.currentMemory()._taleraReceived&&
-  document.querySelector?.('#talera-clean-social [data-action="share"]');
- if(shareControl())overview.insertBefore(button(t('menu.people.share1'),()=>{
-  const existing=shareControl();if(existing){close();existing.click()}
- },'primary'),actions);
+ const shareControl=()=>{
+  const memory=window.__taleraTimelineRuntime?.currentMemory();
+  return window.location?.pathname==='/present'&&memory?.storyId&&!memory._taleraReceived&&
+   document.querySelector?.('#talera-clean-social [data-action="share"]');
+ };
+ if(shareControl()){
+  const bar=shareControl().closest('#talera-clean-social');
+  const readyShare=()=>{
+   const existing=shareControl(),memory=window.__taleraTimelineRuntime?.currentMemory();
+   const motion=window.__taleraCleanSocial?.motionState?.();
+   return current()&&existing?.closest('#talera-clean-social')===bar&&!bar.hidden&&
+    motion?.moving===false&&String(motion.settledMemoryId)===String(memory?.id)&&
+    bar.dataset.memoryId===String(memory?.id)&&!existing.disabled?existing:null;
+  };
+  const action=button(t('menu.people.share1'),()=>{
+   const existing=readyShare();if(!existing)return;
+   close();existing.click();
+  },'primary');
+  const sync=()=>{action.disabled=!readyShare()};
+  overview.insertBefore(action,actions);
+  panel.shareObserver=new MutationObserver(sync);
+  panel.shareObserver.observe(bar,{attributes:true,attributeFilter:['data-motion','data-memory-id','hidden']});
+  sync();
+ }
  actions.append(button(tr('add'),()=>showForm(null),'secondary'),button(tr('joinInvite'),showJoin));
  // Browser Contacts Picker is optional and requests only user-selected fields.
  if(window.isSecureContext&&typeof navigator.contacts?.select==='function'){

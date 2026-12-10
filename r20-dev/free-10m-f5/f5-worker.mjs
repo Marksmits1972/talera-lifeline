@@ -396,7 +396,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-UCGPlstFYVTrO1KKC3rdWn5nYRRVmQc+0TmxtUIseFI='",
-  "'sha256-fWIEhKwEPXV2/2aPKj9bBziWO6SH9VVemyXoiGVPuRI='",
+  "'sha256-gNGNAbqOmnwZ2QdYbKn+RvuRycmpZ9swioige4WQiEA='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -406,8 +406,8 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-m66Nx6ZmE+mraryd958WQkJJuPXotUA0WNggMLO88FU='",
-  "'sha256-C05oS9eZnaB+9zHc+Z52CAh9X3q6qHoQl7NPNxq8AZc='",
+  "'sha256-mabKZQMSW++kV57P1fjchQA99FWMlUs7rrNVPtxga6w='",
+  "'sha256-DdcrGbPPeriOVTWOmbHoZA++Zdm67HBKAd+79ooIqrs='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -1149,7 +1149,8 @@ async function publicWhatsAppMemory(request,env){
  if(!asset||!env.ASSETS)return deny(503,'Originele TALERA-presentatie ontbreekt');
  const original=await env.ASSETS.fetch(new Request(new URL(asset,u.origin)));
  if(!original.ok)return deny(503,'Originele TALERA-presentatie niet bereikbaar');
- const guest=renderOriginalTaleraShare(await original.text(),content,u.pathname,m[1],previewMeta);
+ const guestSource=(await original.text()).replace(/<script id="talera-present-photo-text-script">[\s\S]*?<\/script>/,'');
+ const guest=renderOriginalTaleraShare(guestSource,content,u.pathname,m[1],previewMeta);
  const prepared=await assetizeHtml(guest,new Set([...approvedAssets,...languageAssets]));
  return new Response(prepared.html,{status:200,headers:{
   'content-type':'text/html; charset=utf-8',

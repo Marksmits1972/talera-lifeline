@@ -279,7 +279,10 @@ test('reopening mixed photo/video uses the existing poster under the exact canon
  const source=`talera-memory-store-v1
 const file=new File([f],it.name||'herinnering',{type:it.mime||f.type}),id=uid();
 if(entries.length)await writeFiles(entries);entries.forEach(([id,f])=>assets.set(id,f));
-voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))`;
+voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))
+function fixtureMove(a,b,media,before){
+ a.media=a.media.filter(id=>id!==media);const i=before?b.media.indexOf(before):-1;b.media.splice(i<0?b.media.length:i,0,media);
+}`;
  const changed=retainEditorCanonicalMediaIds(source);
  const injected=changed.slice(changed.indexOf('if(g.existing)'),changed.indexOf('voiceDurationMs:'));
  const run=new Function('g','row','entries','writeFiles','assets','mem','previewBlobs','Image','return (async()=>{'+injected+'})()');

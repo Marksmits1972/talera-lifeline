@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {getVideoQuality,setVideoQuality,videoDimensions,checkVideoStorage,optimizeVideo,videoQualityStrings,VIDEO_QUALITY_VALUES} from './f5-video-quality.mjs';
+import {prepareCompactMediaImport,getVideoQuality,setVideoQuality,videoDimensions,checkVideoStorage,optimizeVideo,videoQualityStrings,VIDEO_QUALITY_VALUES} from './f5-video-quality.mjs';
 test('device-local explicit preference; legacy original is unchanged',()=>{
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)};
  assert.equal(getVideoQuality(storage),'original');
@@ -112,4 +112,33 @@ test('actual generated social controller aborts background reads on exit, never 
   ctl.select('local-third');mode='error';assert.equal(await ctl.load('local-third'),null);
   assert.equal(ctl.current().status,'error');assert.equal(ctl.current().error,'real access error');
  }finally{ctl.dispose()}
+});
+
+
+test('compact import stops hashing after the active chunk on cancellation or scope change',async()=>{
+ for(const boundary of ['source','stored'])for(const action of ['cancel','account-switch']){
+  const controller=new AbortController();
+  let scope='original-scope', reads=0, optimizerCalls=0;
+  const tracked=(name)=>new class extends File{
+   slice(...args){
+    const part=super.slice(...args);
+    const read=part.arrayBuffer.bind(part);
+    part.arrayBuffer=async()=>{
+     reads++;
+     if(action==='cancel')controller.abort();
+     else scope='different-scope';
+     return read();
+    };
+    return part;
+   }
+  }([new Uint8Array(8*1024*1024+1)],name,{type:'video/mp4'});
+  const source=boundary==='source'?tracked('source.mp4'):new File([new Uint8Array(12*1024*1024)],'source.mp4',{type:'video/mp4'});
+  await assert.rejects(prepareCompactMediaImport(source,{
+   kind:'video',preference:{profile:'compact',scope,consentVersion:1},activeScope:scope,getActiveScope:()=>scope,signal:controller.signal,
+   optimize:async()=>{optimizerCalls++;return {status:'optimized',file:tracked('stored.mp4')}},
+   verifyCandidate:async()=>true
+  }),action==='cancel'?{name:'AbortError'}:{message:'MEDIA_IMPORT_SCOPE_CHANGED'});
+  assert.equal(reads,1);
+  assert.equal(optimizerCalls,boundary==='source'?0:1);
+ }
 });

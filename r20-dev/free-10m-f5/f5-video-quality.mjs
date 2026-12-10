@@ -53,11 +53,15 @@ async function fingerprintChunk(blob,offset){
  const hash=await crypto.subtle.digest('SHA-256',bytes);
  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
-export async function fingerprintMediaSource(file){
+export async function fingerprintMediaSource(file,check=()=>{}){
  if(!(file instanceof Blob)||!Number.isSafeInteger(file.size)||file.size<=0||
   Math.ceil(file.size/SOURCE_FINGERPRINT_CHUNK_BYTES)>SOURCE_FINGERPRINT_MAX_CHUNKS)throw Error('MEDIA_SOURCE_INVALID');
  const sha256Chunks=[];
- for(let offset=0;offset<file.size;offset+=SOURCE_FINGERPRINT_CHUNK_BYTES)sha256Chunks.push(await fingerprintChunk(file,offset));
+ check();
+ for(let offset=0;offset<file.size;offset+=SOURCE_FINGERPRINT_CHUNK_BYTES){
+  sha256Chunks.push(await fingerprintChunk(file,offset));
+  check();
+ }
  return {version:1,length:file.size,sha256Chunks};
 }
 export async function matchesMediaSource(file,expected){
@@ -83,14 +87,14 @@ export async function prepareCompactMediaImport(source,{kind,preference,activeSc
  if(resolveMediaImportProfile(preference,activeScope)!=='compact'||!['photo','video'].includes(kind))return original(null);
  if(typeof optimize!=='function'||typeof verifyCandidate!=='function')return original('MEDIA_OPTIMIZER_UNAVAILABLE');
  try{
-  const sourceFingerprint=await fingerprintMediaSource(source);check();
+  const sourceFingerprint=await fingerprintMediaSource(source,check);
   const result=await optimize(source);check();
   const file=result?.file;
   if(result?.status!=='optimized')return original(result?.reason||'MEDIA_OPTIMIZATION_UNAVAILABLE');
   if(!(file instanceof File)||!file.size||file.size>=source.size||!file.type.startsWith(kind==='photo'?'image/':'video/'))return original('MEDIA_CANDIDATE_INVALID');
   if(await verifyCandidate(source,file,kind)!==true){check();return original('MEDIA_CANDIDATE_UNVERIFIED')}
   check();
-  const storedFingerprint=await fingerprintMediaSource(file);check();
+  const storedFingerprint=await fingerprintMediaSource(file,check);
   return {file,status:'optimized',reason:null,mediaQuality:{version:1,profile:'compact',source:sourceFingerprint,stored:storedFingerprint}};
  }catch(error){
   // Account change and cancellation abort import, not an original-file fallback.

@@ -158,7 +158,13 @@ try{
    const readerOwn=await ownRecord(readerPage,'Reader owns this separate story '+nonce);
    const openPeople=async pg=>{
     await pg.evaluate(()=>window.__taleraMoreMenu.open('people'));
-    const panel=pg.locator('[data-talera-people]');await panel.waitFor({timeout:12000});return panel;
+    const panel=pg.locator('[data-talera-people]');await panel.waitFor({timeout:12000});
+    assert.equal(await panel.locator('[data-people-overview]').isVisible(),true);
+    assert.equal(await panel.locator('[data-people-editor]').isVisible(),false);
+    assert.equal(await panel.locator('[data-people-field]').count(),0);
+    const order=await panel.evaluate(root=>!!(root.querySelector('[data-people-list]').compareDocumentPosition(root.querySelector('[data-people-actions]'))&Node.DOCUMENT_POSITION_FOLLOWING));
+    assert.ok(order,'Contacts precede contact administration');
+    return panel;
    };
    // Two actual browser contexts are open. Make the same foreground switch
    // a real user makes before using the local contact form. No forced clicks.
@@ -177,7 +183,21 @@ try{
     window.__taleraSyntheticContactTrace=trace;
    });
    await ownerPeople.getByRole('button',{name:'Contact toevoegen',exact:true}).click();
+   assert.equal(await ownerPeople.locator('[data-people-overview]').isVisible(),false);
+   assert.equal(await ownerPeople.locator('[data-people-editor]').isVisible(),true);
    await ownerPeople.locator('[data-people-field="name"]').fill('Synthetic relative');
+   // Exercise the existing menu's same-language refresh while editing.
+   // No test-only application hooks or DOM writes to form values.
+   const nameFocus=await ownerPeople.locator('[data-people-field="name"]').evaluate(field=>{
+    field.focus();field.setSelectionRange(3,8);
+    document.dispatchEvent(new CustomEvent('talera:languagechange'));
+    return {same:document.querySelector('[data-people-field="name"]')===field,
+     value:field.value==='Synthetic relative',focused:document.activeElement===field,
+     selection:field.selectionStart===3&&field.selectionEnd===8};
+   });
+   assert.deepEqual(nameFocus,{same:true,value:true,focused:true,selection:true},
+    'Same-account menu refresh must preserve the real contact input');
+   console.log('TALERA_PEOPLE_ACTIVE_FORM_REFRESH_PRESERVES_FOCUS_PASS',process.env.TALERA_PEOPLE_UI_BROWSER);
    await ownerPeople.locator('[data-people-field="phone"]').fill('+31600000123');
    const contactBefore=await ownerPage.evaluate(()=>({
     nameMatches:document.querySelector('[data-people-field="name"]')?.value==='Synthetic relative',
@@ -222,6 +242,20 @@ try{
     throw error;
    }
    console.log('TALERA_PEOPLE_LOCAL_CONTACT_VISIBLE_PASS',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,before:contactBefore}));
+   assert.equal(await ownerPeople.locator('[data-people-editor]').isVisible(),false);
+   assert.equal(await ownerPeople.locator('[data-people-management]').count(),0);
+   await ownerPeople.locator('[data-people-contact]').first().locator('[data-people-manage]').click();
+   for(const width of [320,390,430]){
+    await ownerPage.setViewportSize({width,height:844});
+    const bounds=await ownerPeople.evaluate(root=>{
+     const panel=root.closest('.panel'),rect=panel.getBoundingClientRect();
+     const children=[...root.querySelectorAll('button,input,textarea,select,[data-people-contact]')].filter(n=>n.getClientRects().length);
+     return {viewport:document.documentElement.clientWidth,left:rect.left,right:rect.right,
+      horizontal:root.scrollWidth<=root.clientWidth+1&&children.every(n=>{const r=n.getBoundingClientRect();return r.left>=rect.left-1&&r.right<=rect.right+1})};
+    });
+    assert.ok(bounds.left>=-1&&bounds.right<=bounds.viewport+1&&bounds.horizontal,JSON.stringify({width,bounds}));
+   }
+   await ownerPage.setViewportSize({width:390,height:844});
    await ownerPeople.getByRole('button',{name:'TALERA koppelen',exact:true}).click();
    await ownerPeople.getByRole('button',{name:'Uitnodiging maken',exact:true}).click();
    const invite=ownerPeople.locator('textarea[readonly]');
@@ -229,8 +263,25 @@ try{
    await readerPage.bringToFront();
    const readerPeople=await openPeople(readerPage);
    await readerPeople.getByRole('button',{name:'Uitnodiging ontvangen',exact:true}).click();
-   await readerPeople.locator('textarea:not([readonly])').fill(invitation);
+   const readerInvite=readerPeople.locator('textarea:not([readonly])');
+   await readerInvite.fill(invitation);
+   const inviteFocus=await readerInvite.evaluate((field,expected)=>{
+    field.focus();
+    document.dispatchEvent(new CustomEvent('talera:languagechange'));
+    return {same:document.querySelector('[data-talera-people] textarea:not([readonly])')===field,
+     value:field.value===expected,focused:document.activeElement===field};
+   },invitation);
+   assert.deepEqual(inviteFocus,{same:true,value:true,focused:true},
+    'Same-account menu refresh must preserve the complete invitation');
+   const claimRequest=readerPage.waitForRequest(req=>{
+    if(new URL(req.url()).pathname!=='/api/people/link')return false;
+    try{return req.postDataJSON()?.action==='claim'}catch{return false}
+   });
+
    await readerPeople.getByRole('button',{name:'Uitnodiging accepteren',exact:true}).click();
+   const submittedClaim=await claimRequest;
+   assert.ok(submittedClaim.postDataJSON()?.invitation===invitation,'Submitted invitation differs from original');
+   assert.ok(submittedClaim.headers()['x-talera-expected-account']===b.id,'Expected account guard differs');
    const confirmation=readerPeople.locator('textarea[readonly]');
    try{await confirmation.waitFor({timeout:15000})}catch(error){
     console.log('TALERA_PEOPLE_CLAIM_TIMEOUT_DIAGNOSTIC',JSON.stringify({engine:process.env.TALERA_PEOPLE_UI_BROWSER,owner:linkTraces.get(ownerPage),reader:linkTraces.get(readerPage),readerReadonly:await confirmation.count(),readerEditable:await readerPeople.locator('textarea:not([readonly])').count(),acceptButtonDisabled:await readerPeople.getByRole('button',{name:'Uitnodiging accepteren',exact:true}).isDisabled({timeout:1000}).catch(()=>null)}));
@@ -248,7 +299,8 @@ try{
    assert.equal(presentation.status(),200);
    await ownerPage.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory()?.storyId===id&&!window.__taleraTimelineRuntime.currentMemory()._photoLoading,original.id,{timeout:25000});
    await ownerPage.waitForFunction(account=>window.__taleraMoreMenu?.state()?.accountId===account,a.id,{timeout:20000});
-   await ownerPage.locator('#talera-clean-social [data-action="share"]').click();
+   const presentationPeople=await openPeople(ownerPage);
+   await presentationPeople.getByRole('button',{name:'Deel herinnering',exact:true}).click();
    await ownerPage.locator('#talera-clean-panel [data-action="internal-route"]').click({timeout:15000});
    const sendPanel=ownerPage.locator('#talera-clean-panel');
    const check=sendPanel.getByRole('checkbox',{name:/Synthetic relative/});await check.waitFor({timeout:15000});

@@ -9,16 +9,25 @@ function taleraRenderPeopleView(){
  if(state.view!=='people'||!state.open||!state.account||!mount){taleraClearPeopleView();return}
  const account=state.account.id,epoch=authEpoch,language=window.TaleraI18n.language;
  if(taleraPeoplePanel?.account===account&&taleraPeoplePanel.epoch===epoch&&taleraPeoplePanel.language===language){
-  mount.append(taleraPeoplePanel.root);return;
+  if(taleraPeoplePanel.root.parentNode!==mount)mount.append(taleraPeoplePanel.root);return;
  }
  taleraClearPeopleView();
  const root=document.createElement('div');
  root.dataset.taleraPeople='true';
+ // The sheet's contents must never contribute an intrinsic width wider than its viewport.
+ mount.style.cssText='width:100%;max-width:100%;min-width:0;box-sizing:border-box';
+ root.style.cssText='width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere';
  const panel={root,account,epoch,language};taleraPeoplePanel=panel;mount.append(root);
  const current=()=>taleraPeoplePanel===panel&&state.open&&state.view==='people'&&authEpoch===epoch&&state.account?.id===account;
  const peopleKeys=Object.freeze({title:'menu.people.title',localNotice:'menu.people.localNotice',signInTitle:'menu.people.signInTitle',signInHint:'menu.people.signInHint',signInAction:'menu.people.signInAction',contacts:'menu.people.contacts',empty:'menu.people.empty',add:'menu.people.add',edit:'menu.people.edit',remove:'menu.people.remove',name:'menu.people.name',phone:'menu.people.phone',phoneHint:'menu.people.phoneHint',save:'menu.people.save',cancel:'menu.people.cancel',whatsapp:'menu.people.whatsapp',notLinked:'menu.people.notLinked',favorite:'menu.people.favorite',unfavorite:'menu.people.unfavorite',confirmRemove:'menu.people.confirmRemove',removed:'menu.people.removed',saved:'menu.people.saved',pick:'menu.people.pick',vcard:'menu.people.vcard',vcardHint:'menu.people.vcardHint',review:'menu.people.review',reviewHint:'menu.people.reviewHint',search:'menu.people.search',phoneFor:'menu.people.phoneFor',noPhone:'menu.people.noPhone',addSelected:'menu.people.addSelected',chooseAtLeastOne:'menu.people.chooseAtLeastOne',importResult:'menu.people.importResult',noImport:'menu.people.noImport',pickerUnavailable:'menu.people.pickerUnavailable',fileInvalid:'menu.people.fileInvalid',nameInvalid:'menu.people.nameInvalid',phoneInvalid:'menu.people.phoneInvalid',duplicate:'menu.people.duplicate',storageError:'menu.people.storageError',linked:'menu.people.linked',linkContact:'menu.people.linkContact',joinInvite:'menu.people.joinInvite',inviteTitle:'menu.people.inviteTitle',makeInvite:'menu.people.makeInvite',inviteHint:'menu.people.inviteHint',inviteReady:'menu.people.inviteReady',copy:'menu.people.copy',copied:'menu.people.copied',claim:'menu.people.claim',claimHint:'menu.people.claimHint',claimReady:'menu.people.claimReady',confirm:'menu.people.confirm',confirmHint:'menu.people.confirmHint',confirmed:'menu.people.confirmed',unlink:'menu.people.unlink',unlinkConfirm:'menu.people.unlinkConfirm',unlinked:'menu.people.unlinked',linkError:'menu.people.linkError',unverified:'menu.people.unverified',inbound:'menu.people.inbound',inboundHint:'menu.people.inboundHint',block:'menu.people.block',unblock:'menu.people.unblock',blocked:'menu.people.blocked',more:'menu.people.more',invitePlaceholder:'menu.people.invitePlaceholder',confirmPlaceholder:'menu.people.confirmPlaceholder',close:'menu.people.close',copyError:'menu.people.copyError',reviewIdentity:'menu.people.reviewIdentity'});
  const tr=(key,params)=>t(peopleKeys[key],params);
- const el=(tag,text='',className='')=>{const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node};
+ const el=(tag,text='',className='')=>{
+  const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;
+  node.style.minWidth='0';node.style.maxWidth='100%';node.style.boxSizing='border-box';
+  if(['input','textarea','select'].includes(tag))node.style.fontSize='max(16px, 1em)';
+  if(tag==='button'){node.style.whiteSpace='normal';node.style.overflowWrap='anywhere'}
+  return node;
+ };
  const button=(label,fn,cls='secondary')=>{
   const b=el('button',label,cls);b.type='button';
   b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(current())void fn()});return b;
@@ -29,12 +38,20 @@ function taleraRenderPeopleView(){
  };
  const fail=e=>note(({PEOPLE_LINK_ERROR:'linkError',NAME_INVALID:'nameInvalid',PHONE_INVALID:'phoneInvalid',CONTACT_DUPLICATE:'duplicate',VCARD_INVALID:'fileInvalid'})[e?.message]||'storageError',{},true);
  const use=async fn=>{const db=await openPeopleStore(account,{isCurrent:current});try{return await fn(db)}finally{db.close()}};
- const titleBox=el('div','','info');
- titleBox.append(el('strong',tr('title')),el('p',tr('localNotice'),'meta'));
+ const overview=el('div'),titleBox=el('div','','info');
+ overview.dataset.peopleOverview='true';
+ titleBox.append(el('p',tr('localNotice'),'meta'));
  const actions=el('div','','info'),editor=el('div','','info'),importArea=el('div','','info'),list=el('div','','info');
- editor.hidden=true;importArea.hidden=true;
- root.append(titleBox,actions,message,editor,importArea,list);
- let rows=[],busy=false,linked=new Set(),verified=new Set(),refreshGeneration=0;
+ list.dataset.peopleList='true';actions.dataset.peopleActions='true';editor.dataset.peopleEditor='true';
+ root.append(message,overview,editor,importArea);
+ overview.append(list,actions,titleBox);
+ const showMode=mode=>{
+  for(const [section,key] of [[overview,'overview'],[editor,'editor'],[importArea,'import']]){
+   section.hidden=key!==mode;section.style.display=section.hidden?'none':'';
+  }
+ };
+ showMode('overview');
+ let rows=[],busy=false,linked=new Set(),verified=new Set(),refreshGeneration=0,expandedContact=null;
  const safe=async fn=>{
   if(busy||!current())return;busy=true;
   try{await fn()}catch(e){if(current())fail(e)}finally{busy=false}
@@ -59,9 +76,9 @@ function taleraRenderPeopleView(){
   try{await navigator.clipboard.writeText(field.value);note('copied')}
   catch{if(current()){field.focus();field.select();note('copyError',{},true)}}
  });
- const dismiss=()=>{editor.hidden=true;editor.replaceChildren()};
+ const dismiss=()=>{editor.replaceChildren();expandedContact=null;showMode('overview');renderList()};
  const openEditor=(key,params={})=>{
-  editor.replaceChildren(el('strong',tr(key,params)));editor.hidden=false;importArea.hidden=true;importArea.replaceChildren();
+  editor.replaceChildren(el('strong',tr(key,params)));importArea.replaceChildren();showMode('editor');
  };
  function showLink(contact){
   openEditor('inviteTitle',{name:contact.name});
@@ -95,7 +112,7 @@ function taleraRenderPeopleView(){
    editor.append(copyCode(reply),button(tr('close'),dismiss));
   }),'primary'),button(tr('close'),dismiss));
  }
- const inbound=el('div','','info');inbound.hidden=true;root.append(inbound);
+ const inbound=el('div','','info');inbound.hidden=true;overview.append(inbound);
  async function loadInbound(after=null){
   if(!current())return;
   const data=await rpc({action:'inbound-list',after});
@@ -113,7 +130,7 @@ function taleraRenderPeopleView(){
  }
  const showForm=contact=>{
   if(!current()||busy)return;
-  const editId=contact?.id||null;editor.replaceChildren();editor.hidden=false;importArea.hidden=true;importArea.replaceChildren();
+  const editId=contact?.id||null;editor.replaceChildren();importArea.replaceChildren();showMode('editor');
   editor.append(el('strong',tr(editId?'edit':'add')));
   const nameLabel=el('label',tr('name')),name=el('input');name.type='text';name.required=true;name.maxLength=120;name.autocomplete='off';name.value=contact?.name||'';name.dataset.peopleField='name';nameLabel.append(name);
   const phoneLabel=el('label',tr('phone')),phone=el('input');phone.type='tel';phone.maxLength=50;phone.autocomplete='off';phone.value=contact?.phone||'';phone.dataset.peopleField='phone';phoneLabel.append(phone);
@@ -125,8 +142,8 @@ function taleraRenderPeopleView(){
     const result=await use(db=>db.add([data]));
     if(!result[0].added){note('duplicate',{},true);return}
    }
-   if(!current())return;editor.hidden=true;editor.replaceChildren();note('saved');await refresh({waitForLinks:false});
-  }),'primary'),button(tr('cancel'),()=>{editor.hidden=true;editor.replaceChildren()}));
+   if(!current())return;dismiss();note('saved');await refresh({waitForLinks:false});
+  }),'primary'),button(tr('cancel'),dismiss));
   name.focus();
  };
  function renderList(){
@@ -134,9 +151,13 @@ function taleraRenderPeopleView(){
   if(!rows.length){list.append(el('p',tr('empty'),'empty-note'));return}
   for(const c of rows){
    const row=el('div','','status-line'),label=el('span');
+   row.dataset.peopleContact='true';
+   row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-width:0;max-width:100%;box-sizing:border-box';
+   label.style.cssText='display:block;min-width:0;max-width:100%;overflow-wrap:anywhere';
    label.append(el('strong',c.name),el('small',linked.has(c.id)?tr('linked'):c.pairingApiUsed&&!verified.has(c.id)?tr('unverified'):c.phone?tr('whatsapp')+' · '+c.phone:tr('notLinked')));
    row.append(label);
-   const controls=el('span');controls.style.cssText='display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end';
+   const controls=el('div');controls.style.cssText='grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;max-width:100%';
+   controls.dataset.peopleManagement='true';
    // A favorite is strictly local. Do not make the user wait for, or restart,
    // the unrelated verified-link status read after saving a contact.
    const star=button(c.favorite?'★':'☆',()=>safe(async()=>{
@@ -155,7 +176,13 @@ function taleraRenderPeopleView(){
     if(!window.confirm(tr('unlinkConfirm')))return;
     await rpc({action:'unlink',contact:c.id});note('unlinked');await refresh();
    }),'inline-button'):button(tr('linkContact'),()=>showLink(c),'inline-button');
-   controls.append(star,edit,remove,connect);row.append(controls);list.append(row);
+   const more=button(tr('more'),()=>{expandedContact=expandedContact===c.id?null:c.id;renderList()},'inline-button');
+   more.setAttribute('aria-label',tr('more')+' '+c.name);
+   more.setAttribute('aria-expanded',String(expandedContact===c.id));more.dataset.peopleManage='true';
+   more.style.gridColumn='1 / -1';more.style.justifySelf='start';
+   row.append(star,more);
+   if(expandedContact===c.id){controls.append(edit,connect,remove);row.append(controls)}
+   list.append(row);
   }
  }
  async function refresh({waitForLinks=true}={}){
@@ -182,8 +209,9 @@ function taleraRenderPeopleView(){
  }
 
  function review(candidates){
-  if(!current())return;editor.hidden=true;editor.replaceChildren();importArea.hidden=false;importArea.replaceChildren();
-  if(!candidates.length){note('noImport',{},true);importArea.hidden=true;return}
+  if(!current())return;editor.replaceChildren();importArea.replaceChildren();
+  if(!candidates.length){note('noImport',{},true);showMode('overview');return}
+  showMode('import');
   importArea.append(el('strong',tr('review')),el('p',tr('reviewHint'),'meta'));
   const search=el('input');search.type='search';search.placeholder=tr('search');search.setAttribute('aria-label',tr('search'));importArea.append(search);
   const choices=el('div');importArea.append(choices);
@@ -194,6 +222,7 @@ function taleraRenderPeopleView(){
    const matching=candidates.map((c,i)=>({c,i})).filter(({c})=>!q||c.name.toLocaleLowerCase().includes(q)||c.phones.some(p=>p.includes(q)));
    for(const {c,i} of matching){
     const row=el('div','','status-line'),label=el('label','','switch'),check=el('input');check.type='checkbox';check.checked=selected.has(i);
+    row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;max-width:100%';
     const number=el('select');number.setAttribute('aria-label',tr('phoneFor',{name:c.name}));
     for(const p of c.phones.length?c.phones:['']){const opt=el('option',p||tr('noPhone'));opt.value=p;number.append(opt)}
     if(selected.has(i))number.value=selected.get(i);
@@ -207,11 +236,20 @@ function taleraRenderPeopleView(){
    if(!selected.size){note('chooseAtLeastOne',{},true);return}
    const input=[...selected].map(([i,phone])=>({name:candidates[i].name,phone}));
    const results=await use(db=>db.add(input));if(!current())return;
-   importArea.hidden=true;importArea.replaceChildren();
+   importArea.replaceChildren();showMode('overview');
    note('importResult',{added:results.filter(x=>x.added).length,duplicates:results.filter(x=>!x.added).length});await refresh({waitForLinks:false});
-  }),'primary'),button(tr('cancel'),()=>{importArea.hidden=true;importArea.replaceChildren();selected.clear()}));
+  }),'primary'),button(tr('cancel'),()=>{importArea.replaceChildren();selected.clear();showMode('overview')}));
  }
- actions.append(button(tr('add'),()=>showForm(null),'primary'),button(tr('joinInvite'),showJoin));
+ // From an active saved presentation use the SAME existing share control.
+ // It still chooses recipients and verifies permissions; opening is not sending.
+ const shareControl=()=>window.location?.pathname==='/present'&&
+  window.__taleraTimelineRuntime?.currentMemory()?.storyId&&
+  !window.__taleraTimelineRuntime.currentMemory()._taleraReceived&&
+  document.querySelector?.('#talera-clean-social [data-action="share"]');
+ if(shareControl())overview.insertBefore(button(t('menu.people.share1'),()=>{
+  const existing=shareControl();if(existing){close();existing.click()}
+ },'primary'),actions);
+ actions.append(button(tr('add'),()=>showForm(null),'secondary'),button(tr('joinInvite'),showJoin));
  // Browser Contacts Picker is optional and requests only user-selected fields.
  if(window.isSecureContext&&typeof navigator.contacts?.select==='function'){
   // Check supported fields before the click; select() itself needs transient

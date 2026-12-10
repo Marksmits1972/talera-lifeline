@@ -25,7 +25,24 @@ export function installMyPeopleMenu(source){
 `+source.slice(end);
  patch('function render(){',core+'\n'+runtime+'\n'+receiveLib+inbox+'\nfunction render(){');
  patch('body.innerHTML=html+notice();taleraCleanFreeMenu();body.scrollTop=0;',
-  'body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;');
+  String.raw`const existingPeopleMount=body.querySelector(':scope > #talera-my-people-mount');
+  const keepPeopleMount=state.open&&state.view==='people'&&state.account&&taleraPeoplePanel&&
+   taleraPeoplePanel.account===state.account.id&&taleraPeoplePanel.epoch===authEpoch&&
+   taleraPeoplePanel.language===window.TaleraI18n.language&&existingPeopleMount&&
+   taleraPeoplePanel.root.parentNode===existingPeopleMount;
+  if(keepPeopleMount){
+   // A same-account refresh must never detach the active form or lose focus.
+   // Preserve the mount and replace only changed outer notices.
+   const nextNotice=document.createElement('template');nextNotice.innerHTML=notice();
+   const currentNotice=[...body.childNodes].filter(n=>n!==existingPeopleMount);
+   const nextNodes=[...nextNotice.content.childNodes];
+   if(currentNotice.length!==nextNodes.length||currentNotice.some((n,i)=>!n.isEqualNode(nextNodes[i]))){
+    currentNotice.forEach(n=>n.remove());body.append(nextNotice.content);
+   }
+   taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();
+  }else{
+   body.innerHTML=html+notice();taleraCleanFreeMenu();taleraRenderPeopleView();taleraRenderInbox();body.scrollTop=0;
+  }`);
  patch('function clearPrivateState(){','function clearPrivateState(){\n  taleraClearPeopleView();taleraClearInbox();');
  // Direct Meldingen entry uses the original account menu after the session
  // is resolved, never an independent page or a separate inbox engine.

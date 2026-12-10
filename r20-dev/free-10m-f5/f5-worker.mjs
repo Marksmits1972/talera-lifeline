@@ -1296,6 +1296,7 @@ async function publicPage(request,env){
     // If the upstream memory-store script ever changes, fail closed.
     const editReturnAccountScope=await privateAccountScope(actor.id);
     let scoped=scopeLocalMemories(privateHtml,editReturnAccountScope);
+    if(pathname==='/tell')scoped=connectCompactPhotoImport(scoped);
     if(pathname==='/present'){
       if(scoped.split('__TALERA_RECEIVED_SCOPE__').length!==2)return deny(503,'Ontvangen herinneringen niet beschikbaar');
       scoped=scoped.replace('__TALERA_RECEIVED_SCOPE__',editReturnAccountScope);
@@ -1310,7 +1311,7 @@ async function publicPage(request,env){
     // Locked WhatsApp design-cleanup baseline: no visible UI or presentation
     // amendments. Only server-verified private local storage and saved cue
     // media-ID reconciliation may rewrite the original approved markup.
-    const stableEditedCues=installLocationQueueWrites(pathname==='/tell'?preserveOriginalMediaIdsOnEdit(connectCompactPhotoImport(retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scoped),editReturnBrowserSources.editorLibrary.poster)),editReturnBrowserSources.editorLibrary):scoped);
+    const stableEditedCues=installLocationQueueWrites(pathname==='/tell'?preserveOriginalMediaIdsOnEdit(retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scoped),editReturnBrowserSources.editorLibrary.poster),editReturnBrowserSources.editorLibrary):scoped);
     // Keep the editor's preview silent from the FIRST frame, even before
     // the record panel is visible. The original present/player video round
     // with sound after narration is untouched.

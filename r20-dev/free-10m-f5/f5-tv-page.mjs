@@ -115,7 +115,15 @@ export function renderTvPresentationFrame(original){
  if(original.split(selected).length!==2)throw Error('TV_ORIGINAL_SELECTION_DRIFT');
  // Defence in depth: no unscoped historical owner DB name remains in the
  // receiver, even on a browser that refuses a storage API override.
- let html=original.replaceAll('talera-lifeline-dev-local-v1','talera-free-tv-denied-v1')
+ // The original presenter also contains the private phone/desktop editor.
+ // The TV only receives the scoped read-only projection.
+ const tvSource=original
+  .replace(/\nfunction photoTextChange\(story,manifest,storyId,mediaId,expected,value\)\{[\s\S]*?\nwindow\.TaleraMemories\.updatePhotoText=async\(storyId,mediaId,expected,value\)=>\{[\s\S]*?\n\};\n/,'\n')
+  .replace(/<script id="talera-present-photo-text-script">[\s\S]*?<\/script>/,'')
+  .replace(/<style id="talera-present-photo-text-css">[\s\S]*?<\/style>/,'');
+ if(tvSource.includes('window.TaleraMemories.updatePhotoText=')||tvSource.includes('id="talera-present-photo-text-script"'))
+  throw Error('TV_PRIVATE_PHOTO_EDITOR_DRIFT');
+ let html=tvSource.replaceAll('talera-lifeline-dev-local-v1','talera-free-tv-denied-v1')
   .replaceAll('talera-dev-birthyear-v1','talera-free-tv-denied-birthyear-v1')
   .replace(marker,()=>bridge).replace(controlMarker,()=>tvControl+controlMarker)
   .replace(audibleNode,()=>borrowedNode)

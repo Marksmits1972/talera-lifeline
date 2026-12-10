@@ -100,14 +100,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     }
     s.retry=()=>{
       if(!isCurrent(s)||s.swipeSuspended||!sharedAudible.isOwner(s))return;
-      prepareNativePlayback(s);setAudible(media);
-      // A user gesture must invoke play() right here: no awaits or timers.
-      Promise.resolve(media.play()).then(()=>clearButton(s)).catch(error=>{
-        if(!isCurrent(s))return;
-        if(error?.name==='NotAllowedError')offerPlay(s,media);
-        else if(error?.name!=='AbortError')
-          console.warn('TALERA vertelgeluid kan niet starten',error);
-      });
+      s.retry=null; // consume this gesture once while play() is pending
+      attemptPlay(s,media); // play() executes synchronously in the gesture
     };
   }
   // A cold iOS document can interrupt its very first play() while the
@@ -118,7 +112,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   function recoverInterruptedStart(s,media){
     if(!isCurrent(s)||s.audio!==media||!media.paused||media.ended||
        s.swipeSuspended||document.hidden)return;
-    if(s.interruptedRetries>=2){offerPlay(s,media);return}
+    if(s.interruptedRetries>=2){offerPlay(s,media);return} // retain existing explicit recovery if interrupted playback genuinely remains stopped
     s.interruptedRetries++;
     if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
     s.interruptedRetryTimer=setTimeout(()=>{
@@ -129,23 +123,26 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     },220);
   }
   function attemptPlay(s,media){
-    if(!isCurrent(s)||!media||s.swipeSuspended)return;
-    prepareNativePlayback(s);
-    setAudible(media);
+    if(!isCurrent(s)||!media||s.audio!==media||s.swipeSuspended||
+       document.hidden||!sharedAudible.isOwner(s))return;
+    if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
+    const serial=s.playSerial=(s.playSerial||0)+1;
+    const phase=s.phase,src=media.src;
+    const current=()=>isCurrent(s)&&s.audio===media&&sharedAudible.isOwner(s)&&
+      s.playSerial===serial&&s.phase===phase&&media.src===src&&!s.swipeSuspended&&!document.hidden;
+    prepareNativePlayback(s);setAudible(media);
+    const failed=error=>{
+      if(!current())return;
+      if(error?.name==='NotAllowedError')offerPlay(s,media);
+      else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
+      else {clearButton(s);console.warn('TALERA vertelgeluid niet gestart',error)}
+    };
     try{Promise.resolve(media.play()).then(()=>{
+      if(!current())return;
       s.interruptedRetries=0;
       clearButton(s);
-    }).catch(error=>{
-      if(!isCurrent(s))return;
-      if(error?.name==='NotAllowedError')offerPlay(s,media);
-      else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
-      else console.warn('TALERA vertelgeluid niet gestart',error);
-    })}
-    catch(error){
-      if(error?.name==='NotAllowedError')offerPlay(s,media);
-      else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
-      else console.warn('TALERA vertelgeluid niet gestart',error);
-    }
+    }).catch(failed)}
+    catch(error){failed(error)}
   }
   function removeVideo(s){
     if(!s.video)return;
@@ -485,11 +482,11 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     s.onSoundTouchStart=e=>{
       if(!isCurrent(s)||!s.retry||e.touches?.length!==1)return;
       const t=e.touches[0];
-      s.soundTouch={id:t.identifier,x:t.clientX,y:t.clientY};
+      s.soundTouch={id:t.identifier,x:t.clientX,y:t.clientY,retry:s.retry};
     };
     s.onSoundTouchEnd=e=>{
       const start=s.soundTouch;s.soundTouch=null;
-      if(!start||!isCurrent(s)||!s.retry||s.swipeSuspended||
+      if(!start||!isCurrent(s)||!s.retry||start.retry!==s.retry||s.swipeSuspended||e.touches?.length||
          e.target?.closest?.('a,button,[role=button],input,select,textarea'))return;
       const t=Array.from(e.changedTouches||[]).find(t=>t.identifier===start.id);
       if(!t||Math.hypot(t.clientX-start.x,t.clientY-start.y)>12)return;

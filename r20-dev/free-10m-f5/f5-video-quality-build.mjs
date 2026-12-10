@@ -95,8 +95,34 @@ export function installVideoQualityMenu(source){
  // Keep the existing general settings card, compact desktop sheet and empty
  // section cleaner. The functional select is one additional row in that card.
  const anchor="option('storage','▤',t(\"menu.settings.storage1\"),t(\"menu.settings.Bekijk_opslag_en_reservekopie1\")))+";
- source=once(source,anchor,anchor.slice(0,-2)+'+taleraVideoQualitySection())+','VIDEO_SETTINGS_DRIFT');
+ source=once(source,anchor,anchor.slice(0,-2)+' +taleraVideoQualitySection()+taleraCompactStorageSection())+','VIDEO_SETTINGS_DRIFT');
  const makeSection=`
+const compactStorageLabels={"nl":["Opslagkwaliteit","Maximale beeldbeleving","Slimme opslag","Een back-up bevat de opgeslagen kwaliteit. Bewaar je oorspronkelijke bestanden buiten TALERA als je later de oorspronkelijke kwaliteit wilt herstellen."],"en":["Storage quality","Maximum image quality","Smart storage","A backup contains the quality you stored. Keep your original files outside TALERA if you want to restore the original quality later."],"de":["Speicherqualität","Maximale Bildqualität","Intelligenter Speicher","Die Sicherung enthält die gespeicherte Qualität. Bewahre deine Originaldateien außerhalb von TALERA auf, wenn du später die Originalqualität wiederherstellen möchtest."],"fr":["Qualité de stockage","Qualité d’image maximale","Stockage intelligent","La sauvegarde contient la qualité enregistrée. Conserve les fichiers d’origine en dehors de TALERA pour pouvoir retrouver leur qualité d’origine plus tard."],"es":["Calidad de almacenamiento","Máxima calidad de imagen","Almacenamiento inteligente","La copia de seguridad conserva la calidad guardada. Guarda los archivos originales fuera de TALERA si quieres recuperar su calidad original más adelante."]};
+const compactStorageCopy=()=>compactStorageLabels[String(window.TaleraI18n?.language||'').split('-')[0]]||compactStorageLabels.nl;
+const compactStorageScope=()=>state.account?.id&&document.getElementById('talera-memory-store-v1')?.dataset.taleraDatabase;
+function taleraCompactStorageSection(){
+ const scope=compactStorageScope();
+ if(!scope)return '';
+ const [label,maximum,compact,help]=compactStorageCopy();
+ const chosen=resolveMediaImportProfile(readMediaImportPreference(scope),scope);
+ return '<div class="talera-video-quality-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;min-height:66px;border-top:1px solid #f0f1f3"><span style="flex:1 1 188px;min-width:0"><strong style="display:block;font-size:14px;color:inherit">'+esc(label)+'</strong><small id="talera-compact-storage-help" style="display:block;font-size:11px;line-height:1.3;margin-top:3px">'+esc(help)+'</small></span><select id="talera-compact-storage" data-scope="'+esc(scope)+'" data-account="'+esc(state.account.id)+'" aria-label="'+esc(label)+'" aria-describedby="talera-compact-storage-help" style="flex:1 1 185px;width:auto;margin:0;padding:8px;min-width:0;min-height:44px"><option value="maximum"'+(chosen==='maximum'?' selected':'')+'>'+esc(maximum)+'</option><option value="compact"'+(chosen==='compact'?' selected':'')+'>'+esc(compact)+'</option></select></div>';
+}
+shell.addEventListener('change',event=>{
+ const select=event.target;
+ if(select?.id!=='talera-compact-storage'||state.view!=='settings')return;
+ const scope=compactStorageScope();
+ const account=state.account?.id;
+ if(!scope||select.dataset.scope!==scope||select.dataset.account!==account){render();return}
+ const current=resolveMediaImportProfile(readMediaImportPreference(scope),scope);
+ if(select.value===current)return;
+ const compact=select.value==='compact';
+ if(compact&&!window.confirm(compactStorageCopy()[3])){select.value=current;return}
+ if(compactStorageScope()!==scope||state.account?.id!==account){render();return}
+ if(!writeMediaImportPreference(select.value,scope,{confirmed:compact})){
+  select.value=current;feedback(videoQualityStrings(window.TaleraI18n?.language)[9],true);
+ }
+});
+
 function taleraVideoQualitySection(){
  const copy=videoQualityStrings(window.TaleraI18n?.language),current=getVideoQuality();
  return '<div class="talera-video-quality-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;min-height:66px;border-top:1px solid #f0f1f3"><span style="flex:1 1 188px;min-width:0"><strong style="display:block;font-size:14px;color:inherit">'+esc(copy[0])+'</strong><small id="talera-video-quality-help" style="display:block;font-size:11px;line-height:1.3;margin-top:3px">'+esc(copy[1])+'</small></span><select id="talera-video-quality" name="talera-video-quality" aria-label="'+esc(copy[0])+'" aria-describedby="talera-video-quality-help" style="flex:1 1 185px;width:auto;margin:0;padding:8px;min-width:0;min-height:44px">'+VIDEO_QUALITY_VALUES.map((v,i)=>'<option value="'+v+'"'+(v===current?' selected':'')+'>'+esc(copy[i+2])+'</option>').join('')+'</select></div>';
@@ -117,3 +143,4 @@ shell.addEventListener('change',event=>{
  const prefs=raw.split(marker)[0].replace(/^export /gm,'');
  return prefs+'\n'+source;
 }
+

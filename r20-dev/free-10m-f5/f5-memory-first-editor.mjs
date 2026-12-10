@@ -2,6 +2,91 @@ import assert from 'node:assert/strict';
 
 // Owner-approved 28 November. Adapt the existing /tell closure only. No new
 // storage model, recorder, route, player, media mutations or save path.
+function mountDraftPhotoPens({g,root,assets,saveDraft,isCurrent,showError}){
+  if(!root||!isCurrent())return;
+  const wrapper=root.querySelector('.talera-work-tiles'),grid=wrapper?.querySelector('.tiles');
+  if(!grid)return;
+  const doc=grid.ownerDocument,translate=window.TaleraI18n;
+  // The text panel is part of the existing workbench, not an overlay/new view.
+  let panel=wrapper.querySelector('.talera-photo-text-panel');
+  if(panel&&(!g.media.includes(panel.dataset.photoId)||!assets.has(panel.dataset.photoId)))panel.remove();
+  const tiles=[...grid.querySelectorAll(':scope > .tile[data-id]')];
+  const removals=[...grid.querySelectorAll(':scope > .talera-v9-remove-media')];
+  if(tiles.length!==removals.length)throw Error('TALERA_PHOTO_CONTROL_COUNT_DRIFT');
+  for(const pen of grid.querySelectorAll(':scope > .talera-photo-text-pen'))
+   if(!tiles.some(tile=>tile.dataset.id===pen.dataset.photoId&&String(assets.get(tile.dataset.id)?.type||'').startsWith('image/')))pen.remove();
+  for(const [index,tile] of tiles.entries()){
+   const id=tile.dataset.id,file=assets.get(id);
+   if(!g.media.includes(id)||!file||!String(file.type||'').startsWith('image/'))continue;
+   // Keep the existing button and drag handlers untouched. Same grid cell,
+   // separate sibling control, just as the approved remove button works.
+   const remove=removals[index];
+   if(tile.tagName!=='BUTTON'||remove.style.gridRow!==tile.style.gridRow||remove.style.gridColumn!==tile.style.gridColumn)
+    throw Error('TALERA_PHOTO_CONTROL_POSITION_DRIFT');
+   let pen=[...grid.querySelectorAll(':scope > .talera-photo-text-pen')].find(p=>p.dataset.photoId===id);
+   if(!pen){
+    pen=doc.createElement('button');pen.type='button';pen.className='talera-photo-text-pen';
+    pen.draggable=false;pen.dataset.photoId=id;
+    const glyph=doc.createElement('span');glyph.textContent='✎';glyph.setAttribute('aria-hidden','true');pen.append(glyph);
+    // Do not invoke the existing drag or preview handler.
+    for(const event of ['pointerdown','touchstart','mousedown','dragstart'])pen.addEventListener(event,e=>e.stopPropagation());
+    grid.append(pen);
+   }
+   pen.style.gridRow=tile.style.gridRow;pen.style.gridColumn=tile.style.gridColumn;
+   pen.style.setProperty('--talera-strip-position',String(index+1));
+   remove.dataset.photoTextPaired='true';
+   translate.setTextAttribute(pen,'aria-label','core.tell.photoText.edit');
+   const refresh=()=>{
+    pen.classList.toggle('has-photo-text',!!g.photoTextByDraft?.[id]);
+    pen.setAttribute('aria-expanded',String(wrapper.querySelector('.talera-photo-text-panel')?.dataset.photoId===id));
+   };
+   refresh();
+   pen.onclick=event=>{
+    event.preventDefault();event.stopPropagation();
+    if(!isCurrent()||!g.media.includes(id)||assets.get(id)!==file)return;
+    const old=wrapper.querySelector('.talera-photo-text-panel');
+    if(old?.dataset.photoId===id){old.querySelector('textarea')?.focus();return}
+    old?.remove();
+    const box=doc.createElement('section');box.className='talera-photo-text-panel';box.dataset.photoId=id;
+    const label=doc.createElement('label'),input=doc.createElement('textarea'),button=doc.createElement('button'),status=doc.createElement('p');
+    translate.setText(label,'core.tell.photoText.label');
+    translate.setTextAttribute(input,'aria-label','core.tell.photoText.label');
+    translate.setTextAttribute(input,'placeholder','core.tell.photoText.placeholder');
+    input.rows=3;input.value=g.photoTextByDraft?.[id]??'';
+    button.type='button';translate.setText(button,'core.tell.photoText.save');
+    status.setAttribute('role','status');
+    label.append(input);box.append(label,button,status);grid.after(box);
+    // Save edits using the existing draft queue; no media writes requested.
+    const current=()=>isCurrent()&&g.media.includes(id)&&assets.get(id)===file;
+    let version=0;
+    const persist=()=>{
+     if(!current())return Promise.reject(Error('TALERA_PHOTO_TEXT_STALE'));
+     g.photoTextByDraft={...(g.photoTextByDraft||{}),[id]:input.value};refresh();
+     const revision=++version;
+     return Promise.resolve(saveDraft()).then(()=>{
+      if(box.isConnected&&version===revision)translate.setText(status,'core.tell.photoText.saved');
+     },error=>{
+      if(box.isConnected&&version===revision)translate.setText(status,'core.tell.photoText.failed');
+      throw error;
+     });
+    };
+    input.addEventListener('input',()=>{void persist().catch(()=>{})});
+    button.onclick=async()=>{
+     if(!current())return;
+     button.disabled=true;
+     try{const before=input.value;await persist();
+      if(current()&&box.isConnected&&input.value===before){input.blur();box.remove();refresh();pen.focus({preventScroll:true})}
+     }catch(error){if(box.isConnected)showError(translate.t('core.tell.photoText.failed'))}
+     finally{button.disabled=false}
+    };
+    for(const other of grid.querySelectorAll('.talera-photo-text-pen'))
+     other.setAttribute('aria-expanded',String(other===pen));
+    // Synchronous focus within the trusted tap: iOS can open its keyboard.
+    input.focus({preventScroll:true});
+   };
+  }
+ }
+
 export function installMemoryFirstEditor(html,{authenticated=true}={}){
  const one=(before,after,label)=>{
   assert.equal(html.split(before).length,2,'MEMORY_FIRST_SOURCE_DRIFT_'+label);
@@ -235,6 +320,15 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
  one("input.blur();overlay.remove();","input.blur();overlay.remove();taleraMemoryRefresh(g);taleraMemoryDockSchedule();",'WRITER_RETURN');
  one('taleraZeroSession=null;\n    if($(\'draft\'))','taleraZeroSession=null;\n    taleraMemoryRefresh(g);taleraMemoryDockSchedule();\n    if($(\'draft\'))','RECORDER_RETURN');
  one('function openZeroPlayer(g){','function openZeroPlayer(g){taleraMemoryDockUnwrap(main.querySelector(\".work.talera-memory-dock\"));taleraMemoryDockSchedule();','DOCK_RECORDER_UNWRAP');
+ if(authenticated){
+  const hook='function workView(){';
+  one(hook,mountDraftPhotoPens.toString()+'\nfunction taleraMountPhotoPens(g){mountDraftPhotoPens({g,root:main,assets,saveDraft,isCurrent:()=>view==="work"&&groups.find(row=>row.id===current)===g,showError})}\n'+hook,'PHOTO_TEXT_HELPERS');
+  const initial='taleraV16InstallToolbar(g);taleraMemoryFirst(g);';
+  one(initial,initial+'taleraMountPhotoPens(g);','PHOTO_TEXT_INITIAL');
+  const refresh="tiles.querySelectorAll('.tile').forEach(enableDrag);taleraV9EditorMediaControls(g);";
+  one(refresh,refresh+'taleraMountPhotoPens(g);','PHOTO_TEXT_REFRESH');
+  html=html.replace('</head>',"<style id=\"talera-photo-text-editor\">\n#app #main .talera-memory-first .tile[data-id]{position:relative}\n#app #main .talera-memory-first .tiles>.talera-photo-text-pen{position:relative!important;align-self:start;justify-self:start;z-index:5;display:grid!important;place-items:center!important;width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;margin:2px!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;color:#0b1b3c!important;touch-action:manipulation}\n#app #main .talera-memory-first .talera-photo-text-pen>span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#fff;font:700 17px/1 system-ui;pointer-events:none}\n#app #main .talera-memory-first .talera-photo-text-pen.has-photo-text>span{background:#23497e;color:#fff}\n#app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first .tiles>.talera-v9-remove-media[data-photo-text-paired=\"true\"]{background:radial-gradient(circle at center,rgba(255,255,255,.96) 0 11px,transparent 11.5px)!important;font-size:19px!important}\n@media(max-width:1023px),(hover:none),(pointer:coarse){\n #app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first .talera-work-tiles .tiles:has(>.talera-photo-text-pen):not([hidden]){grid-template-columns:repeat(var(--talera-strip-count,1),minmax(80px,108px))!important;grid-auto-columns:minmax(80px,108px)!important}\n #app #main .work.talera-compact-work.talera-r16-editor.talera-memory-first .talera-work-tiles .tiles>.talera-photo-text-pen{grid-row:1!important;grid-column:var(--talera-strip-position)!important}\n}\n#app #main .talera-memory-first .talera-photo-text-panel{flex:0 0 100%;width:100%;min-width:0;padding:10px;box-sizing:border-box;border:1px solid #dbe4ef;border-radius:12px;background:white;color:#071a3d}\n#app #main .talera-photo-text-panel label{display:block;font:600 14px/1.4 system-ui}\n#app #main .talera-photo-text-panel textarea{display:block;width:100%;box-sizing:border-box;margin:6px 0;padding:8px;font:16px/1.4 system-ui;resize:vertical;border:1px solid #c7d2df;border-radius:8px}\n#app #main .talera-photo-text-panel button{min-height:44px;background:#23497e;color:#fff;border:0;border-radius:9px;padding:8px 14px}\n#app #main .talera-photo-text-panel [role=status]{font-size:12px;margin:4px 0 0}\n</style>"+'</head>');
+ }
  return refineMemoryRecorderActions(html.replace('</head>',memoryFirstCss+'</head>'));
 }
 

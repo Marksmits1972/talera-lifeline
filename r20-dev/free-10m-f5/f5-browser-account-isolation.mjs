@@ -386,19 +386,29 @@ async function verifyCompactWhatsAppFirst(browser){
   await fallbackGuest.goto(fallback.issued.link,{waitUntil:'domcontentloaded'}).catch(e=>{
    if(!/navigation|aborted|interrupted/i.test(String(e)))throw e;
   });
-  // Read readiness and original bytes in the same live document; do not
-  // use a separate evaluate after an asynchronously completed claim navigation.
-  const observed=await fallbackGuest.waitForFunction(async expectedPath=>{
-   if(location.pathname!==expectedPath)return false;
-   const library=window.TaleraMemories;
-   if(!library?.list||!library?.blob)return false;
-   const rows=await library.list();
-   if(rows?.length!==1||!window.__taleraTimelineRuntime?.currentMemory?.()?._taleraLocal)return false;
-   const blob=await library.blob(rows[0].items[0].key);
-   if(!blob||window.TaleraMemories!==library)return false;
-   return Array.from(new Uint8Array(await blob.arrayBuffer()));
-  },new URL(fallback.issued.link).pathname,{timeout:25000});
-  const fallbackBytes=await observed.jsonValue();
+  // Wait for completed byte readback across the claim navigation.
+  const fallbackPath=new URL(fallback.issued.link).pathname;
+  let fallbackBytes=null;
+  const deadline=Date.now()+25000;
+  while(fallbackBytes===null&&Date.now()<deadline){
+   try{
+    fallbackBytes=await fallbackGuest.evaluate(async expectedPath=>{
+     if(location.pathname!==expectedPath)return null;
+     const library=window.TaleraMemories;
+     if(!library?.list||!library?.blob)return null;
+     const rows=await library.list();
+     if(rows?.length!==1||!window.__taleraTimelineRuntime?.currentMemory?.()?._taleraLocal)return null;
+     const blob=await library.blob(rows[0].items[0].key);
+     if(!blob)return null;
+     const bytes=Array.from(new Uint8Array(await blob.arrayBuffer()));
+     return location.pathname===expectedPath&&window.TaleraMemories===library?bytes:null;
+    },fallbackPath);
+   }catch(error){
+    if(!/Execution context was destroyed|Cannot find context|navigation/i.test(String(error)))throw error;
+   }
+   if(fallbackBytes===null)await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.ok(fallbackBytes,'Guest must read the actual original photo after claiming the fallback link');
   assert.deepEqual(fallbackBytes,Array.from(Buffer.from(onePixelPng,'base64')));
   await revoke(fallback.issued);
   await fallbackGuest.close();

@@ -26,6 +26,24 @@ export function resolveMediaImportProfile(preference,activeScope){
   preference.consentVersion===COMPACT_IMPORT_CONSENT_VERSION;
  return compact?'compact':'maximum';
 }
+const MEDIA_IMPORT_PROFILE_PREFIX='talera-media-import-profile-v1:';
+export function readMediaImportPreference(activeScope,storage){
+ if(typeof activeScope!=='string'||!activeScope)return null;
+ try{
+  const value=JSON.parse((storage??globalThis.localStorage).getItem(MEDIA_IMPORT_PROFILE_PREFIX+activeScope));
+  return resolveMediaImportProfile(value,activeScope)==='compact'?value:null;
+ }catch{return null}
+}
+export function writeMediaImportPreference(profile,activeScope,{confirmed=false,storage}={}){
+ if(typeof activeScope!=='string'||!activeScope||!['maximum','compact'].includes(profile))return false;
+ if(profile==='compact'&&confirmed!==true)return false;
+ try{
+  const store=storage??globalThis.localStorage,key=MEDIA_IMPORT_PROFILE_PREFIX+activeScope;
+  if(profile==='maximum')store.removeItem(key);
+  else store.setItem(key,JSON.stringify({profile,scope:activeScope,consentVersion:COMPACT_IMPORT_CONSENT_VERSION}));
+  return resolveMediaImportProfile(readMediaImportPreference(activeScope,store),activeScope)===profile;
+ }catch{return false}
+}
 export function videoDimensions(width,height,quality){
  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<2||height<2||!VIDEO_QUALITY_VALUES.includes(quality))throw Error('VIDEO_DIMENSIONS');
  if(quality==='original')return {width,height};
@@ -312,3 +330,4 @@ export async function optimizePlainPhoto(file,{signal}={}){
  }catch(error){if(signal?.aborted)throw new DOMException('Import cancelled','AbortError');return original('PHOTO_OPTIMIZATION_FAILED')}
  finally{input?.close();decoded?.close();if(canvas)canvas.width=0;if(checkCanvas)checkCanvas.width=0}
 }
+

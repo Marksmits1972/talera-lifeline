@@ -565,6 +565,64 @@ try{
   if((await rawFiles()).some(row=>row.key===payloadId))
    throw Error('Last reference deletion left the physical payload');
   console.log('TALERA_NEW_SHARED_ORIGINALS_AND_REFERENCE_DELETE_PASS');
+
+  // Actual existing library transaction, not a second storage implementation.
+  // Synthetic compact media intentionally share bytes but not source identity.
+  {
+   const manifestKey='talera-v4-work:manifest',draftPrefix='talera-v4-work:';
+   const beforeManifest=await mem.blob(manifestKey)||[];
+   const fingerprint=async file=>({version:1,length:file.size,sha256Chunks:[
+    Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')
+   ]});
+   const compactFile=new File([Uint8Array.of(11,22,33,44)],'compact-proof.mov',{type:'video/quicktime',lastModified:123});
+   const stored=await fingerprint(compactFile);
+   const sourceA=new File([Uint8Array.of(1,2,3,4,5,6,7,8)],'source-a.mov',{type:'video/quicktime'});
+   const sourceB=new File([Uint8Array.of(8,7,6,5,4,3,2,1)],'source-b.mov',{type:'video/quicktime'});
+   const qA={version:1,profile:'compact',source:await fingerprint(sourceA),stored};
+   const qB={version:1,profile:'compact',source:await fingerprint(sourceB),stored};
+   const makeDraft=(id,q)=>({id,existing:'',title:input.title,text:input.text,date:input.date,tags:[],media:[id+'-media'],voice:'',voiceDurationMs:0,voiceCues:[],canonicalByDraft:null,mediaQualityByDraft:{[id+'-media']:q}});
+   const dA=makeDraft('compact-proof-a',qA),dB=makeDraft('compact-proof-b',qB);
+   const bad=makeDraft('compact-proof-bad',{...qA,stored:{...stored,sha256Chunks:['0'.repeat(64)]}});
+   await mem.draftWriteRows([[manifestKey,[...beforeManifest,dA,dB,bad]],...[dA,dB,bad].map(d=>[draftPrefix+d.media[0],compactFile])]);
+   const storedDraft=await mem.draftReadPayload(manifestKey,draftPrefix);
+   if(JSON.stringify(storedDraft.catalog.find(g=>g.id===dA.id).mediaQualityByDraft)!==JSON.stringify(dA.mediaQualityByDraft))
+    throw Error('Compact draft metadata lost on actual draft readback');
+   const a=await mem.save(input,[compactFile],undefined,undefined,dA);
+   const b=await mem.save(input,[compactFile],undefined,undefined,dB);
+   const normal=await mem.save(input,[compactFile]);
+   const keys=[a.items[0].key,b.items[0].key,normal.items[0].key];
+   if(new Set(keys).size!==3||JSON.stringify(a.items[0].mediaQuality)!==JSON.stringify(qA)||JSON.stringify(b.items[0].mediaQuality)!==JSON.stringify(qB)||normal.items[0].mediaQuality!==undefined)
+    throw Error('Compact recovery identity was lost or incorrectly shared');
+   const links=(await rawFiles()).filter(row=>keys.includes(row.key));
+   if(links.length!==3||links.some(row=>!row.payloadKey)||new Set(links.map(row=>row.payloadKey)).size!==1)
+    throw Error('Physical payload dedup was lost for distinct compact identities');
+   const edited=await mem.save({...input,title:'Compact edited proof'},[compactFile],a.id,[keys[0]]);
+   if(edited.items[0].key!==keys[0]||JSON.stringify(edited.items[0].mediaQuality)!==JSON.stringify(qA))
+    throw Error('Editing a compact memory lost original recovery metadata');
+   const beforeFailure=JSON.stringify(await mem.blob(manifestKey));
+   const fileCount=(await rawFiles()).length;
+   let refused=false;
+   try{await mem.save(input,[compactFile],undefined,undefined,bad)}catch(e){refused=e.message==='TALERA_COMPACT_MEDIA_QUALITY_INVALID'}
+   if(!refused||JSON.stringify(await mem.blob(manifestKey))!==beforeFailure||(await rawFiles()).length!==fileCount)
+    throw Error('Invalid quality metadata did not fail before the storage write');
+   const db=await persistence.openExisting(payloadDb,false);
+   const snapshot=await persistence.readAll(db);db.close();
+   const stories=snapshot.stories.filter(row=>[edited.id,b.id,normal.id].includes(row.id));
+   const files=snapshot.files.filter(row=>keys.includes(row.key));
+   const archive=await codec.createFreeArchive({stories,files,sourceScope:targetDb,sourceOrigin:location.origin});
+   const info=await codec.inspectFreeArchive(archive);
+   if(info.binaryBytes!==compactFile.size||info.sharedEntries!==2)throw Error('Compact archive lost physical dedup');
+   const restored=await backup.restoreFreeLibrary(archive,targetDb,{confirmed:true});
+   if(!restored.readbackPassed)throw Error('Compact metadata archive restore failed');
+   const restoredDb=await persistence.openExisting(targetDb,true);
+   const readback=await persistence.readAll(restoredDb);restoredDb.close();
+   await persistence.verifyRestoredLibraryReadback({stories,files},readback);
+   await mem.draftWriteRows([[manifestKey,beforeManifest]]);
+   await mem.draftDeleteKeys([dA,dB,bad].map(d=>draftPrefix+d.media[0]));
+   for(const story of [edited,b,normal])await mem.removePublishedStory(story.id);
+   console.log('TALERA_SMART_STORAGE_ACTUAL_LIBRARY_SAVE_RESTORE_PASS',JSON.stringify({distinctRecoveryIds:true,physicalDedup:true,editMetadataPreserved:true,wrongHashRejected:true,draftReadback:true,restoreReadback:true,storedBytes:compactFile.size,sourceBytes:sourceA.size}));
+  }
+
   // The new completion receipt is part of the same existing mem.save
   // transaction. Simulate losing the page immediately after it succeeds.
   const manifest='talera-v4-work:manifest',prefix='talera-v4-work:';

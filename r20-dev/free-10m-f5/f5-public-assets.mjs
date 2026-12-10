@@ -3097,8 +3097,19 @@ for(const name of supportNames){
  // The original pinned favicon and Apple install icon are byte-identical.
  // Reuse the same verified public 180px source; retain the favicon's own pin.
  const iconSize=name==='/favicon.png'?180:approvedPwaIcons[name];
- let a=iconSize?await getApprovedLogo(iconSize):await get();
- const b=iconSize?await getApprovedLogo(iconSize):await get();
+ // The original archived SVG is an exact fixed wrapper around the pinned
+ // Apple PNG, not a new artwork. Reconstruct the original raw bytes and
+ // verify the existing independent SVG hash below before any packaging.
+ const readSupport=async()=>{
+  if(iconSize)return getApprovedLogo(iconSize);
+  if(name==='/talera-brand-v9.svg'){
+   const png=await getApprovedLogo(180);
+   return Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#FFFFFF"/><image x="0" y="0" width="512" height="512" href="data:image/png;base64,'+png.toString('base64')+'"/></svg>','utf8');
+  }
+  return get();
+ };
+ let a=await readSupport();
+ const b=await readSupport();
  assert.ok(a&&b&&a.equals(b),'Missing or unstable approved public PWA resource '+name);
  upstreamLock.observeRaw(name,a);
  if(name==='/sw.js'){

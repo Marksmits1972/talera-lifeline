@@ -520,7 +520,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
   "'sha256-WsungwaVwT7K2T1LlZ5BHlYUc1raQBlqTeE5XROkrAE='",
-  "'sha256-fWIEhKwEPXV2/2aPKj9bBziWO6SH9VVemyXoiGVPuRI='",
+  "'sha256-gNGNAbqOmnwZ2QdYbKn+RvuRycmpZ9swioige4WQiEA='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -530,8 +530,8 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-0WcX7jPWydvE2tPFa+AOuGR6wuZpRqRVuLvTcmVv/ms='",
-  "'sha256-8BCjzCYdFiw+OG7XmtmsGe+HgSFI/cTrrSgcU7uqNdU='",
+  "'sha256-18nNHsk8nGx7TQjC7ewpabHRv4XNt/qica8WXpH0aqs='",
+  "'sha256-cpTW+v3b/BBDcUQUlq9ne028Cvlm9QVqxp9zA5ZB258='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -549,6 +549,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-jLsDeeeuNR5ROnEm0NO5OAss3eh5ZU1qJsHkAbVq5Lw='",
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
+  "'sha256-QchUu0TkpoJAvlGXMVq9wRjgPVoZdogr3czVXSIPejQ='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",

@@ -70,5 +70,14 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
  exact("voiceDurationMs:g.voiceDurationMs||0,existing:g.existing||''}))",
   "voiceDurationMs:g.voiceDurationMs||0,existing:g.taleraSavedReceipt?.existing||g.existing||'',canonicalByDraft:(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)?{...(g.taleraSavedReceipt?.canonicalByDraft||g.canonicalByDraft)}:null,...(g.mediaQualityByDraft?{mediaQualityByDraft:Object.fromEntries(g.media.filter(id=>Object.hasOwn(g.mediaQualityByDraft,id)).map(id=>[id,structuredClone(g.mediaQualityByDraft[id])]))}:{})}))",
   'DRAFT_CANONICAL_ID_SNAPSHOT');
+ // A compact file keeps its source fingerprint even when its draft ID moves
+ // to another group. Same-group reordering still uses the original mapping.
+ const moveMedia="a.media=a.media.filter(id=>id!==media);const i=before?b.media.indexOf(before):-1;b.media.splice(i<0?b.media.length:i,0,media);";
+ exact(moveMedia,moveMedia+`
+ if(a!==b&&a.mediaQualityByDraft&&Object.hasOwn(a.mediaQualityByDraft,media)){
+  b.mediaQualityByDraft={...b.mediaQualityByDraft,[media]:a.mediaQualityByDraft[media]};
+  delete a.mediaQualityByDraft[media];
+ }
+ `,'MOVE_COMPACT_MEDIA_QUALITY');
  return html;
 }

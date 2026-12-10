@@ -547,7 +547,29 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   return {size:f.size,hash,width,height,sourceSize:mediaQuality?.source.length,storedVerified};
  },path.basename(input));
  assert.equal(createHash('sha256').update(readFileSync(input)).digest('hex'),beforeHash,'Source file changed');
- if(encoded.hash===beforeHash){assert.equal(encoded.size,bytes.length);assert.equal(encoded.sourceSize,undefined);console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}))}
+ if(encoded.hash===beforeHash){
+  assert.equal(encoded.size,bytes.length);
+  assert.equal(encoded.sourceSize,undefined);
+  console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}));
+  const probe=await page.evaluate(async name=>{
+   const media=await import('/__clean/talera-mediabunny.mjs');
+   const {optimizeVideo}=await import('/__clean/talera-video-quality.mjs');
+   const draft=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+   const file=draft.originals.find(([,value])=>value.name===name)?.[1];
+   if(!file)throw Error('Missing original synthetic video for encoder probe');
+   const attempts=[];
+   const result=await optimizeVideo(file,'720',{loadMedia:async()=>({...media,
+    async canEncodeVideo(codec,config){
+     const result=await media.canEncodeVideo(codec,config);
+     attempts.push({codec,acceleration:config.hardwareAcceleration,supported:result});
+     return result;
+    }
+   })});
+   return {engineHasVideoEncoder:typeof globalThis.VideoEncoder==='function',reason:result.reason,
+    status:result.status,sourceBytes:file.size,outputBytes:result.file.size,attempts};
+  },path.basename(input));
+  console.log('TALERA_SMART_STORAGE_VIDEO_ENCODER_PROBE',JSON.stringify({webkit,...probe}));
+ }
  else{
   assert.ok(encoded.size<bytes.length,'Encoded output must be smaller');
   assert.equal(encoded.sourceSize,bytes.length);

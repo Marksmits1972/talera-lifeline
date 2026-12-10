@@ -450,7 +450,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
 
  // Exercise the new photo encoder in the actual served TALERA module.
  // This fixture is generated locally by the browser; it is not user media.
- const photoTrial=await page.evaluate(async webkit=>{
+ const {fixtureData,...photoTrial}=await page.evaluate(async webkit=>{
   const {optimizePlainPhoto,fingerprintMediaSource,matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=768;
   const ctx=canvas.getContext('2d',{alpha:false,colorSpace:'srgb'});
@@ -480,7 +480,10 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   try{await optimizePlainPhoto(source,{signal:stop.signal})}catch(e){aborted=e.name==='AbortError'}
   const image=await createImageBitmap(result.file);
   const dimensions=[image.width,image.height];image.close();
-  return {webkit,sourceBytes:source.size,storedBytes:result.file.size,status:result.status,reason:result.reason,
+  const fixtureData=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(source);
+  });
+  return {fixtureData,webkit,sourceBytes:source.size,storedBytes:result.file.size,status:result.status,reason:result.reason,
    screening:result.screening,dimensions,sourceUntouched:await matchesMediaSource(source,fingerprint),
    sameObject:result.file===source,storedName:result.file.name,storedModified:result.file.lastModified,metadataOriginal:fallback.file===metadata,aborted};
  });
@@ -829,6 +832,39 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.deepEqual(Object.fromEntries(outcome.files),{'batch-mixed-photo.png':createHash('sha256').update(photo).digest('hex'),'batch-mixed-video.mp4':createHash('sha256').update(video).digest('hex')});
   console.log('TALERA_BATCH_MIXED_SELECTION_REAL_PROGRESS_PASS',JSON.stringify({webkit,values:outcome.values}));
  }
+ // Use the ordinary picker and the existing draft transaction with the same JPEG.
+ await choose('original',true);
+ const originalJpeg=Buffer.from(fixtureData,'base64');
+ const fixtureName='smart-storage-picker.jpg';
+ await page.locator('#taleraV9AddMediaInput').setInputFiles({name:fixtureName,mimeType:'image/jpeg',buffer:originalJpeg});
+ await awaitDraft(6);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await openRestoredDraft();
+ const importedPhoto=await page.evaluate(async ({name,source})=>{
+  const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+  const [id,file]=d.originals.find(([,value])=>value.name===name)||[];
+  if(!file)throw Error('SMART_STORAGE_PICKER_FILE_MISSING');
+  const quality=d.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
+  const {matchesMediaSource,fingerprintMediaSource}=await import('/__clean/talera-video-quality.mjs');
+  const original=new File([Uint8Array.from(atob(source),char=>char.charCodeAt(0))],name,{type:'image/jpeg'});
+  const bitmap=await createImageBitmap(file);
+  const dimensions=[bitmap.width,bitmap.height];bitmap.close();
+  return {storedBytes:file.size,sourceBytes:original.size,dimensions,compact:Boolean(quality),
+   sourceMatch:quality?await matchesMediaSource(original,quality.source):false,
+   storedMatch:quality?await matchesMediaSource(file,quality.stored):false,
+   originalMatch:!quality&&await matchesMediaSource(file,await fingerprintMediaSource(original))};
+ },{name:fixtureName,source:fixtureData});
+ assert.deepEqual(importedPhoto.dimensions,[1024,768]);
+ if(importedPhoto.compact){
+  assert.ok(importedPhoto.storedBytes<importedPhoto.sourceBytes);
+  assert.ok(importedPhoto.sourceMatch&&importedPhoto.storedMatch);
+ }else{
+  assert.ok(webkit,'Chromium must demonstrate real JPEG compression through the picker');
+  assert.equal(importedPhoto.storedBytes,importedPhoto.sourceBytes);
+  assert.ok(importedPhoto.originalMatch);
+ }
+ console.log('TALERA_SMART_STORAGE_PHOTO_PICKER_READBACK',JSON.stringify({webkit,...importedPhoto}));
+ await choose('original');
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');

@@ -23,7 +23,7 @@ import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birt
 import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets} from './generated/public-template-map.mjs';
 import {privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
-import {retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
+import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
@@ -557,7 +557,7 @@ const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
   "'sha256-Wkc9oXCQumdRKEDszwmqFPyBxDiBNrrs6QR7tQZECeY='",
-  "'sha256-/ftwXSCJ96AKmE1O1AE0JWdW0E1V/szG3GcXr1ep6jQ='",
+  "'sha256-xb3pnVRwkzvnPjYcsxEhGLWd5NT+WkwiBlXa1lvmK0U='",
   "'sha256-bQpEIbOqAx01PUq8FSsK/NM5hMZyMBBN8rx3lIYVcTI='",
   "'sha256-14sz73KUW/3/ACUfXWuQQCi1Kgb4ClrInq8fcWjGyu0='",
   "'sha256-Y39ZQaLwDV2nlNSdQGZvPe0SXsaKy4nTqXtCkneB89w='",
@@ -1310,7 +1310,7 @@ async function publicPage(request,env){
     // Locked WhatsApp design-cleanup baseline: no visible UI or presentation
     // amendments. Only server-verified private local storage and saved cue
     // media-ID reconciliation may rewrite the original approved markup.
-    const stableEditedCues=installLocationQueueWrites(pathname==='/tell'?preserveOriginalMediaIdsOnEdit(retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scoped),editReturnBrowserSources.editorLibrary.poster),editReturnBrowserSources.editorLibrary):scoped);
+    const stableEditedCues=installLocationQueueWrites(pathname==='/tell'?preserveOriginalMediaIdsOnEdit(connectCompactPhotoImport(retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scoped),editReturnBrowserSources.editorLibrary.poster)),editReturnBrowserSources.editorLibrary):scoped);
     // Keep the editor's preview silent from the FIRST frame, even before
     // the record panel is visible. The original present/player video round
     // with sound after narration is untouched.

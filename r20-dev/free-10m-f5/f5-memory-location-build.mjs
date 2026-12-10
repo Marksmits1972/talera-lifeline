@@ -23,7 +23,7 @@ export function installMemoryLocationStore(html){
  html=exact(html,anchor," applyPhotoLocationInputs(files,input.photoLocations,taleraLocationCountryCodes);\n"+anchor,'PHOTO_INPUTS');
  return html;
 }
-function draftPhotoTextSnapshot(g){
+export function draftPhotoTextSnapshot(g){
   const map=g.photoTextByDraft;
   if(map===undefined)return {};
   if(!map||Array.isArray(map)||typeof map!=='object')throw Error('TALERA_INVALID_DRAFT_PHOTO_TEXT');

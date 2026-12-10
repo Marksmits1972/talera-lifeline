@@ -557,16 +557,38 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    const draft=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
    const file=draft.originals.find(([,value])=>value.name===name)?.[1];
    if(!file)throw Error('Missing original synthetic video for encoder probe');
-   const attempts=[];
-   const result=await optimizeVideo(file,'720',{loadMedia:async()=>({...media,
+   const attempts=[],chunks=[];
+   class ProbeTarget extends media.AppendOnlyStreamTarget{
+    constructor(stream){
+     const sink=stream.getWriter();
+     super(new WritableStream({
+      write(bytes){chunks.push(new Blob([bytes]));return sink.write(bytes)},
+      close(){return sink.close()},abort(error){return sink.abort(error)}
+     }));
+    }
+   }
+   const result=await optimizeVideo(file,'720',{loadMedia:async()=>({...media,AppendOnlyStreamTarget:ProbeTarget,
     async canEncodeVideo(codec,config){
      const result=await media.canEncodeVideo(codec,config);
      attempts.push({codec,acceleration:config.hardwareAcceleration,supported:result});
      return result;
     }
    })});
+   const metadata=async blob=>{
+    const input=new media.Input({source:new media.BlobSource(blob),formats:media.ALL_FORMATS});
+    try{
+     const [video,audio,duration]=await Promise.all([input.getPrimaryVideoTrack(),input.getAudioTracks(),input.computeDuration()]);
+     return {duration,width:await video.getDisplayWidth(),height:await video.getDisplayHeight(),
+      color:await video.getColorSpace(),hdr:await video.hasHighDynamicRange(),
+      audio:await Promise.all(audio.map(async track=>({codec:await track.getCodec(),duration:await track.computeDuration()})))};
+    }catch(error){return {error:error.message}}
+    finally{input.dispose()}
+   };
+   const candidate=new Blob(chunks,{type:'video/mp4'});
    return {engineHasVideoEncoder:typeof globalThis.VideoEncoder==='function',reason:result.reason,
-    status:result.status,sourceBytes:file.size,outputBytes:result.file.size,attempts};
+    status:result.status,sourceBytes:file.size,outputBytes:result.file.size,attempts,
+    measuredSource:await metadata(file),candidateBytes:candidate.size,
+    measuredCandidate:candidate.size?await metadata(candidate):null};
   },path.basename(input));
   console.log('TALERA_SMART_STORAGE_VIDEO_ENCODER_PROBE',JSON.stringify({webkit,...probe}));
  }

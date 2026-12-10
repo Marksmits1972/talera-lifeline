@@ -442,24 +442,28 @@ async function measureChromiumPickerStorage({page,origin,nativeGate,input,source
    });
    await fileInput.setInputFiles(input);
    const name=path.basename(input);
-   await picker.waitForFunction(async name=>{
-    const draft=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-    return draft.originals.some(([,file])=>file.name===name);
-   },name,{timeout:45000,polling:150});
+   let draft=null,lastState=null;
+   for(let attempt=0;attempt<120&&!draft;attempt++){
+    const result=await picker.evaluate(async name=>{
+     const mem=window.TaleraMemories;
+     const draft=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
+     const [id,file]=draft.originals.find(([,value])=>value.name===name)??[];
+     const group=draft.catalog.find(group=>group.media.includes(id));
+     if(!file||!group)return {pending:true,names:draft.originals.map(([,value])=>value.name),
+      error:document.getElementById('error')?.textContent?.slice(0,200)};
+     const quality=group.mediaQualityByDraft?.[id];
+     const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
+     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+     const saved=await mem.save({title:'Video storage measurement',date:'2026-11-23',text:'synthetic'},[file]);
+     return {key:saved.items[0].key,hash,draftBytes:file.size,
+      compactSourceBytes:quality?.source.length,compactStoredVerified:quality?await matchesMediaSource(file,quality.stored):false,
+      draftMediaBytes:draft.originals.reduce((sum,[,blob])=>sum+blob.size,0)};
+    },name);
+    if(result.pending){lastState=result;await new Promise(resolve=>setTimeout(resolve,300));}
+    else draft=result;
+   }
+   assert.ok(draft,'Picker draft never became readable: '+JSON.stringify({compact,...lastState}));
    const usage=await picker.evaluate(()=>window.__taleraPickerStorageReport());
-   const draft=await picker.evaluate(async name=>{
-    const mem=window.TaleraMemories;
-    const draft=await mem.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
-    const [id,file]=draft.originals.find(([,value])=>value.name===name)??[];
-    if(!file)throw Error('Missing video in imported draft');
-    const quality=draft.catalog.find(group=>group.media.includes(id))?.mediaQualityByDraft?.[id];
-    const {matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
-    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-    const saved=await mem.save({title:'Video storage measurement',date:'2026-11-23',text:'synthetic'},[file]);
-    return {key:saved.items[0].key,hash,draftBytes:file.size,
-     compactSourceBytes:quality?.source.length,compactStoredVerified:quality?await matchesMediaSource(file,quality.stored):false,
-     draftMediaBytes:draft.originals.reduce((sum,[,blob])=>sum+blob.size,0)};
-   },name);
    await picker.reload({waitUntil:'domcontentloaded'});
    await picker.waitForFunction(async key=>{
     const mem=window.TaleraMemories;

@@ -77,15 +77,19 @@ const worldCreditBytes=Buffer.from(JSON.stringify({...worldMeta,layers:{populate
 const worldCreditRoute='/__talera_free/assets/places-world-'+sha(worldCreditBytes)+'.json';
 
 // iOS Home Screen: retain the already approved original three-panel TALERA logo.
-// Fetch ONLY the existing approved deep-blue icon files, never user data.
-const approvedLogoOrigin='https://talera-closed-memory-diepblauw-test-20261107.mark-a39.workers.dev';
+// Read only the public install icons from the existing verified QA version.
+// The historical design source changed. Keep the exact existing RAW_F5 pins:
+// any different bytes still fail closed before packaging. Never fetch private data.
+const approvedLogoOrigin='https://talera-free-f5-storage-qa-20261109.mark-a39.workers.dev';
 const approvedPwaIcons=Object.freeze({
  '/apple-touch-icon.png':180,
  '/pwa-192.png':192,
  '/pwa-512.png':512
 });
 async function getApprovedLogo(size){
- const url=new URL('/talera-brand-voorstel-d-icon-'+size+'.png',approvedLogoOrigin);
+ const route=Object.keys(approvedPwaIcons).find(name=>approvedPwaIcons[name]===size);
+ assert.ok(route,'Unapproved TALERA install icon size');
+ const url=new URL(route,approvedLogoOrigin);
  const response=await fetch(url,{method:'GET',redirect:'error',
    signal:AbortSignal.timeout(25000)});
  assert.equal(response.status,200,'Official TALERA logo unavailable: '+size);

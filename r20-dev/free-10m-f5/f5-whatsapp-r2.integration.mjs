@@ -158,6 +158,7 @@ try {
    assert.ok(html.includes('data-talera-database="talera-free-local-'+scope.slice(0,32)+'-v1"'));
    assert.ok(html.includes('data-talera-edit-return-key="talera-free-edit-return-'+scope.slice(0,32)+'"'));
    const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+   assert.equal(scripts.filter(([,attributes])=>/\bid="talera-present-photo-text-script"/.test(attributes)).length,1);
    const sources=scripts.map(match=>match[2]);
    assert.ok(sources.every(script=>!script.includes(scope)));
    for(const [,attributes,source] of scripts){
@@ -173,7 +174,7 @@ try {
   assert.notEqual(one.scope,two.scope);
   assert.deepEqual(one.sources,two.sources);
  }
- assert.equal(signedInPresentHashes.size,41);
+ assert.equal(signedInPresentHashes.size,42,'The existing private presentation plus exactly one photo-text script');
  assert.deepEqual(new Set(signedInPresentPolicy.split(' ').slice(1)),new Set(["'self'",...signedInPresentHashes]));
  const presentHashes=new Set();
  let presentPolicy;

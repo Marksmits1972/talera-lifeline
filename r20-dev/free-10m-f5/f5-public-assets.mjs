@@ -3094,7 +3094,9 @@ for(const name of supportNames){
   assert.ok(bytes.length>30&&bytes.length<2_000_000,'PWA file unexpectedly sized '+name);
   return bytes;
  }
- const iconSize=approvedPwaIcons[name];
+ // The original pinned favicon and Apple install icon are byte-identical.
+ // Reuse the same verified public 180px source; retain the favicon's own pin.
+ const iconSize=name==='/favicon.png'?180:approvedPwaIcons[name];
  let a=iconSize?await getApprovedLogo(iconSize):await get();
  const b=iconSize?await getApprovedLogo(iconSize):await get();
  assert.ok(a&&b&&a.equals(b),'Missing or unstable approved public PWA resource '+name);

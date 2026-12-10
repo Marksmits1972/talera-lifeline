@@ -77,15 +77,19 @@ const worldCreditBytes=Buffer.from(JSON.stringify({...worldMeta,layers:{populate
 const worldCreditRoute='/__talera_free/assets/places-world-'+sha(worldCreditBytes)+'.json';
 
 // iOS Home Screen: retain the already approved original three-panel TALERA logo.
-// Fetch ONLY the existing approved deep-blue icon files, never user data.
-const approvedLogoOrigin='https://talera-closed-memory-diepblauw-test-20261107.mark-a39.workers.dev';
+// Read only the public install icons from the existing verified QA version.
+// The historical design source changed. Keep the exact existing RAW_F5 pins:
+// any different bytes still fail closed before packaging. Never fetch private data.
+const approvedLogoOrigin='https://talera-free-f5-storage-qa-20261109.mark-a39.workers.dev';
 const approvedPwaIcons=Object.freeze({
  '/apple-touch-icon.png':180,
  '/pwa-192.png':192,
  '/pwa-512.png':512
 });
 async function getApprovedLogo(size){
- const url=new URL('/talera-brand-voorstel-d-icon-'+size+'.png',approvedLogoOrigin);
+ const route=Object.keys(approvedPwaIcons).find(name=>approvedPwaIcons[name]===size);
+ assert.ok(route,'Unapproved TALERA install icon size');
+ const url=new URL(route,approvedLogoOrigin);
  const response=await fetch(url,{method:'GET',redirect:'error',
    signal:AbortSignal.timeout(25000)});
  assert.equal(response.status,200,'Official TALERA logo unavailable: '+size);
@@ -3090,9 +3094,22 @@ for(const name of supportNames){
   assert.ok(bytes.length>30&&bytes.length<2_000_000,'PWA file unexpectedly sized '+name);
   return bytes;
  }
- const iconSize=approvedPwaIcons[name];
- let a=iconSize?await getApprovedLogo(iconSize):await get();
- const b=iconSize?await getApprovedLogo(iconSize):await get();
+ // The original pinned favicon and Apple install icon are byte-identical.
+ // Reuse the same verified public 180px source; retain the favicon's own pin.
+ const iconSize=name==='/favicon.png'?180:approvedPwaIcons[name];
+ // The original archived SVG is an exact fixed wrapper around the pinned
+ // Apple PNG, not a new artwork. Reconstruct the original raw bytes and
+ // verify the existing independent SVG hash below before any packaging.
+ const readSupport=async()=>{
+  if(iconSize)return getApprovedLogo(iconSize);
+  if(name==='/talera-brand-v9.svg'){
+   const png=await getApprovedLogo(180);
+   return Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#FFFFFF"/><image x="0" y="0" width="512" height="512" href="data:image/png;base64,'+png.toString('base64')+'"/></svg>','utf8');
+  }
+  return get();
+ };
+ let a=await readSupport();
+ const b=await readSupport();
  assert.ok(a&&b&&a.equals(b),'Missing or unstable approved public PWA resource '+name);
  upstreamLock.observeRaw(name,a);
  if(name==='/sw.js'){

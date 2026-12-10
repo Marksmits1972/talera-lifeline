@@ -418,15 +418,17 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    assert.equal(exit[route].late,0,'Optional proof must not open native readers after /'+route+' beforeunload');
   }
  };
- const openRestoredDraft=async()=>{
-  await page.waitForFunction(()=>!!document.getElementById('taleraV9AddMediaInput')||!!document.querySelector('#cards [data-open]'),null,{timeout:20000});
-  if(!await page.locator('#taleraV9AddMediaInput').count()){
+ const openRestoredDraft=async (full=false)=>{
+  const readySelector=full?'#main .talera-work-tiles .tiles .tile[data-id]':'#taleraV9AddMediaInput';
+  await page.waitForFunction(selector=>!!document.querySelector(selector)||!!document.querySelector('#cards [data-open]'),readySelector,{timeout:20000});
+  if(!await page.locator(readySelector).count()){
    assert.equal(await page.locator('#cards [data-open]').count(),1,'Exactly one existing synthetic draft');
    await page.locator('#cards [data-open]').click();
   }
-  await page.locator('#taleraV9AddMediaInput').waitFor({state:'attached',timeout:20000});
+  await page.locator(readySelector).first().waitFor({state:'attached',timeout:20000});
+  if(full)assert.equal(await page.locator(readySelector).count(),6,'Reopened full draft still has all six media');
  };
- const choose=async (value,compact=false)=>{
+ const choose=async (value,compact=false,full=false)=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
   await page.locator('#talera-more-menu [data-view="settings"]').click({timeout:20000});
   const select=page.locator('#talera-video-quality');
@@ -445,7 +447,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.equal(await page.locator('#talera-video-quality').inputValue(),value);
   assert.equal(await page.locator('#talera-compact-storage').inputValue(),compact?'compact':'maximum');
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
-  await openRestoredDraft();
+  await openRestoredDraft(full);
  };
 
  // Exercise the new photo encoder in the actual served TALERA module.
@@ -848,7 +850,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  await page.locator('#taleraV9AddMediaInput').setInputFiles({name:fixtureName,mimeType:'image/jpeg',buffer:originalJpeg});
  await awaitDraft(6);
  await page.reload({waitUntil:'domcontentloaded'});
- await openRestoredDraft();
+ await openRestoredDraft(true);
  const importedPhoto=await page.evaluate(async ({name,source})=>{
   const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
   const [id,file]=d.originals.find(([,value])=>value.name===name)||[];
@@ -873,7 +875,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.ok(importedPhoto.originalMatch);
  }
  console.log('TALERA_SMART_STORAGE_PHOTO_PICKER_READBACK',JSON.stringify({webkit,...importedPhoto}));
- await choose('original');
+ await choose('original',false,true);
  const after=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  assert.deepEqual(after,before,'Previously saved photo changed');
  console.log('TALERA_VIDEO_QUALITY_EXISTING_PHOTO_BYTES_UNCHANGED');

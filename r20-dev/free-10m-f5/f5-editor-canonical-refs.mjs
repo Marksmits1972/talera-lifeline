@@ -81,3 +81,24 @@ export function retainEditorCanonicalMediaIds(html,serializedPoster=isDecodableE
  `,'MOVE_COMPACT_MEDIA_QUALITY');
  return html;
 }
+
+export function connectCompactPhotoImport(html){
+ const exact=(from,to,label)=>{
+  if(html.split(from).length!==2)throw Error('TALERA_EDITOR_LIBRARY_DRIFT_'+label);
+  html=html.replace(from,()=>to);
+ };
+ const selected="    const selected=qualityModule?.getVideoQuality()||'original';";
+ exact(selected,"\n  const compactQualityByDraft=new Map();\n  const currentImportScope=()=>document.getElementById('talera-memory-store-v1')?.dataset.taleraDatabase;\n  const importScope=currentImportScope();\n  const preference=qualityModule?.readMediaImportPreference?.(importScope);\n"+selected,'COMPACT_MEDIA_PREFERENCE');
+ const encode="      const result=await qualityModule.optimizeVideo(source,selected,{onProgress:p=>taleraBatchConversion(id,p)});";
+ exact(encode,"      let result;\n      if(preference){\n       const lifetime=new AbortController();\n       const cancel=()=>lifetime.abort();\n       window.addEventListener('pagehide',cancel,{once:true});\n       const signal={get aborted(){return lifetime.signal.aborted||Boolean(taleraBatch?.cancelled)}};\n       try{\n        let checked;\n        result=await qualityModule.prepareCompactMediaImport(source,{\n         kind:'video',preference,activeScope:importScope,getActiveScope:currentImportScope,signal,\n         optimize:async file=>{\n          checked=await qualityModule.optimizeVideo(file,selected,{onProgress:p=>taleraBatchConversion(id,p)});\n          return checked;\n         },\n         verifyCandidate:(_original,file)=>checked?.status==='optimized'&&file===checked.file\n        });\n       }finally{window.removeEventListener('pagehide',cancel)}\n      }else result=await qualityModule.optimizeVideo(source,selected,{onProgress:p=>taleraBatchConversion(id,p)});",'COMPACT_VIDEO_IMPORT');
+ const acceptVideo='        entries[n]=[id,result.file];';
+ exact(acceptVideo,acceptVideo+'\n        if(result.mediaQuality)compactQualityByDraft.set(id,result.mediaQuality);','COMPACT_VIDEO_METADATA');
+ const batchLock="  if(!taleraBatch.total)taleraBatchConfigure(entries,'original');";
+ exact(batchLock,"  if(preference){\n   const lifetime=new AbortController();\n   const cancelImport=()=>lifetime.abort();\n   window.addEventListener('pagehide',cancelImport,{once:true});\n   const signal={get aborted(){return lifetime.signal.aborted||Boolean(taleraBatch?.cancelled)}};\n   try{\n    for(let n=0;n<entries.length;n++){\n     taleraBatchCheck();\n     const [id,source]=entries[n];\n     if(kind(source)!=='photo')continue;\n     let screened;\n     const prepared=await qualityModule.prepareCompactMediaImport(source,{\n      kind:'photo',preference,activeScope:importScope,getActiveScope:currentImportScope,signal,\n      optimize:async file=>{\n       screened=await qualityModule.optimizePlainPhoto(file,{signal});\n       return screened;\n      },\n      verifyCandidate:(_original,file)=>file===screened?.file&&Boolean(screened?.screening)\n     });\n     if(prepared.mediaQuality){\n      entries[n]=[id,prepared.file];\n      compactQualityByDraft.set(id,prepared.mediaQuality);\n     }\n    }\n   }finally{window.removeEventListener('pagehide',cancelImport)}\n  }\n  const assignCompactQuality=group=>{\n   for(const id of group.media){\n    if(compactQualityByDraft.has(id)){\n     group.mediaQualityByDraft??={};\n     group.mediaQualityByDraft[id]=compactQualityByDraft.get(id);\n    }\n   }\n  };\n"+batchLock,'COMPACT_PHOTO_IMPORT');
+ const append='target.media.push(...entries.map(([id])=>id));';
+ exact(append,append+'\n    assignCompactQuality(target);','COMPACT_APPEND_METADATA');
+ const newGroups='const made=makeGroups(rows);';
+ exact(newGroups,newGroups+'for(const group of made)assignCompactQuality(group);','COMPACT_NEW_GROUP_METADATA');
+ return html;
+}
+

@@ -439,6 +439,55 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
   await openRestoredDraft();
  };
+
+ // Exercise the new photo encoder in the actual served TALERA module.
+ // This fixture is generated locally by the browser; it is not user media.
+ const photoTrial=await page.evaluate(async webkit=>{
+  const {optimizePlainPhoto,fingerprintMediaSource,matchesMediaSource}=await import('/__clean/talera-video-quality.mjs');
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=768;
+  const ctx=canvas.getContext('2d',{alpha:false,colorSpace:'srgb'});
+  const pixels=ctx.createImageData(canvas.width,canvas.height);
+  for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
+   const i=(y*canvas.width+x)*4;
+   pixels.data.set([Math.round(100+60*Math.sin(x/57)+18*Math.cos(y/11)),Math.round(120+60*Math.cos(y/79)+12*Math.sin(x/13)),Math.round(125+50*Math.sin((x+y)/61)),255],i);
+  }
+  ctx.putImageData(pixels,0,0);
+  const fixture=await new Promise(r=>canvas.toBlob(r,'image/jpeg',1));canvas.width=0;
+  if(!fixture||fixture.type!=='image/jpeg')throw Error('JPEG fixture missing');
+  const bytes=new Uint8Array(await fixture.arrayBuffer()),parts=[bytes.slice(0,2)];let pos=2;
+  // Strip ONLY the generated fixture's color-profile segment to build a plain
+  // JFIF test input. This is never applied to a user's selected file.
+  while(pos+4<=bytes.length&&bytes[pos]===255){
+   const marker=bytes[pos+1],end=pos+2+bytes[pos+2]*256+bytes[pos+3];
+   if(marker===218){parts.push(bytes.slice(pos));break}
+   if(end>bytes.length||end<=pos)throw Error('Invalid synthetic JPEG');
+   if(marker!==226)parts.push(bytes.slice(pos,end));pos=end;
+  }
+  const source=new File(parts,'synthetic.jpg',{type:'image/jpeg',lastModified:123});
+  const fingerprint=await fingerprintMediaSource(source);
+  const result=await optimizePlainPhoto(source);
+  const metadata=new File([source.slice(0,2),Uint8Array.of(255,225,0,8,69,120,105,102,0,0),source.slice(2)],'metadata.jpg',{type:'image/jpeg',lastModified:123});
+  const fallback=await optimizePlainPhoto(metadata);
+  const stop=new AbortController();stop.abort();let aborted=false;
+  try{await optimizePlainPhoto(source,{signal:stop.signal})}catch(e){aborted=e.name==='AbortError'}
+  const image=await createImageBitmap(result.file);
+  const dimensions=[image.width,image.height];image.close();
+  return {webkit,sourceBytes:source.size,storedBytes:result.file.size,status:result.status,reason:result.reason,
+   screening:result.screening,dimensions,sourceUntouched:await matchesMediaSource(source,fingerprint),
+   sameObject:result.file===source,storedName:result.file.name,storedModified:result.file.lastModified,metadataOriginal:fallback.file===metadata,aborted};
+ });
+ assert.ok(photoTrial.sourceUntouched&&photoTrial.metadataOriginal&&photoTrial.aborted);
+ assert.deepEqual(photoTrial.dimensions,[1024,768]);
+ assert.equal(photoTrial.storedName,'synthetic.jpg');assert.equal(photoTrial.storedModified,123);
+ if(photoTrial.status==='optimized'){
+  assert.ok(photoTrial.storedBytes<photoTrial.sourceBytes);
+  assert.ok(photoTrial.screening.worstTileMean<=2.5);
+ }else{
+  assert.ok(webkit,'Chromium must demonstrate real JPEG compression');
+  assert.ok(photoTrial.sameObject&&photoTrial.reason);
+  assert.equal(photoTrial.storedBytes,photoTrial.sourceBytes);
+ }
+ console.log('TALERA_SMART_STORAGE_PHOTO_BROWSER_TRIAL',JSON.stringify(photoTrial));
  let largeDecodeFailure=null;
  const before=await page.evaluate(async key=>[...new Uint8Array(await (await window.TaleraMemories.blob(key)).arrayBuffer())],priorPhotoKey);
  const input=path.join(generated,'video-quality-fixture.mp4');

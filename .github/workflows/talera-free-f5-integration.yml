@@ -591,7 +591,7 @@ jobs:
               git diff --exit-code 3292ede23e7e4929ae4dd89fa9a10379c0583cb0 HEAD -- r20-dev/free-10m-delivery/ r20-dev/free-10m-f5/f5-local-scope.mjs r20-dev/free-10m-f5/f5-edit-cue-rebind.mjs ":(exclude)r20-dev/free-10m-delivery/build.mjs" ":(exclude)r20-dev/free-10m-delivery/approved-source-lock.mjs"
               test "$(git rev-parse HEAD:r20-dev/free-10m-delivery/build.mjs)" = "b1027928f28e30250a793e6ff3de25becb245ef7"
               test "$(git rev-parse HEAD:r20-dev/free-10m-delivery/approved-source-lock.mjs)" = "e9bdd98543aa1f323ecb3e6f26627875b15d815d"
-              test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-portable-archive.mjs)" = "57e343059de9fb00949fe97478794644972c9e44"
+              test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-portable-archive.mjs)" = "6bf06fc882fb95e0ec7e281651ba1199d0b621c6"
             test "$(git rev-parse HEAD:r20-dev/free-10m-f5/f5-portable-idb.mjs)" = "e7b5cc4617aa6755a71ca6960d2171cbfdaa3d0e"
             else
             git diff --exit-code 3292ede23e7e4929ae4dd89fa9a10379c0583cb0 HEAD -- r20-dev/free-10m-delivery/ r20-dev/free-10m-f5/f5-local-scope.mjs r20-dev/free-10m-f5/f5-portable-archive.mjs r20-dev/free-10m-f5/f5-edit-cue-rebind.mjs

@@ -551,9 +551,26 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   assert.equal(encoded.size,bytes.length);
   assert.equal(encoded.sourceSize,undefined);
   console.log('TALERA_VIDEO_QUALITY_SAFE_ORIGINAL_FALLBACK',JSON.stringify({webkit,...encoded}));
-  const probe=await page.evaluate(async name=>{
+  const sourceModulePath='/__clean/talera-video-quality.mjs';
+  const compactProbeUrl=new URL(sourceModulePath+'?probe=same-resolution',origin).href;
+  await page.route(compactProbeUrl,async route=>{
+   const response=await route.fetch({url:new URL(sourceModulePath,origin).href});
+   assert.ok(response.ok(),'Could not read the packaged TALERA video optimizer');
+   const source=await response.text();
+   const dimensions='const dims=videoDimensions(original.width,original.height,quality);';
+   const quality="new media.Quality({quality:'high',bitrateMode:'variable'})";
+   assert.equal(source.split(dimensions).length,2,'TALERA resolution anchor changed');
+   assert.equal(source.split(quality).length,2,'TALERA bitrate anchor changed');
+   // One diagnostic target for this two-second fixture. Reserve 128 kbit/s
+   // for its audio and container. The existing optimizer still validates actual bytes.
+   const probeSource=source
+    .replace(dimensions,'const dims={width:original.width,height:original.height};')
+    .replace(quality,'Math.floor(file.size*8/original.duration*0.70)-128000');
+   await route.fulfill({response,body:probeSource});
+  });
+  const measure=({name,modulePath})=>page.evaluate(async ({name,modulePath})=>{
    const media=await import('/__clean/talera-mediabunny.mjs');
-   const {optimizeVideo}=await import('/__clean/talera-video-quality.mjs');
+   const {optimizeVideo}=await import(modulePath);
    const draft=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
    const file=draft.originals.find(([,value])=>value.name===name)?.[1];
    if(!file)throw Error('Missing original synthetic video for encoder probe');
@@ -589,8 +606,19 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
     status:result.status,sourceBytes:file.size,outputBytes:result.file.size,attempts,
     measuredSource:await metadata(file),candidateBytes:candidate.size,
     measuredCandidate:candidate.size?await metadata(candidate):null};
-  },path.basename(input));
-  console.log('TALERA_SMART_STORAGE_VIDEO_ENCODER_PROBE',JSON.stringify({webkit,...probe}));
+  },{name,modulePath});
+  try{
+   const name=path.basename(input);
+   const probe=await measure({name,modulePath:sourceModulePath});
+   console.log('TALERA_SMART_STORAGE_VIDEO_ENCODER_PROBE',JSON.stringify({webkit,...probe}));
+   const sameResolution=await measure({name,modulePath:compactProbeUrl});
+   assert.equal(sameResolution.sourceBytes,probe.sourceBytes);
+   if(sameResolution.measuredCandidate){
+    assert.equal(sameResolution.measuredCandidate.width,probe.measuredSource.width);
+    assert.equal(sameResolution.measuredCandidate.height,probe.measuredSource.height);
+   }
+   console.log('TALERA_SAME_RESOLUTION_VIDEO_PROBE',JSON.stringify({webkit,...sameResolution}));
+  }finally{await page.unroute(compactProbeUrl)}
  }
  else{
   assert.ok(encoded.size<bytes.length,'Encoded output must be smaller');

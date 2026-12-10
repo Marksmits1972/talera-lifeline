@@ -17,6 +17,15 @@ export function setVideoQuality(value,storage){
  if(!VIDEO_QUALITY_VALUES.includes(value))return false;
  try{(storage??globalThis.localStorage).setItem(VIDEO_QUALITY_KEY,value);return getVideoQuality(storage)===value}catch{return false}
 }
+// Smart storage is a new, explicit source/backup choice. Legacy video resolution
+// alone is not consent. The caller must supply the active private library scope.
+export const COMPACT_IMPORT_CONSENT_VERSION=1;
+export function resolveMediaImportProfile(preference,activeScope){
+ const compact=typeof activeScope==='string'&&activeScope.length>0&&
+  preference?.profile==='compact'&&preference.scope===activeScope&&
+  preference.consentVersion===COMPACT_IMPORT_CONSENT_VERSION;
+ return compact?'compact':'maximum';
+}
 export function videoDimensions(width,height,quality){
  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<2||height<2||!VIDEO_QUALITY_VALUES.includes(quality))throw Error('VIDEO_DIMENSIONS');
  if(quality==='original')return {width,height};
@@ -25,6 +34,71 @@ export function videoDimensions(width,height,quality){
  if(factor===1)return {width,height};
  return {width:Math.max(2,2*Math.floor(width*factor/2)),height:Math.max(2,2*Math.floor(height*factor/2))};
 }
+// Use the archive's bounded, ordered SHA-256 chunk convention. This is a
+// fingerprint of the exact selected bytes, not a visual or filename match.
+const SOURCE_FINGERPRINT_CHUNK_BYTES=4*1024*1024;
+const SOURCE_FINGERPRINT_MAX_CHUNKS=250000;
+function validSourceFingerprint(value){
+ return value?.version===1&&Number.isSafeInteger(value.length)&&value.length>0&&
+  Array.isArray(value.sha256Chunks)&&value.sha256Chunks.length===Math.ceil(value.length/SOURCE_FINGERPRINT_CHUNK_BYTES)&&
+  value.sha256Chunks.length<=SOURCE_FINGERPRINT_MAX_CHUNKS&&
+  value.sha256Chunks.every(h=>typeof h==='string'&&/^[0-9a-f]{64}$/.test(h));
+}
+async function fingerprintChunk(blob,offset){
+ const end=Math.min(offset+SOURCE_FINGERPRINT_CHUNK_BYTES,blob.size);
+ const part=blob.slice(offset,end);
+ if(part.size!==end-offset)throw Error('MEDIA_SOURCE_READ_SIZE');
+ const bytes=await part.arrayBuffer();
+ if(bytes.byteLength!==end-offset)throw Error('MEDIA_SOURCE_READ_SIZE');
+ const hash=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
+export async function fingerprintMediaSource(file){
+ if(!(file instanceof Blob)||!Number.isSafeInteger(file.size)||file.size<=0||
+  Math.ceil(file.size/SOURCE_FINGERPRINT_CHUNK_BYTES)>SOURCE_FINGERPRINT_MAX_CHUNKS)throw Error('MEDIA_SOURCE_INVALID');
+ const sha256Chunks=[];
+ for(let offset=0;offset<file.size;offset+=SOURCE_FINGERPRINT_CHUNK_BYTES)sha256Chunks.push(await fingerprintChunk(file,offset));
+ return {version:1,length:file.size,sha256Chunks};
+}
+export async function matchesMediaSource(file,expected){
+ if(!validSourceFingerprint(expected)||!(file instanceof Blob)||file.size!==expected.length)return false;
+ try{
+  for(let i=0;i<expected.sha256Chunks.length;i++){
+   if(await fingerprintChunk(file,i*SOURCE_FINGERPRINT_CHUNK_BYTES)!==expected.sha256Chunks[i])return false;
+  }
+  return true;
+ }catch{return false}
+}
+
+// Prepared result only: the existing editor must atomically save the bytes
+// and quality metadata together. Never write a second media copy here.
+export async function prepareCompactMediaImport(source,{kind,preference,activeScope,getActiveScope,signal,optimize,verifyCandidate}={}){
+ if(!(source instanceof Blob)||!Number.isSafeInteger(source.size)||source.size<=0)throw Error('MEDIA_SOURCE_INVALID');
+ const check=()=>{
+  if(signal?.aborted)throw new DOMException('Import cancelled','AbortError');
+  if(typeof activeScope!=='string'||!activeScope||typeof getActiveScope!=='function'||getActiveScope()!==activeScope)throw Error('MEDIA_IMPORT_SCOPE_CHANGED');
+ };
+ check();
+ const original=reason=>({file:source,status:'original',reason,mediaQuality:null});
+ if(resolveMediaImportProfile(preference,activeScope)!=='compact'||!['photo','video'].includes(kind))return original(null);
+ if(typeof optimize!=='function'||typeof verifyCandidate!=='function')return original('MEDIA_OPTIMIZER_UNAVAILABLE');
+ try{
+  const sourceFingerprint=await fingerprintMediaSource(source);check();
+  const result=await optimize(source);check();
+  const file=result?.file;
+  if(result?.status!=='optimized')return original(result?.reason||'MEDIA_OPTIMIZATION_UNAVAILABLE');
+  if(!(file instanceof File)||!file.size||file.size>=source.size||!file.type.startsWith(kind==='photo'?'image/':'video/'))return original('MEDIA_CANDIDATE_INVALID');
+  if(await verifyCandidate(source,file,kind)!==true){check();return original('MEDIA_CANDIDATE_UNVERIFIED')}
+  check();
+  const storedFingerprint=await fingerprintMediaSource(file);check();
+  return {file,status:'optimized',reason:null,mediaQuality:{version:1,profile:'compact',source:sourceFingerprint,stored:storedFingerprint}};
+ }catch(error){
+  // Account change and cancellation abort import, not an original-file fallback.
+  check();
+  return original('MEDIA_OPTIMIZATION_FAILED');
+ }
+}
+
 // The existing draft and final IndexedDB write may temporarily coexist.
 // Estimate is approximate; the existing transactional write remains authoritative.
 export async function checkVideoStorage(bytes,storage=globalThis.navigator?.storage){

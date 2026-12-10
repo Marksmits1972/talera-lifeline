@@ -41,6 +41,43 @@ function isPlain(v){
  const p=Object.getPrototypeOf(v);
  return p===Object.prototype||p===null;
 }
+// Compact imports retain their exact selected-source fingerprint and the
+// fingerprint of the stored bytes. Reuse archive hashes already calculated;
+// do not create or read a second media copy. Legacy items are unchanged.
+function validCompactFingerprint(value){
+ if(!isPlain(value)||value.version!==1||!Number.isSafeInteger(value.length)||value.length<=0||
+  !Array.isArray(value.sha256Chunks)||value.sha256Chunks.length!==Math.ceil(value.length/CHUNK_BYTES)||
+  value.sha256Chunks.length>MAX_CHUNKS)return false;
+ for(const h of value.sha256Chunks)if(typeof h!=='string'||!/^[0-9a-f]{64}$/.test(h))return false;
+ return true;
+}
+function verifyCompactMediaRecords(stories,files,descriptors){
+ const byKey=new Map(files.map(row=>[row?.key,row?.blob]));
+ const qualityByKey=new Map();
+ const sameFingerprint=(a,b)=>a.length===b.length&&a.sha256Chunks.length===b.sha256Chunks.length&&
+  a.sha256Chunks.every((h,i)=>h===b.sha256Chunks[i]);
+ for(const story of stories)for(const item of story?.items||[]){
+  const q=item?.mediaQuality;
+  if(q==null){
+   ensure(qualityByKey.get(item?.key)==null,'COMPACT_MEDIA_SHARED_ID_CONFLICT');
+   qualityByKey.set(item?.key,null);
+   continue;
+  }
+  ensure(isPlain(q)&&q.version===1&&q.profile==='compact'&&
+   validCompactFingerprint(q.source)&&validCompactFingerprint(q.stored)&&q.source.length>q.stored.length,
+   'INVALID_COMPACT_MEDIA_QUALITY');
+  if(qualityByKey.has(item.key)){
+   const prior=qualityByKey.get(item.key);
+   ensure(prior!==null&&sameFingerprint(prior.source,q.source)&&sameFingerprint(prior.stored,q.stored),
+    'COMPACT_MEDIA_SHARED_ID_CONFLICT');
+  }else qualityByKey.set(item.key,q);
+  const blob=byKey.get(item.key),descriptor=blob instanceof Blob?descriptors.get(blob):null;
+  ensure((item.kind==='photo'||item.kind==='video')&&descriptor&&
+   blob.size===item.size&&blob.type===item.mime&&blob.type.startsWith(item.kind==='photo'?'image/':'video/')&&
+   descriptor.length===q.stored.length&&descriptor.sha256Chunks?.length===q.stored.sha256Chunks.length&&
+   descriptor.sha256Chunks.every((h,i)=>h===q.stored.sha256Chunks[i]),'COMPACT_MEDIA_MISMATCH');
+ }
+}
 export async function createFreeArchive({stories,files,sourceScope,sourceOrigin=null,createdAt='2026-11-09T00:00:00.000Z'}){
  ensure(Array.isArray(stories)&&Array.isArray(files),'INVALID_STORES');
  ensure(stories.length+files.length<=MAX_RECORDS,'TOO_MANY_RECORDS');
@@ -51,7 +88,7 @@ export async function createFreeArchive({stories,files,sourceScope,sourceOrigin=
   ensure(u.origin===sourceOrigin&&['https:','http:'].includes(u.protocol),'INVALID_ORIGIN');
  }
  ensure(!Number.isNaN(Date.parse(createdAt)),'INVALID_DATE');
- const binaries=[],chunks=[],payloads=new Map();
+ const binaries=[],chunks=[],payloads=new Map(),descriptors=new WeakMap();
  let sharedPayloads=0;
  // Keep a distinct binary descriptor for every logical record, including
  // each File name, MIME, timestamp and ArrayBuffer/Blob kind. Only the
@@ -85,6 +122,7 @@ export async function createFreeArchive({stories,files,sourceScope,sourceOrigin=
   if(v instanceof Blob){
    ensure(Number.isSafeInteger(v.size)&&v.size>=0,'INVALID_BINARY_SIZE');
    const {checksums,parts}=await checkedChunks(v);
+   descriptors.set(v,{length:v.size,sha256Chunks:checksums});
    return addBinary({length:v.size,chunkBytes:CHUNK_BYTES,sha256Chunks:checksums,
     type:v.type||'',name:typeof File!=='undefined'&&v instanceof File?v.name:null,
     lastModified:typeof File!=='undefined'&&v instanceof File?v.lastModified:null},parts);
@@ -128,6 +166,7 @@ export async function createFreeArchive({stories,files,sourceScope,sourceOrigin=
  // Determine format only AFTER encoding both stores and discovering aliases.
  const encodedStories=await encodeStore(stories,'stories');
  const encodedFiles=await encodeStore(files,'files');
+ verifyCompactMediaRecords(stories,files,descriptors);
  const body={
   schema:sharedPayloads?'talera-free-lossless-local-3':'talera-free-lossless-local-2',
   sourceScope,
@@ -251,7 +290,7 @@ export async function writeVerifiedFreeArchive(handle,archive,{beforeWrite=async
 }
 export async function decodeFreeArchive(archive){
  const summary=await inspectFreeArchive(archive),p=summary.parsed;
- const reconstructed=[],verifiedParts=[];
+ const reconstructed=[],verifiedParts=[],descriptors=new WeakMap();
  for(const bin of p.binaries){
   // Aliases can only reference a previously verified physical payload.
   // Reconstruct independent File/Blob metadata without a second hash read.
@@ -277,6 +316,7 @@ export async function decodeFreeArchive(archive){
    ensure(typeof bin.name==='string'&&bin.name.length<=4096,'INVALID_FILENAME');
    value=new File(parts,bin.name,{type:bin.type||'',lastModified:bin.lastModified||0});
   }else value=new Blob(parts,{type:bin.type||''});
+  if(value instanceof Blob&&p.schema!=='talera-free-lossless-local-1')descriptors.set(value,bin);
   reconstructed.push(value);
  }
  const decode=(node,depth)=>{
@@ -321,6 +361,7 @@ export async function decodeFreeArchive(archive){
    ensure(typeof item?.key==='string'&&keys.has(item.key),'MISSING_STORY_MEDIA');
   }
  }
+ verifyCompactMediaRecords(stories,files,descriptors);
  return {sourceScope:p.sourceScope,sourceOrigin:p.sourceOrigin??null,createdAt:p.createdAt,stories,files,
   verifiedBinaryCount:p.binaries.length};
 }

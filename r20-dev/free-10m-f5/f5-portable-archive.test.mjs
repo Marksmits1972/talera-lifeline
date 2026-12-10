@@ -231,3 +231,57 @@ const receipt=await writeVerifiedFreeArchive(fakeHandle(),archive);
 assert.deepEqual(receipt,{verified:true,size:archive.size});
 assert.deepEqual(new Uint8Array(await stored.arrayBuffer()),new Uint8Array(await archive.arrayBuffer()));
 console.log('TALERA_EXTERNAL_BACKUP_READBACK_AND_QUOTA_ABORT_PASS');
+
+// Smart storage: exercise the exact import and archive contracts with local
+// synthetic bytes. The browser codec and device quality need separate tests.
+{
+ const {resolveMediaImportProfile,fingerprintMediaSource,matchesMediaSource,prepareCompactMediaImport}=await import('./f5-video-quality.mjs');
+ const activeScope='private-smart-storage-contract-test';
+ const preference={profile:'compact',scope:activeScope,consentVersion:1};
+ for(const legacy of [undefined,null,'720','1080',{}, {...preference,scope:'other'}, {...preference,consentVersion:2}])
+  assert.equal(resolveMediaImportProfile(legacy,activeScope),'maximum');
+ assert.equal(resolveMediaImportProfile(preference,activeScope),'compact');
+ const chunkBytes=4*1024*1024;
+ const source=new File([new Uint8Array(chunkBytes).fill(17),Uint8Array.of(7,8,9)],'source.jpg',{type:'image/jpeg',lastModified:1});
+ const compact=new File([Uint8Array.of(1,2,3,4)],'compact.jpg',{type:'image/jpeg',lastModified:1});
+ const reads=[],slice=source.slice.bind(source);
+ source.arrayBuffer=()=>{throw Error('Whole source read forbidden')};
+ source.slice=(a,b)=>{reads.push(b-a);return slice(a,b)};
+ const fingerprint=await fingerprintMediaSource(source);
+ assert.deepEqual(reads,[chunkBytes,3]);
+ assert.equal(await matchesMediaSource(source,fingerprint),true);
+ assert.equal(await matchesMediaSource(compact,fingerprint),false);
+ assert.equal(await matchesMediaSource(new File([slice(0,source.size)],'renamed.jpg'),fingerprint),true);
+ const options={kind:'photo',preference,activeScope,getActiveScope:()=>activeScope,optimize:async()=>({status:'optimized',file:compact}),verifyCandidate:async()=>true};
+ for(const extra of [{preference:null},{kind:'audio'},{verifyCandidate:undefined},{verifyCandidate:async()=>false},{optimize:async()=>{throw Error('encoder')}},{optimize:async()=>({status:'optimized',file:source})}]){
+  const r=await prepareCompactMediaImport(source,{...options,...extra});assert.strictEqual(r.file,source);assert.equal(r.mediaQuality,null);
+ }
+ let current=activeScope;
+ await assert.rejects(prepareCompactMediaImport(source,{...options,getActiveScope:()=>current,optimize:async()=>{current='other';return {status:'optimized',file:compact}}}),/MEDIA_IMPORT_SCOPE_CHANGED/);
+ const abort=new AbortController();abort.abort();
+ await assert.rejects(prepareCompactMediaImport(source,{...options,signal:abort.signal}),{name:'AbortError'});
+ const r=await prepareCompactMediaImport(source,options);
+ assert.strictEqual(r.file,compact);assert.deepEqual(r.mediaQuality.source,fingerprint);
+ assert.ok(await matchesMediaSource(compact,r.mediaQuality.stored));
+ const item={key:'compact-id',kind:'photo',name:compact.name,mime:compact.type,size:compact.size,mediaQuality:r.mediaQuality};
+ const snapshot={sourceScope:activeScope,stories:[{id:'memory-1',items:[item],narrationCues:[{t:0,mediaId:item.key}]}],files:[{key:item.key,blob:compact}]};
+ const saved=await createFreeArchive(snapshot);
+ const recovered=await decodeFreeArchive(saved);
+ assert.deepEqual(recovered.stories,snapshot.stories);
+ assert.equal((await inspectFreeArchive(saved)).binaryBytes,compact.size);
+ assert.ok(await matchesMediaSource(recovered.files[0].blob,r.mediaQuality.stored));
+ assert.ok(await matchesMediaSource(source,recovered.stories[0].items[0].mediaQuality.source));
+ assert.equal((await verifyWrittenFreeArchive(saved,new Blob([saved]))).verified,true);
+ const wrong=structuredClone(snapshot.stories);wrong[0].items[0].mediaQuality.stored.sha256Chunks[0]='0'.repeat(64);
+ await assert.rejects(createFreeArchive({...snapshot,stories:wrong}),/COMPACT_MEDIA_MISMATCH/);
+ const mixed={...item};delete mixed.mediaQuality;
+ for(const items of [[item,mixed],[mixed,item]])await assert.rejects(createFreeArchive({...snapshot,stories:items.map((entry,i)=>({id:'m'+i,items:[entry]}))}),/COMPACT_MEDIA_SHARED_ID_CONFLICT/);
+ const other=structuredClone(item);other.mediaQuality.source.sha256Chunks[0]='f'.repeat(64);
+ await assert.rejects(createFreeArchive({...snapshot,stories:[...snapshot.stories,{id:'m2',items:[other]}]}),/COMPACT_MEDIA_SHARED_ID_CONFLICT/);
+ other.key='distinct-id';
+ const distinct=await createFreeArchive({...snapshot,stories:[...snapshot.stories,{id:'m2',items:[other]}],files:[...snapshot.files,{key:other.key,blob:compact}]});
+ const distinctInfo=await inspectFreeArchive(distinct);
+ assert.equal(distinctInfo.sharedEntries,1);assert.equal(distinctInfo.binaryBytes,compact.size);
+ assert.equal((await decodeFreeArchive(distinct)).files.length,2);
+ console.log('TALERA_SMART_STORAGE_CORE_CONTRACT_PASS',JSON.stringify({explicitConsent:true,sourceFingerprint:true,abortAndScope:true,exactCompactRestore:true,sharedIdGuard:true,physicalDedup:true,deviceQualityCertified:false}));
+}

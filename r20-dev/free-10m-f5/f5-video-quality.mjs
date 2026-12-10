@@ -215,3 +215,96 @@ export async function optimizeVideo(file,quality,{onProgress=()=>{},loadMedia=()
   parts.length=0;
  }
 }
+
+// Trial encoder for compact imports: only plain, single-scan, 8-bit JFIF.
+// EXIF, ICC, HDR, extra frames, embedded thumbnails and unknown metadata are
+// not stripped: such sources stay original until a verified path exists.
+async function plainJpeg(file,generated=false){
+ if(file.type!=='image/jpeg'||file.size<32||file.size>20*1024*1024)return null;
+ const head=new Uint8Array(await file.slice(0,Math.min(file.size,256*1024)).arrayBuffer());
+ if(head[0]!==255||head[1]!==216)return null;
+ let pos=2,width=0,height=0,jfif=null,scan=0,icc=false;
+ while(pos+4<=head.length){
+  const start=pos;
+  if(head[pos++]!==255)return null;
+  const marker=head[pos++],len=head[pos]*256+head[pos+1],end=pos+len;
+  if(len<2||end>head.length)return null;
+  if(marker===224){
+   if(jfif||start!==2||len!==16||String.fromCharCode(...head.slice(pos+2,pos+7))!=='JFIF\0'||head[end-2]||head[end-1])return null;
+   jfif=head.slice(start,end);
+  }else if(marker===226&&generated){
+   if(icc||!jfif||len<16||String.fromCharCode(...head.slice(pos+2,pos+14))!=='ICC_PROFILE\0'||head[pos+14]!==1||head[pos+15]!==1)return null;
+   icc=true;
+  }else if(marker===192){
+   if(width||len!==17||head[pos+2]!==8||head[pos+7]!==3)return null;
+   height=head[pos+3]*256+head[pos+4];width=head[pos+5]*256+head[pos+6];
+  }else if(marker===218){
+   if(!width||!height||!jfif||len!==12||head[pos+2]!==3)return null;
+   scan=end;break;
+  }else if(![196,219,221].includes(marker))return null;
+  pos=end;
+ }
+ // This is a conservative processing budget, not an import size limit.
+ if(!scan||width*height>16000000)return null;
+ let ff=false;
+ for(let offset=scan;offset<file.size;offset+=1024*1024){
+  const end=Math.min(offset+1024*1024,file.size);
+  const bytes=new Uint8Array(await file.slice(offset,end).arrayBuffer());
+  if(bytes.length!==end-offset)return null;
+  for(let i=0;i<bytes.length;i++){
+   const b=bytes[i];
+   if(ff){
+    if(b===217)return offset+i===file.size-1?{width,height,jfif}:null;
+    if(b!==0&&(b<208||b>215))return null;
+    ff=false;
+   }else if(b===255)ff=true;
+  }
+ }
+ return null;
+}
+// Technical screening only, not device/TV acceptance. Compare decoded pixels
+// at full resolution, in tiles, rather than only a global average.
+export async function optimizePlainPhoto(file,{signal}={}){
+ const original=reason=>({file,status:'original',reason});
+ let input,decoded,canvas,checkCanvas;
+ const check=()=>{if(signal?.aborted)throw new DOMException('Import cancelled','AbortError')};
+ try{
+  check();const info=await plainJpeg(file);check();
+  if(!info||!globalThis.document||typeof createImageBitmap!=='function')return original('PHOTO_FORMAT_UNVERIFIED');
+  input=await createImageBitmap(file);check();
+  if(input.width!==info.width||input.height!==info.height)return original('PHOTO_DIMENSIONS_UNVERIFIED');
+  canvas=document.createElement('canvas');canvas.width=info.width;canvas.height=info.height;
+  const ctx=canvas.getContext('2d',{alpha:false,colorSpace:'srgb',willReadFrequently:true});
+  if(!ctx||ctx.getContextAttributes?.().colorSpace!=='srgb')return original('PHOTO_COLOR_UNVERIFIED');
+  ctx.drawImage(input,0,0);input.close();input=null;
+  checkCanvas=document.createElement('canvas');checkCanvas.width=256;checkCanvas.height=256;
+  const verify=checkCanvas.getContext('2d',{alpha:false,colorSpace:'srgb',willReadFrequently:true});
+  if(!verify||verify.getContextAttributes?.().colorSpace!=='srgb')return original('PHOTO_COLOR_UNVERIFIED');
+  for(const quality of [0.92,0.96]){
+   check();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));check();
+   if(!blob||blob.size>=file.size)continue;
+   const candidateInfo=await plainJpeg(blob,true);check();
+   if(!candidateInfo||candidateInfo.width!==info.width||candidateInfo.height!==info.height)continue;
+   // Preserve the original JFIF density/version record byte-for-byte.
+   const candidate=new File([blob.slice(0,2),info.jfif,blob.slice(2+candidateInfo.jfif.length)],file.name,{type:'image/jpeg',lastModified:file.lastModified});
+   decoded=await createImageBitmap(candidate);check();
+   if(decoded.width!==info.width||decoded.height!==info.height){decoded.close();decoded=null;continue}
+   let valid=true,worstTileMean=0;
+   for(let y=0;y<info.height&&valid;y+=256)for(let x=0;x<info.width&&valid;x+=256){
+    check();const w=Math.min(256,info.width-x),h=Math.min(256,info.height-y);
+    verify.drawImage(decoded,x,y,w,h,0,0,w,h);
+    const a=ctx.getImageData(x,y,w,h).data,b=verify.getImageData(0,0,w,h).data;
+    let total=0,large=0;
+    for(let i=0;i<a.length;i+=4)for(let c=0;c<3;c++){
+     const diff=Math.abs(a[i+c]-b[i+c]);total+=diff;if(diff>20)large++;
+    }
+    const mean=total/(w*h*3);worstTileMean=Math.max(worstTileMean,mean);
+    if(mean>2.5||large/(w*h*3)>0.01)valid=false;
+   }
+   decoded.close();decoded=null;check();
+   if(valid&&candidate.size<file.size)return {file:candidate,status:'optimized',reason:null,screening:{width:info.width,height:info.height,worstTileMean}};
+  }
+  return original('PHOTO_NO_VERIFIED_SAVING');
+ }catch(error){if(signal?.aborted)throw new DOMException('Import cancelled','AbortError');return original('PHOTO_OPTIMIZATION_FAILED')}
+ finally{input?.close();decoded?.close();if(canvas)canvas.width=0;if(checkCanvas)checkCanvas.width=0}
+}

@@ -624,10 +624,10 @@ async function accountApi(request,env){
     try{
       const input=await body(request.clone());
       if(Object.hasOwn(input,'birthYear')){
-        if(Object.hasOwn(input,'birthDate'))return deny(400,'Kies één soort geboortegegeven');
+        if(Object.hasOwn(input,'birthDate'))return deny(400,translate('nl','account.register.birthInputConflict'));
         birthYear=validatedBirthYear(input.birthYear);
       }else birthDate=validatedDate(input.birthDate);
-    }catch{return deny(400,'Vul geldige geboortegegevens in')}
+    }catch{return deny(400,translate('nl','account.register.birthInputInvalid'))}
     const result=await authPilot.fetch(
       delegatedRequest(request,'x-talera-staging-key',env.STAGING_ACCESS_KEY),env);
     if(!result.ok)return result;
@@ -639,7 +639,7 @@ async function accountApi(request,env){
       const home=accountHome(env,data.account.id);
       if(birthDate)await home.setBirthDate(birthDate);
       else if(!(await home.setBirthYear(birthYear)).saved)throw Error('BIRTH_PROFILE_CONFLICT');
-    }catch{return deny(503,'Testaccount gemaakt; geboortegegevens nog niet opgeslagen')}
+    }catch{return deny(503,translate('nl','account.register.birthSavePending'))}
     data.account.birthDate=birthDate;
     if(!birthDate)data.account.birthYear=birthYear;
     const headers=new Headers(result.headers);
@@ -672,14 +672,14 @@ async function birthdateApi(request,env){
   if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
   let input;
   try{input=await body(request)}
-  catch{return deny(400,'Ongeldige geboortegegevens')}
+  catch{return deny(400,translate('nl','account.profile.birthInputInvalid'))}
   if(input&&Object.hasOwn(input,'birthYear')){
-    if(Object.hasOwn(input,'birthDate'))return deny(400,'Kies één soort geboortegegeven');
+    if(Object.hasOwn(input,'birthDate'))return deny(400,translate('nl','account.profile.birthInputConflict'));
     let year;
     try{year=validatedBirthYear(input.birthYear)}
-    catch{return deny(400,'Ongeldig geboortejaar')}
+    catch{return deny(400,translate('nl','account.profile.birthYearInvalid'))}
     const result=await home.setBirthYear(year);
-    return result.saved?json(result):deny(409,'Dit jaar wijkt af van je opgeslagen geboortedatum');
+    return result.saved?json(result):deny(409,translate('nl','account.profile.birthYearConflict'));
   }
   let value;
   try{value=validatedDate(input?.birthDate)}

@@ -293,7 +293,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
   const hint=document.createElement('span');hint.className='talera-memory-story-hint';hint.setAttribute('aria-hidden','true');
   story.append(speak,hint);actions.append(story);story.addEventListener('click',e=>{if(!speak.contains(e.target))speak.click()});
   const writing=document.createElement('div');writing.className='talera-memory-write-action';
-  const preview=document.createElement('span');preview.className='talera-memory-text-preview';
+  const preview=document.createElement('span');preview.className='talera-memory-text-preview';preview.setAttribute('data-talera-explicit-language','');
   writing.append(write,preview);actions.append(writing);
   tiles.after(actions);actions.after(details);details.after(tags);
   const add=tiles.querySelector('.talera-v9-add-media');

@@ -84,7 +84,9 @@ function audit(files){
  for(const key of tagPositionKeys)if(!Object.hasOwn(nl,key)||!editor.includes(key))errors.push('Kenmerkenpositie ontbreekt: '+key);
  const tagSummaryProtected=editor.includes('class="talera-tags-selected" data-talera-explicit-language');
  const tagChoiceBound=editor.includes('if(key)set(b,key);else{b.setAttribute(\'data-talera-explicit-language\',\'\');b.textContent=tag}');
+ const personalPreviewProtected=editor.includes("preview.className='talera-memory-text-preview';preview.setAttribute('data-talera-explicit-language','')");
  const open={
+   unprotectedPersonalStoryPreview:!personalPreviewProtected,
    unprotectedTagSummary:!tagSummaryProtected,
    unboundCanonicalTagChoice:!tagChoiceBound,
    legacyAmbiguousGroups:legacyAmbiguous.length,

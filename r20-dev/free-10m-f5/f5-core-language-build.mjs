@@ -934,6 +934,19 @@ const lateTextPositions={
  ]
 };
 export function localizeLateTextPositions(html,route){
+ // Bind the actual initial busy title without modifying its dynamic status controller.
+ if(route==='/tell'){
+  const chunks=html.split(/(<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>)/gi);
+  let count=0;
+  for(let i=0;i<chunks.length;i+=2)chunks[i]=chunks[i].replace(/(<[a-z][\w-]*\b[^>]*\bid="busyTitle"[^>]*>)(Foto’s klaarzetten…)(<\/[^>]+>)/gi,(_,tag,text,end)=>{
+   assert.ok(!/\bdata-i18n=/.test(tag),'TALERA_BUSY_TITLE_ALREADY_BOUND');
+   count++;
+   return tag.slice(0,-1)+' data-i18n="core.tell.busyInitialTitle">'+text+end;
+  });
+  assert.equal(count,1,'TALERA_BUSY_TITLE_POSITION_DRIFT');
+  html=chunks.join('');
+ }
+
  const apply=(source,before,after,key)=>{
   assert.equal(source.split(before).length,2,'TALERA_LATE_TEXT_POSITION_DRIFT '+route+' '+key);
   return source.replace(before,()=>after);

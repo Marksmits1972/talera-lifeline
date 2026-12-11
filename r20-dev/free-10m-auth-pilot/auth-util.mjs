@@ -15,6 +15,12 @@ export function validHandle(raw){
  if(!/^[a-z0-9][a-z0-9._ -]{2,29}$/.test(name))throw Error('INVALID_HANDLE');
  return name;
 }
+export function validatedBirthYear(input){
+ const year=typeof input==='string'&&/^\d{4}$/.test(input)?Number(input):input;
+ if(!Number.isInteger(year)||year<1900||year>new Date().getUTCFullYear())
+  throw Error('INVALID_BIRTH_YEAR');
+ return year;
+}
 export function validDisplay(raw){
  if(typeof raw!=='string'||!raw.trim()||raw.trim().length>100||/[\u0000-\u001f\u007f]/.test(raw))throw Error('INVALID_NAME');
  return raw.trim();

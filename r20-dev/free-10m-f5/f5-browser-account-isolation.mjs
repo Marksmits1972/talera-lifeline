@@ -64,6 +64,50 @@ async function createUser(user,i){
  assert.match(data.account?.id||'',/^[a-f0-9-]{36}$/);
  return data.account.id;
 }
+async function checkBirthYearProfile(){
+ const request=(route,options={})=>fetch(origin+route,{
+  method:options.body?'POST':'GET',
+  headers:{origin,'content-type':'application/json','x-talera-f5-key':gate,
+   'cf-connecting-ip':'192.0.2.90',...(options.cookie?{cookie:options.cookie}:{})},
+  body:options.body?JSON.stringify(options.body):undefined,
+  signal:AbortSignal.timeout(25000)
+ });
+ const register=async (label,birth)=>{
+  const response=await request('/api/register',{body:{
+   email:'f5-'+label+'-'+testKey+'@example.invalid',username:'f5'+label+testKey,
+   displayName:'F5 geboorteprofiel',password:users[0].password,...birth
+  }});
+  assert.equal(response.status,200);
+  const cookie=/talera_sid=[a-f0-9]{64}/.exec(response.headers.get('set-cookie')||'')?.[0];
+  assert.ok(cookie);
+  return {cookie,account:(await response.json()).account};
+ };
+ const {cookie,account}=await register('year',{birthYear:1987});
+ assert.equal(account.birthDate,null);
+ assert.equal(account.birthYear,1987);
+ const profile=await request('/api/profile/birthdate',{cookie});
+ assert.equal(profile.status,200);
+ assert.deepEqual(await profile.json(),{birthDate:null,birthYear:1987});
+ const me=await request('/api/me',{cookie});
+ assert.equal(me.status,200);
+ const identity=(await me.json()).account;
+ assert.equal(identity.birthDate,null);
+ assert.equal(identity.birthYear,1987);
+ for(const route of ['/mijn-leven','/present']){
+  const page=await request(route,{cookie});
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/data-talera-birth-year="1987"/);
+  assert.doesNotMatch(html,/data-talera-birth-date=/);
+ }
+ const exact=await register('exact',{birthDate:'1974-04-02'});
+ const conflict=await request('/api/profile/birthdate',{cookie:exact.cookie,body:{birthYear:1987}});
+ assert.equal(conflict.status,409);
+ const legacyProfile=await request('/api/profile/birthdate',{cookie:exact.cookie});
+ assert.equal(legacyProfile.status,200);
+ assert.deepEqual(await legacyProfile.json(),{birthDate:'1974-04-02'});
+ console.log('TALERA_F5_BIRTH_YEAR_PROFILE_PASS');
+}
 async function waitForLibrary(page){
  try{
    await page.waitForFunction(()=>!!window.TaleraMemories?.list&&
@@ -593,6 +637,7 @@ async function assertSignedOutEmpty(page,previousStoryId){
 let result;
 try{
  await workerStart();
+ await checkBirthYearProfile();
  // Regression for the owner's reported 18-Nov defect: an expired/missing
  // session must never expose the immutable 7-Nov example catalog.
  // Test the EXACT same locally built Worker and existing two app routes.

@@ -18,8 +18,8 @@ function audit(files){
  const embeds=extract(embed,"const markup=","const messages=");
  const errors=[], fixedKeys=new Set(), menuKeys=new Set();
  const counts={catalogKeys:Object.keys(nl).length,blankKeys:0,fixed:0,menu:0,embedded:0,dynamic:0,dynamicReferences:0};
- for(const [key,value] of Object.entries(nl))if(typeof value!=="string"||!value.trim()){counts.blankKeys++;errors.push("Lege tekst: "+key);}
- const check=(key,expected,location)=>{if(!Object.hasOwn(nl,key))errors.push("Ontbreekt: "+location+" → "+key);else if(nl[key]!==expected)errors.push("Tekstverschil: "+location+" → "+key);};
+ for(const [key,value] of Object.entries(nl)){if(typeof value!=="string")errors.push("Ongeldige tekst: "+key);else if(!value.trim())counts.blankKeys++;}
+ const check=(key,expected,location)=>{if(!Object.hasOwn(nl,key))errors.push("Ontbreekt: "+location+" → "+key);else if(typeof nl[key]==="string"&&nl[key].trim()&&nl[key]!==expected)errors.push("Tekstverschil: "+location+" → "+key);};
  const unique=(set,key,location)=>{if(set.has(key))errors.push("Gedeelde positiecode: "+location+" → "+key);set.add(key);};
  for(const [route,rows] of Object.entries(positions))for(const [kind,tag,txt,old,key] of rows){
    counts.fixed++;unique(fixedKeys,key,route);

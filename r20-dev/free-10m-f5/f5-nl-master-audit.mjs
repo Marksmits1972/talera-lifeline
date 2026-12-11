@@ -1,7 +1,7 @@
 // TALERA — read-only Nederlandse master audit. Geen wijzigingen in app of vertalingen.
 import {readFileSync} from 'node:fs';
 function audit(files){
- const [catalog,core,menu,embed,tv,storage,tvPage]=files;
+ const [catalog,core,menu,embed,tv,storage,tvPage,editor]=files;
  const extract=(source,a,b)=>{
    const start=source.indexOf(a)+a.length;
    const end=source.indexOf(b,start);
@@ -62,6 +62,12 @@ function audit(files){
  counts.legacySourceGroups=legacyGroups.length;
  counts.legacyAmbiguousGroups=legacyAmbiguous.length;
  counts.legacyCatalogTextChanges=legacyGroups.reduce((sum,[source,keys])=>sum+keys.filter(key=>nl[key]!==source).length,0);
+ const editorPositionKeys=["core.tell.photoText.inputAria","core.tell.photoText.saveErrorDialog","core.tell.memoryFirst.withPhotosInputAria","core.tell.memoryFirst.spokenAria","core.tell.memoryFirst.tellPhotosAria","core.tell.memoryFirst.tellStoryAria","core.tell.memoryFirst.recorderBackAria","core.tell.memoryFirst.favoriteGroupAria","core.tell.memoryFirst.moreTagsGroupAria","core.tell.memoryFirst.tagsCancel","core.tell.memoryFirst.tagsDone","core.tell.memoryFirst.ownTagAdd"];
+ counts.editorIndependentPositions=editorPositionKeys.length;
+ for(const key of editorPositionKeys){
+   if(!Object.hasOwn(nl,key))errors.push('Editor-sleutel ontbreekt: '+key);
+   if(!editor.includes(key)&&!editor.includes("'"+key.split('.').at(-1)+"'"))errors.push('Editorpositie ontbreekt: '+key);
+ }
  const open={
    legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),
@@ -73,7 +79,7 @@ function audit(files){
  };
  return {counts,errors,open,legacyAmbiguous,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
 }
-const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs"];
+const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs","f5-memory-first-editor.mjs"];
 const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));
 console.log(JSON.stringify(result,null,2));
 if(result.errors.length)process.exitCode=1;

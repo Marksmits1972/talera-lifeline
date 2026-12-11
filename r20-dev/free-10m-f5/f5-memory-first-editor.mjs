@@ -50,7 +50,7 @@ function mountDraftPhotoPens({g,root,assets,saveDraft,isCurrent,showError}){
     const box=doc.createElement('section');box.className='talera-photo-text-panel';box.dataset.photoId=id;
     const label=doc.createElement('label'),input=doc.createElement('textarea'),button=doc.createElement('button'),status=doc.createElement('p');
     translate.setText(label,'core.tell.photoText.label');
-    translate.setTextAttribute(input,'aria-label','core.tell.photoText.label');
+    translate.setTextAttribute(input,'aria-label','core.tell.photoText.inputAria');
     translate.setTextAttribute(input,'placeholder','core.tell.photoText.placeholder');
     input.rows=3;input.value=g.photoTextByDraft?.[id]??'';
     button.type='button';translate.setText(button,'core.tell.photoText.save');
@@ -76,7 +76,7 @@ function mountDraftPhotoPens({g,root,assets,saveDraft,isCurrent,showError}){
      button.disabled=true;
      try{const before=input.value;await persist();
       if(current()&&box.isConnected&&input.value===before){input.blur();box.remove();refresh();pen.focus({preventScroll:true})}
-     }catch(error){if(box.isConnected)showError(translate.t('core.tell.photoText.failed'))}
+     }catch(error){if(box.isConnected)showError(translate.t('core.tell.photoText.saveErrorDialog'))}
      finally{button.disabled=false}
     };
     for(const other of grid.querySelectorAll('.talera-photo-text-pen'))
@@ -96,7 +96,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
  assert.ok(start>=0&&end>start,'MEMORY_FIRST_START_DRIFT');
  const markup='<section class="talera-memory-start"><p class="eyebrow" data-memory-text="eyebrow"></p><h1 data-memory-text="question"></h1><label class="picker talera-memory-entry"><span class="talera-memory-entry-icon talera-memory-photo" aria-hidden="true"></span><span class="talera-memory-entry-copy"><b data-memory-text="withPhotos"></b><span data-memory-text="withPhotosHint"></span></span><input id="photoInput" type="file" accept="image/*,video/*" multiple></label><button type="button" id="without" class="talera-memory-entry"><span class="talera-memory-entry-icon talera-memory-mic" aria-hidden="true"></span><span class="talera-memory-entry-copy"><b data-memory-text="withoutPhotos"></b><span data-memory-text="withoutPhotosHint"></span></span></button><p class="fine talera-memory-start-hint" data-memory-text="later"></p><div id="error" class="msg" hidden></div></section>';
  html=html.slice(0,start)+'function startView(){main.innerHTML='+JSON.stringify(markup)+
- ';taleraMemoryTranslate(main);window.TaleraI18n.setTextAttribute($("photoInput"),"aria-label","core.tell.memoryFirst.withPhotos")'+html.slice(end);
+ ';taleraMemoryTranslate(main);window.TaleraI18n.setTextAttribute($("photoInput"),"aria-label","core.tell.memoryFirst.withPhotosInputAria")'+html.slice(end);
  // Keep the original native picker and original new-concept creation.
  if(authenticated)one("groups.push(g);saveDraft();open('work',g.id)};if(errorMsg)showError(errorMsg)}",
  "groups.push(g);saveDraft();open('work',g.id);openZeroPlayer(g)};if(errorMsg)showError(errorMsg)}",'DIRECT_VOICE');
@@ -143,10 +143,10 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
    set(manage,mode==='select'?'core.tell.memoryFirst.manageTags':'core.tell.memoryFirst.backToTags');
    const all=clean([...CANONICAL,...catalog,...favorites,...pending]);
    list.replaceChildren();
-   const group=(title,items)=>{
+   const group=(title,aria,items)=>{
     if(!items.length)return;
     const h=document.createElement('h3');set(h,title);list.append(h);
-    const grid=document.createElement('div');grid.className='talera-tags-choices';grid.setAttribute('role','group');grid.setAttribute('aria-label',t(title));list.append(grid);
+    const grid=document.createElement('div');grid.className='talera-tags-choices';grid.setAttribute('role','group');window.TaleraI18n.setTextAttribute(grid,'aria-label',aria);list.append(grid);
     for(const tag of items){
      const b=document.createElement('button');b.type='button';b.className='talera-tag-choice';grid.append(b);
      const chosen=()=> (mode==='select'?pending:favorites).some(x=>id(x)===id(tag));
@@ -160,8 +160,8 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
      };
     }
    };
-   group('tag.favoritesHeading',clean(favorites));
-   group('core.tell.memoryFirst.moreTags',all.filter(x=>!favorites.some(f=>id(x)===id(f))));
+   group('tag.favoritesHeading','core.tell.memoryFirst.favoriteGroupAria',clean(favorites));
+   group('core.tell.memoryFirst.moreTags','core.tell.memoryFirst.moreTagsGroupAria',all.filter(x=>!favorites.some(f=>id(x)===id(f))));
    sync();
   }
   function sync(){
@@ -199,7 +199,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
     saving=false;done.disabled=cancel.disabled=false;message('tag.saveFailure');
    }
   };
-  set(cancel,'common.cancel');set(done,'core.tell.writerDone');set(own,'tag.makeOwn');set(form.querySelector('button'),'common.add');
+  set(cancel,'core.tell.memoryFirst.tagsCancel');set(done,'core.tell.memoryFirst.tagsDone');set(own,'tag.makeOwn');set(form.querySelector('button'),'core.tell.memoryFirst.ownTagAdd');
   window.TaleraI18n.setTextAttribute(input,'placeholder','tag.ownExample');window.TaleraI18n.setTextAttribute(input,'aria-label','tag.ownLabel');
   document.body.append(dialog);toggle.setAttribute('aria-expanded','true');render();dialog.showModal();
  };
@@ -269,7 +269,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
   const work=card.closest('.talera-memory-first'),hero=work?.querySelector('.talera-memory-hero'),tiles=work?.querySelector('.talera-work-tiles'),actions=work?.querySelector('.talera-memory-actions');
   if(work&&hero&&tiles&&actions&&hasVoice&&!g.media.length&&card.parentElement!==hero.parentElement){hero.after(card);card.after(tiles);tiles.after(actions)}
   if(work&&actions&&(!hasVoice||g.media.length)&&card.parentElement!==actions)actions.prepend(card);
-  tr(speak,hasVoice?'spoken':g.media.length?'tellPhotos':'tellStory');window.TaleraI18n.setTextAttribute(speak,'aria-label','core.tell.memoryFirst.'+(hasVoice?'spoken':g.media.length?'tellPhotos':'tellStory'));
+  tr(speak,hasVoice?'spoken':g.media.length?'tellPhotos':'tellStory');window.TaleraI18n.setTextAttribute(speak,'aria-label','core.tell.memoryFirst.'+(hasVoice?'spokenAria':g.media.length?'tellPhotosAria':'tellStoryAria'));
   const hint=card.querySelector('.talera-memory-story-hint');
   if(hasVoice){
    const seconds=Math.max(0,Math.floor(Number(g.voiceDurationMs||0)/1000));
@@ -344,7 +344,7 @@ export function refineMemoryRecorderActions(html){
  };
  one('  document.body.appendChild(panel);',String.raw`  document.body.appendChild(panel);
   const back=document.createElement('button');back.type='button';back.id='taleraV61RecBack';
-  window.TaleraI18n.setTextAttribute(back,'aria-label','core.tell.backButton');
+  window.TaleraI18n.setTextAttribute(back,'aria-label','core.tell.memoryFirst.recorderBackAria');
   document.body.appendChild(back);`,'BACK');
  one('  taleraZeroSession=s;',String.raw`  taleraZeroSession=s;
   let openingMic=false,exitAfterSave=false,finishedRecording=false;

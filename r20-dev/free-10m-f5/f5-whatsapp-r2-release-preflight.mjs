@@ -281,7 +281,7 @@ export async function verifySelectedReleaseLineage(get,{candidateSha,activeSha,c
 // A prior protected release may be denied/cancelled before a runner starts.
 // Accept only explicit evidence of no runner and no executed steps; never a
 // failed or partially executed deployment, and never an unfinished run.
-const neverStartedProtectedRelease=j=>j.name==='Publish the verified TALERA package to the existing test link'&&j.status==='completed'&&['cancelled','failure','skipped'].includes(j.conclusion)&&j.runner_id===null&&j.runner_name===null&&Array.isArray(j.steps)&&j.steps.length===0;
+const neverStartedProtectedRelease=j=>j.name==='Publish the verified TALERA package to the existing test link'&&j.status==='completed'&&['cancelled','failure','skipped'].includes(j.conclusion)&&(j.runner_id===null&&j.runner_name===null||j.runner_id===0&&j.runner_name==='')&&Array.isArray(j.steps)&&j.steps.length===0;
 export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId,currentReleaseRunId,selectedRelease=false}){
  const sameRun=currentReleaseRunId!==undefined;
  assert.ok(!sameRun||!selectedRelease,'Conflicting release modes');

@@ -44,7 +44,7 @@ const PUBLIC_PAGES=new Set(['/mijn-leven','/meldingen','/present','/tell']);
  // Offline provision only from an authenticated SAME TALERA page. The worker
  // checks the HttpOnly account session itself: no identity, media or secret
  // travels in a postMessage or moves into a second library.
- const OFFLINE_PREPARE_SNIPPET="<script id=\"talera-f5-offline-prep-v1\">(function(){if(!('serviceWorker' in navigator))return;function prepare(){navigator.serviceWorker.ready.then(function(r){r.active?.postMessage({type:'TALERA_OFFLINE_PREPARE_V1'})}).catch(function(){})}navigator.serviceWorker.addEventListener('controllerchange',prepare);prepare()})();</script>";
+ const OFFLINE_PREPARE_SNIPPET="<script id=\"talera-f5-offline-prep-v1\">(function(){if(!('serviceWorker' in navigator))return;function prepare(){navigator.serviceWorker.ready.then(function(r){r.active?.postMessage({type:'TALERA_OFFLINE_PREPARE_V1'})}).catch(function(){})}navigator.serviceWorker.addEventListener('controllerchange',prepare);globalThis.addEventListener?.('online',prepare);prepare()})();</script>";
  function scheduleVerifiedOfflineShell(html){
   if(typeof html!=='string'||html.split('</head>').length!==2||
      html.includes('talera-f5-offline-prep-v1'))
@@ -1540,6 +1540,33 @@ async function publicScript(request,env){
     'x-content-type-options':'nosniff'
   }});
 }
+function hasRequiredConfiguration(env){
+ return HEX64.test(env.STAGING_F5_KEY||'')&&
+  HEX64.test(env.STAGING_ACCESS_KEY||'')&&
+  HEX64.test(env.STAGING_SOCIAL_KEY||'')&&
+  typeof env.AUTH_NAMESPACE_KEY==='string'&&env.AUTH_NAMESPACE_KEY.length>=40&&
+  typeof env.DEMO_IDENTITY_KEY==='string'&&env.DEMO_IDENTITY_KEY.length>=40;
+}
+
+async function readiness(origin,env){
+ let ready=false;
+ if(hasRequiredConfiguration(env)&&typeof env.ASSETS?.fetch==='function'){
+  try{
+   // Check binding shape and jurisdiction without opening an account or writing data.
+   for(const name of ['AUTH_ACCOUNTS','AUTH_EMAILS','AUTH_HANDLES','AUTH_SESSIONS','AUTH_RATES'])
+    ns(env,name);
+   const paths=[referencePages['/mijn-leven'],referencePages['/present'],referencePages['/tell'],
+    verifiedPublicSupport['/manifest.webmanifest'],verifiedPublicSupport['/sw.js']];
+   if(paths.every(Boolean)){
+    const responses=await Promise.all(paths.map(path=>env.ASSETS.fetch(new Request(new URL(path,origin),{
+     method:'HEAD',signal:AbortSignal.timeout(3000)
+    }))));
+    ready=responses.every(response=>response.status===200);
+   }
+  }catch{}
+ }
+ return json({ready},ready?200:503);
+}
 export default {
   async fetch(request,env){
     const url=new URL(request.url),p=url.pathname,m=request.method;
@@ -1549,11 +1576,9 @@ export default {
         officialTaleraConnected:false,loggedInPwaCertified:false,tenMillionProven:false});
     // Internal backing bindings remain private; only normal account sessions
     // authorize personal content. Retain missing-secret fail-closed checks.
-    if(!HEX64.test(env.STAGING_F5_KEY||'')||
-       !HEX64.test(env.STAGING_ACCESS_KEY||'')||
-       !HEX64.test(env.STAGING_SOCIAL_KEY||'')||
-       typeof env.AUTH_NAMESPACE_KEY!=='string'||env.AUTH_NAMESPACE_KEY.length<40||
-       typeof env.DEMO_IDENTITY_KEY!=='string'||env.DEMO_IDENTITY_KEY.length<40)
+    if(p==='/__f5/ready'&&m==='GET'&&!url.search)
+      return readiness(url.origin,env);
+    if(!hasRequiredConfiguration(env))
       return deny(503,'F5-testomgeving niet correct ingericht');
     // Legacy private invitation paths are retired, not another app/version.
     // Users arrive by the single normal app URL and authenticate themselves.

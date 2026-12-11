@@ -272,9 +272,10 @@ try{
           kind:sound?'audio':'picture',muted:this.muted,source:this.getAttribute('src'),
           frame:window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex
         });
-        if(!sound&&this.muted&&window.__taleraDenyNextPicture){
+        if(!sound&&window.__taleraDenyNextPicture){
+          if(this.muted)
+            return Promise.reject(new DOMException('Safari requires gesture','NotAllowedError'));
           window.__taleraDenyNextPicture=false;
-          return Promise.reject(new DOMException('Safari requires gesture','NotAllowedError'));
         }
         if(sound&&window.__taleraDenyNextAudible){
           window.__taleraDenyNextAudible=false;

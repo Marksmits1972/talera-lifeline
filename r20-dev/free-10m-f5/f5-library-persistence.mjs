@@ -7,37 +7,97 @@ export const requireName=(name,restoring)=>{
  if(typeof name!=='string'||!(PRIVATE.test(name)||(!restoring&&name===SOURCE_LEGACY)))
   throw Error('TALERA_RESTORE_DATABASE_NOT_ALLOWED');
 };
-function requestResult(request){
- return new Promise((resolve,reject)=>{
-  request.onsuccess=()=>resolve(request.result);
-  request.onerror=()=>reject(request.error||Error('TALERA_RESTORE_INDEXEDDB_REQUEST'));
+// Bound only database discovery/open and readonly snapshots. Write commit
+// acknowledgement, archive verification and original media bytes stay intact.
+const OPEN_READ_MS=15000,SNAPSHOT_READ_MS=60000;
+let discovery=null;
+const pendingOpens=new Map(),retiringReads=new Map();
+function databaseNames(idb){
+ if(discovery)return discovery;
+ let timer;
+ const native=Promise.resolve().then(()=>idb.databases());
+ const waiter=new Promise((resolve,reject)=>{
+  timer=setTimeout(()=>reject(Error('TALERA_RESTORE_DISCOVERY_TIMEOUT')),OPEN_READ_MS);
+  native.then(resolve,reject).finally(()=>{
+   clearTimeout(timer);
+   if(discovery===waiter)discovery=null;
+  });
  });
+ // Keep the one native request owned even after its UI deadline.
+ discovery=waiter;return waiter;
 }
 export async function openExisting(name,restoring){
  requireName(name,restoring);
  if(typeof indexedDB==='undefined')throw Error('TALERA_RESTORE_NO_INDEXEDDB');
  if(typeof indexedDB.databases==='function'){
-  const names=await indexedDB.databases();
+  const names=await databaseNames(indexedDB);
   if(!names.some(x=>x.name===name))
    throw Error('TALERA_RESTORE_DATABASE_NOT_FOUND');
  }
- return new Promise((resolve,reject)=>{
-  let settled=false;
-  const fail=e=>{if(!settled){settled=true;reject(e)}};
-  const req=indexedDB.open(name,1);
-  // IMPORTANT: opening a missing database must NEVER create an empty
-  // replacement that could be mistaken for a previous iPhone memory library.
+ const prior=pendingOpens.get(name);
+ if(prior){
+  // Do not hand a closable connection to two callers. Wait for the
+  // previous open, then obtain a separate connection only on success.
+  await prior.promise;return openExisting(name,restoring);
+ }
+ const entry={promise:null};pendingOpens.set(name,entry);
+ entry.promise=new Promise((resolve,reject)=>{
+  let settled=false,timer=null;
+  const release=()=>{if(pendingOpens.get(name)===entry)pendingOpens.delete(name)};
+  const fail=e=>{if(!settled){settled=true;clearTimeout(timer);reject(e)}};
+  let req;
+  try{req=indexedDB.open(name,1)}catch(e){release();fail(e);return}
+  timer=setTimeout(()=>fail(Error('TALERA_RESTORE_OPEN_TIMEOUT')),OPEN_READ_MS);
+  // Opening a missing database must NEVER create an empty replacement.
   req.onupgradeneeded=()=>{try{req.transaction.abort()}catch{}
     fail(Error('TALERA_RESTORE_NO_NEW_DATABASE_ALLOWED'))};
-  req.onerror=()=>fail(req.error||Error('TALERA_RESTORE_OPEN_FAILED'));
+  req.onerror=()=>{release();fail(req.error||Error('TALERA_RESTORE_OPEN_FAILED'))};
   req.onblocked=()=>fail(Error('TALERA_RESTORE_BLOCKED'));
   req.onsuccess=()=>{
-   const db=req.result;
+   const db=req.result;release();
    if(settled){db.close();return}
-   if(!db.objectStoreNames.contains('stories')||!db.objectStoreNames.contains('files')
-      ||db.version!==1){db.close();fail(Error('TALERA_RESTORE_SCHEMA_MISMATCH'));return}
-   settled=true;resolve(db);
+   if(!db.objectStoreNames.contains('stories')||!db.objectStoreNames.contains('files')||
+      db.version!==1){db.close();fail(Error('TALERA_RESTORE_SCHEMA_MISMATCH'));return}
+   settled=true;clearTimeout(timer);resolve(db);
   };
+ });
+ return entry.promise;
+}
+function readOnlyRows(db,names){
+ const key=db.name||db;
+ if(retiringReads.has(key))return Promise.reject(Error('TALERA_RESTORE_READ_RETIRING'));
+ return new Promise((resolve,reject)=>{
+  let tx,timer=null,settled=false,remaining=names.length;
+  const rows=new Array(names.length),token={};
+  const release=()=>{if(retiringReads.get(key)===token)retiringReads.delete(key)};
+  const fail=error=>{
+   if(settled)return;
+   settled=true;clearTimeout(timer);reject(error);
+  };
+  const cancel=error=>{
+   if(settled)return;
+   // An abort request is not proof of completion. Until the native
+   // terminal event, do not pile another snapshot onto this database.
+   retiringReads.set(key,token);
+   fail(error);
+   try{tx.abort()}catch{}
+  };
+  try{tx=db.transaction(names,'readonly')}catch(error){fail(error);return}
+  tx.onabort=()=>{release();fail(tx.error||Error('TALERA_RESTORE_READ_ABORTED'))};
+  tx.onerror=()=>cancel(tx.error||Error('TALERA_RESTORE_INDEXEDDB_REQUEST'));
+  tx.oncomplete=()=>{
+   release();if(settled)return;
+   if(remaining){fail(Error('TALERA_RESTORE_READ_INCOMPLETE'));return}
+   settled=true;clearTimeout(timer);resolve(rows);
+  };
+  timer=setTimeout(()=>cancel(Error('TALERA_RESTORE_READ_TIMEOUT')),SNAPSHOT_READ_MS);
+  try{
+   names.forEach((name,index)=>{
+    const req=tx.objectStore(name).getAll();
+    req.onerror=()=>cancel(req.error||Error('TALERA_RESTORE_INDEXEDDB_REQUEST'));
+    req.onsuccess=()=>{if(!settled){rows[index]=req.result;remaining--}};
+   });
+  }catch(error){cancel(error)}
  });
 }
 
@@ -87,8 +147,8 @@ export function summarizeLibraryMedia(stories){
 export async function readLibraryStorageSummary(dbName){
  const db=await openExisting(dbName,true);
  try{
-  const tx=db.transaction('stories','readonly');
-  return summarizeLibraryMedia(await requestResult(tx.objectStore('stories').getAll()));
+  const [stories]=await readOnlyRows(db,['stories']);
+  return summarizeLibraryMedia(stories);
  }finally{db.close()}
 }
 
@@ -444,11 +504,8 @@ export function createOriginalPayloadStorage({nativeVideoBlobs=globalThis.naviga
 
 const originalPayloadStorage=createOriginalPayloadStorage();
 export async function readAll(db){
- const tx=db.transaction(['stories','files'],'readonly');
- const stories=requestResult(tx.objectStore('stories').getAll());
- const files=requestResult(tx.objectStore('files').getAll());
- const catalog=await stories;
- return {stories:catalog,files:await originalPayloadStorage.logicalRowsVerified((await files).filter(row=>row.key!=='talera-location-work-index-v1'),catalog)};
+ const [catalog,files]=await readOnlyRows(db,['stories','files']);
+ return {stories:catalog,files:await originalPayloadStorage.logicalRowsVerified(files.filter(row=>row.key!=='talera-location-work-index-v1'),catalog)};
 }
 
 // Fail-closed relationship check for the ORIGINAL media within the single

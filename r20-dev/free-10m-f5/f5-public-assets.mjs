@@ -3143,6 +3143,7 @@ for(const name of supportNames){
    readFileSync(path.join(here,'f5-language.mjs')),
    readFileSync(path.join(here,'f5-local-backup-page.mjs')),
    readFileSync(path.join(here,'f5-backup-controller.mjs')),
+   readFileSync(path.join(here,'f5-library-persistence.mjs')),
    readFileSync(path.join(here,'f5-transfer-controller.mjs')),
    readFileSync(path.join(here,'f5-transfer-scan.mjs'))
   ])).slice(0,32);

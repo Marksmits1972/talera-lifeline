@@ -1,7 +1,7 @@
 // TALERA Free: same library-integrity contract used by backup and restore.
 // Pure synthetic test values; no user library, no new Worker or app.
 import assert from 'node:assert/strict';
-import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage,identicalLibraryFile,readStorageCapacity,requestLibraryPersistence,summarizeLibraryMedia,completeLibraryWrite} from './f5-library-persistence.mjs';
+import {verifyLibraryMediaIntegrity,verifyRestoredLibraryReadback,createOriginalPayloadStorage,identicalLibraryFile,readStorageCapacity,requestLibraryPersistence,summarizeLibraryMedia,completeLibraryWrite,openExisting,readAll} from './f5-library-persistence.mjs';
 
 const photo=new File([new Uint8Array([1,2,3])],'old-photo.heic',{type:'image/heic'});
 const video=new File([new Uint8Array([4,5])],'old-video.mov',{type:'video/quicktime'});
@@ -302,3 +302,65 @@ const quota=()=>new DOMException('native full','QuotaExceededError');
  assert.equal(finished,true);assert.equal(f.committed.get('new'),'new bytes');assert.equal(f.aborts,0);
 }
 console.log('TALERA_LIBRARY_WRITE_SYNC_ASYNC_QUOTA_ABORT_AND_COMMIT_BOUNDARY_PASS');
+
+// A04: deterministic native IndexedDB event fault injection, no real records.
+{
+ const oldIdb=Object.getOwnPropertyDescriptor(globalThis,'indexedDB');
+ const oldSet=globalThis.setTimeout,oldClear=globalThis.clearTimeout;
+ const timers=new Map();let sequence=0;
+ globalThis.setTimeout=(fn,ms)=>{timers.set(++sequence,{fn,ms});return sequence};
+ globalThis.clearTimeout=id=>timers.delete(id);
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ const fire=ms=>{
+  const pair=[...timers].find(([,t])=>t.ms===ms);
+  assert.ok(pair,'expected deadline '+ms);timers.delete(pair[0]);pair[1].fn();
+ };
+ const name='talera-free-local-'+'d'.repeat(32)+'-v1';
+ let discoveryCount=0,releaseDiscovery,opens=[],closed=0;
+ const idb={databases(){discoveryCount++;return new Promise(r=>releaseDiscovery=r)},open(){const req={};opens.push(req);return req}};
+ const connection=()=>({name,version:1,objectStoreNames:{contains:k=>['stories','files'].includes(k)},close(){closed++}});
+ const outcome=p=>p.then(value=>({value}),error=>({error:error.message}));
+ try{
+  Object.defineProperty(globalThis,'indexedDB',{configurable:true,writable:true,value:idb});
+  const first=outcome(openExisting(name,true));await tick();fire(15000);await tick();
+  assert.equal((await first).error,'TALERA_RESTORE_DISCOVERY_TIMEOUT');
+  assert.equal((await outcome(openExisting(name,true))).error,'TALERA_RESTORE_DISCOVERY_TIMEOUT');
+  assert.equal(discoveryCount,1);assert.equal(opens.length,0);
+  releaseDiscovery([{name}]);await tick();delete idb.databases;
+  const pending=outcome(openExisting(name,true));await tick();fire(15000);
+  assert.equal((await pending).error,'TALERA_RESTORE_OPEN_TIMEOUT');
+  assert.equal((await outcome(openExisting(name,true))).error,'TALERA_RESTORE_OPEN_TIMEOUT');assert.equal(opens.length,1);
+  opens[0].result=connection();opens[0].onsuccess();assert.equal(closed,1);
+  const retry=openExisting(name,true);await tick();opens[1].result=connection();opens[1].onsuccess();
+  assert.strictEqual(await retry,opens[1].result);(await retry).close();
+  const blocked=outcome(openExisting(name,true));await tick();opens[2].onblocked();
+  assert.equal((await blocked).error,'TALERA_RESTORE_BLOCKED');
+  opens[2].result=connection();opens[2].onsuccess();assert.equal(closed,3);
+  const missing=outcome(openExisting(name,true));await tick();let upgradeAborts=0;
+  opens[3].transaction={abort(){upgradeAborts++}};opens[3].onupgradeneeded();
+  assert.equal((await missing).error,'TALERA_RESTORE_NO_NEW_DATABASE_ALLOWED');
+  assert.equal(upgradeAborts,1);opens[3].onerror();
+  function readFixture(){
+   const requests={};let aborts=0;
+   const tx={objectStore(key){return {getAll(){return requests[key]={}}}},abort(){aborts++}};
+   return {db:{name,transaction(stores,mode){assert.equal(mode,'readonly');return tx}},tx,requests,get aborts(){return aborts}};
+  }
+  const held=readFixture(),snapshot=outcome(readAll(held.db));
+  held.requests.stories.result=[story];held.requests.stories.onsuccess();fire(60000);
+  assert.equal((await snapshot).error,'TALERA_RESTORE_READ_TIMEOUT');assert.equal(held.aborts,1);
+  assert.equal((await outcome(readAll(readFixture().db))).error,'TALERA_RESTORE_READ_RETIRING');
+  held.tx.onabort();
+  const fresh=readFixture();let finished=false;
+  const read=readAll(fresh.db).then(value=>{finished=true;return value});
+  fresh.requests.stories.result=[story];fresh.requests.files.result=files;
+  fresh.requests.stories.onsuccess();fresh.requests.files.onsuccess();await tick();
+  assert.equal(finished,false,'a snapshot requires readonly transaction completion');
+  fresh.tx.oncomplete();const rows=await read;
+  assert.deepEqual(rows.stories,[story]);assert.equal(rows.files.length,files.length);
+  assert.equal(timers.size,0);
+ }finally{
+  globalThis.setTimeout=oldSet;globalThis.clearTimeout=oldClear;
+  if(oldIdb)Object.defineProperty(globalThis,'indexedDB',oldIdb);else delete globalThis.indexedDB;
+ }
+}
+console.log('TALERA_A04_NATIVE_READ_RECOVERY_PASS');

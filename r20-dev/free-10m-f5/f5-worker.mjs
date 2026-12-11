@@ -28,7 +28,7 @@ import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-edit
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
-import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey} from './f5-edit-return.mjs';
+import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey,boundPresentationMediaReads} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
@@ -550,7 +550,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-jLsDeeeuNR5ROnEm0NO5OAss3eh5ZU1qJsHkAbVq5Lw='",
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
-  "'sha256-gf3u7QHnuDocFVE7C2+i9MdmpIqLXAwAYLPCvDI3+3A='",
+  "'sha256-0w1/0KJ4GioCF+NjB/xn9IjklimrPCT1E+fFNMq7nkI='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",
@@ -1357,7 +1357,7 @@ async function publicPage(request,env){
     const storageHtml=homeScreen||presentation||pathname==='/tell'
       ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen,presentation})
       : birthYearHtml;
-    const scopedHtml=presentation?exposePresentScopeAsData(storageHtml,editReturnAccountScope):storageHtml;
+    const scopedHtml=presentation?boundPresentationMediaReads(exposePresentScopeAsData(storageHtml,editReturnAccountScope)):storageHtml;
     const converted=await assetizeHtml(scopedHtml,new Set([...approvedAssets,...languageAssets]));
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);

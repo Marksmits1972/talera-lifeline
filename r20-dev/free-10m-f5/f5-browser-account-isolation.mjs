@@ -108,6 +108,53 @@ async function checkBirthYearProfile(){
  assert.deepEqual(await legacyProfile.json(),{birthDate:'1974-04-02'});
  console.log('TALERA_F5_BIRTH_YEAR_PROFILE_PASS');
 }
+async function checkDutchOnboarding(browser){
+ const context=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',
+  extraHTTPHeaders:{'x-talera-f5-key':gate,'cf-connecting-ip':'192.0.2.91'}});
+ try{
+  const page=await context.newPage();
+  assert.equal((await page.goto(origin+'/mijn-leven')).status(),200);
+  await page.waitForFunction(()=>document.documentElement.dataset.taleraAuth==='signed-out');
+  await menu(page);
+  await view(page,'account');
+  await view(page,'register');
+  const step=n=>page.locator('[data-onboarding-step="'+n+'"]');
+  await step(1).locator('input[name="givenName"]').fill('Fictieve tester');
+  await step(1).locator('button[type="submit"]').click();
+  await step(2).locator('[name="password"]').fill(users[0].password);
+  await page.reload();
+  await page.waitForFunction(()=>document.documentElement.dataset.taleraAuth==='signed-out');
+  await menu(page);
+  await view(page,'account');
+  await view(page,'register');
+  assert.equal(await step(2).locator('[name="password"]').inputValue(),'');
+  await step(2).locator('[name="username"]').fill('f5nl'+testKey);
+  await step(2).locator('[name="email"]').fill('f5nl-'+testKey+'@example.invalid');
+  await step(2).locator('[name="password"]').fill(users[0].password);
+  await step(2).locator('[name="passwordConfirmation"]').fill(users[0].password);
+  await step(2).locator('button[type="submit"]').click();
+  assert.equal(await step(3).locator('[type="date"]').count(),0);
+  await step(3).locator('[name="birthYear"]').fill('1987');
+  const registration=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/register'&&r.request().method()==='POST');
+  await step(3).locator('button[type="submit"]').click();
+  assert.equal((await registration).status(),200);
+  await step(4).locator('input[value="maximum"]').waitFor({state:'visible'});
+  assert.equal(await step(4).locator('input[value="maximum"]').isChecked(),true);
+  await step(4).locator('input[value="compact"]').check();
+  await step(4).locator('button[type="submit"]').click();
+  await step(4).locator('[data-onboarding-action="first-memory"]').waitFor({state:'visible'});
+  const stored=await page.evaluate(()=>{
+   const scope=document.documentElement.dataset.taleraDatabase||
+     document.querySelector('#talera-memory-store-v1')?.dataset.taleraDatabase;
+   return JSON.parse(localStorage.getItem('talera-media-import-profile-v1:'+scope));
+  });
+  assert.equal(stored?.profile,'compact');
+  await page.reload();
+  await page.waitForFunction(()=>document.documentElement.dataset.taleraAuth==='signed-in');
+  assert.equal(await step(4).count(),0);
+  console.log('TALERA_NL_FOUR_STEP_ONBOARDING_PASS');
+ }finally{await context.close()}
+}
 async function waitForLibrary(page){
  try{
    await page.waitForFunction(()=>!!window.TaleraMemories?.list&&
@@ -735,6 +782,7 @@ try{
    await registrationPage.locator('#talera-v23-language').selectOption('nl');
    console.log('TALERA_FIVE_CONTEXTUAL_MENU_LANGUAGES_PASS');
    console.log('TALERA_GEONAMES_CREDIT_FIVE_LANGUAGES_OFFLINE_NO_SIGNIN_PASS');
+   await checkDutchOnboarding(browser);
 
    const route=await registrationPage.goto(origin+'/present?talera_menu=hub',
      {waitUntil:'domcontentloaded'});

@@ -8722,3 +8722,39 @@ export const languageCatalog=Object.freeze({
   "core.tell.busyInitialTitle": "Preparando las fotos…"
  }
 });
+
+// Nederlandse bronteksten voor de goedgekeurde onboarding.
+// De algemene taalkeuze gebruikt uitsluitend de volledige catalogi hierboven.
+export const onboardingDutchSource=Object.freeze({
+ "onboarding.progress":"Stap {step} van 4",
+ "onboarding.welcome.title":"Welkom bij TALERA",
+ "onboarding.welcome.intro":"Iedereen heeft een verhaal dat het waard is om bewaard te blijven. Vanaf vandaag heeft jouw verhaal een eigen plek.",
+ "onboarding.welcome.name":"Je voornaam (optioneel)",
+ "onboarding.welcome.start":"Laten we beginnen",
+ "onboarding.welcome.signIn":"Ik heb al een account",
+ "onboarding.account.title":"Jouw persoonlijke account",
+ "onboarding.account.username":"Kies je gebruikersnaam",
+ "onboarding.account.email":"E-mailadres",
+ "onboarding.account.password":"Wachtwoord (minimaal 8 tekens)",
+ "onboarding.account.mismatch":"De wachtwoorden komen niet overeen.",
+ "onboarding.account.registrationFailed":"Registreren is niet bevestigd. Controleer je gegevens. Als je account al is aangemaakt, meld je dan aan.",
+ "onboarding.account.confirm":"Herhaal je wachtwoord",
+ "onboarding.account.terms":"Gebruiksvoorwaarden",
+ "onboarding.account.privacy":"Privacyverklaring",
+ "onboarding.account.browse":"Eerst rustig rondkijken",
+ "onboarding.birth.title":"Wanneer begon jouw verhaal?",
+ "onboarding.birth.year":"Geboortejaar",
+ "onboarding.birth.reason":"TALERA gebruikt je geboortejaar om je persoonlijke tijdlijn te laten beginnen.",
+ "onboarding.quality.title":"Hoe wil je jouw herinneringen beleven?",
+ "onboarding.quality.maximum":"Maximale beeldbeleving",
+ "onboarding.quality.compact":"Slimme opslag",
+ "onboarding.quality.saveFailed":"Je opslagkeuze kon niet worden bewaard. Probeer opnieuw.",
+ "onboarding.quality.tv":"Presenteren op tv kan vanaf TALERA Free Plus.",
+ "onboarding.quality.keepOriginals":"Een back-up bevat de opgeslagen kwaliteit. Bewaar je oorspronkelijke bestanden buiten TALERA als je later de oorspronkelijke kwaliteit wilt herstellen.",
+ "onboarding.finish.title":"Je bent klaar om te beginnen!",
+ "onboarding.finish.firstMemory":"Mijn eerste herinnering toevoegen",
+ "onboarding.finish.browse":"Eerst rustig rondkijken",
+ "onboarding.back":"Terug",
+ "onboarding.next":"Verder",
+ "onboarding.save":"Keuze bewaren"
+});

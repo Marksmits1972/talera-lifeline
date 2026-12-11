@@ -250,8 +250,42 @@ const REQUIRED_JOBS=[
  ['Verify secure guest playback in the same Free package (Chromium and WebKit)',VERIFY_STEP,'TALERA_TESTS_USE_EXACT_CANDIDATE_SHA256']
 ];
 const CURRENT_RELEASE_JOBS=new Set(['Verify the selected green TALERA package for release','Publish the verified TALERA package to the existing test link']);
-export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId,currentReleaseRunId}){
+const SELECTED_RELEASE_PREFIX='Prepare TALERA QA pinned release ';
+export function parsePinnedReleaseSelection(message){
+ const fields=String(message).split(' ');
+ assert.ok(String(message).startsWith(SELECTED_RELEASE_PREFIX));
+ const m=/^Prepare TALERA QA pinned release ([1-9][0-9]*) ([a-f0-9]{40}) ([a-f0-9]{64}) ([a-f0-9]{64}) ([1-9][0-9]*) ([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) ([a-f0-9]{40})$/.exec(message);
+ assert.ok(m&&m[0]===message&&fields.length===12,'Invalid exact release selection');
+ const [,runId,candidateSha,archiveSha256,zipSha256,artifactId,expectedDeploymentId,activeSha]=m;
+ return {runId,candidateSha,archiveSha256,zipSha256,artifactId,expectedDeploymentId,activeSha};
+}
+// Require forward-only ancestry from the exact live source through the selected
+// source and approved controller to the current branch; no ref mutation.
+export async function verifySelectedReleaseLineage(get,{candidateSha,activeSha,controlSha}){
+ for(const sha of [candidateSha,activeSha,controlSha])assert.match(sha,/^[a-f0-9]{40}$/);
+ assert.notEqual(activeSha,candidateSha,'Selected source is already active');
+ const ref=await get('/git/ref/heads/'+CANDIDATE_BRANCH);
+ const head=ref.object.sha;assert.match(head,/^[a-f0-9]{40}$/);
+ const ancestor=async(base,tip)=>{
+  if(base===tip)return;
+  const c=await get('/compare/'+base+'...'+tip);
+  assert.equal(c.base_commit?.sha,base,'Unexpected comparison base');
+  assert.equal(c.merge_base_commit?.sha,base,'Selected release is not on the forward development lineage');
+  assert.equal(c.status,'ahead');assert.equal(c.behind_by,0);assert.ok(c.ahead_by>0);
+ };
+ await ancestor(activeSha,candidateSha);
+ await ancestor(candidateSha,controlSha);
+ await ancestor(controlSha,head);
+ return {candidateSha,activeSha,controlSha,head};
+}
+// A prior protected release may be denied/cancelled before a runner starts.
+// Accept only explicit evidence of no runner and no executed steps; never a
+// failed or partially executed deployment, and never an unfinished run.
+const neverStartedProtectedRelease=j=>j.name==='Publish the verified TALERA package to the existing test link'&&j.status==='completed'&&['cancelled','failure','skipped'].includes(j.conclusion)&&(j.runner_id===null&&j.runner_name===null||j.runner_id===0&&j.runner_name==='')&&Array.isArray(j.steps)&&j.steps.length===0;
+export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSha256,runId,artifactId,currentReleaseRunId,selectedRelease=false}){
  const sameRun=currentReleaseRunId!==undefined;
+ assert.ok(!sameRun||!selectedRelease,'Conflicting release modes');
+ let selectedConclusion;
  if(sameRun)assert.equal(String(runId),String(currentReleaseRunId),'Release must use its own exact run');
  assert.match(candidateSha,/^[a-f0-9]{40}$/);assert.match(archiveSha256,/^[a-f0-9]{64}$/);assert.match(zipSha256,/^[a-f0-9]{64}$/);
  for(const id of [runId,artifactId])assert.match(String(id),/^[1-9][0-9]*$/);
@@ -266,7 +300,12 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
    assert.equal(r.head_commit?.message,'Prepare TALERA QA release');
    assert.equal(r.status,'in_progress');
   }else{
-   assert.equal(r.status,'completed');assert.equal(r.conclusion,'success','Exact candidate is not fully green');
+   assert.equal(r.status,'completed');
+   if(selectedRelease){
+    assert.ok(['success','failure','cancelled'].includes(r.conclusion),'Selected candidate run is not closed');
+    if(selectedConclusion!==undefined)assert.equal(r.conclusion,selectedConclusion,'Selected run conclusion changed');
+    selectedConclusion=r.conclusion;
+   }else assert.equal(r.conclusion,'success','Exact candidate is not fully green');
   }
   assert.ok(Number.isInteger(r.run_attempt)&&r.run_attempt>0);
   return r.run_attempt;
@@ -276,7 +315,10 @@ export async function verifyGreenCandidate(get,{candidateSha,archiveSha256,zipSh
   get(root+'/jobs?filter=latest&per_page=100'),get(root+'/artifacts?name=talera-free-f5-candidate-package&per_page=100')
  ]);
  assert.equal(jobs.length,jobCount,'Incomplete job evidence');assert.equal(artifactCount,1);assert.equal(artifacts.length,1);
- const judged=sameRun?jobs.filter(j=>!CURRENT_RELEASE_JOBS.has(j.name)):jobs;
+ const closedWithoutRunner=selectedRelease?jobs.filter(neverStartedProtectedRelease):[];
+ if(selectedRelease&&selectedConclusion!=='success')assert.equal(closedWithoutRunner.filter(j=>j.conclusion!=='skipped').length,1,'Only a never-started protected release may explain a non-green run');
+ assert.ok(closedWithoutRunner.length<=1,'Duplicate protected release jobs');
+ const judged=sameRun?jobs.filter(j=>!CURRENT_RELEASE_JOBS.has(j.name)):jobs.filter(j=>!closedWithoutRunner.includes(j));
  if(sameRun)assert.ok(jobs.filter(j=>CURRENT_RELEASE_JOBS.has(j.name)).every(j=>!j.conclusion||['success','skipped'].includes(j.conclusion)),'Release job previously failed');
  assert.ok(judged.every(j=>j.status==='completed'&&['success','skipped'].includes(j.conclusion)),'Red or incomplete job');
  assert.ok(judged.filter(j=>/^(Publish|Restore|Prepare only the empty private|Complete exact green R2|Prepare exact green R2 and TV)/.test(j.name)).every(j=>j.conclusion==='skipped'),'Candidate run must not mutate infrastructure');

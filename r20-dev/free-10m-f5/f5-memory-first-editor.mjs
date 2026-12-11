@@ -368,10 +368,10 @@ export function refineMemoryRecorderActions(html){
  one('    s.saving=true;\n    start.disabled=true;', '    s.saving=true;syncRecorderActions();\n    start.disabled=true;','STOP_STATE');
  one('      s.saving=false;start.disabled=false;','      s.saving=false;exitAfterSave=false;start.disabled=false;syncRecorderActions();','STOP_ERROR');
  one("    start.disabled=true;window.TaleraI18n.setText(start,'core.tell.micOpening');","    openingMic=true;finishedRecording=false;syncRecorderActions();\n    start.disabled=true;window.TaleraI18n.setText(start,'core.tell.micOpening');",'MIC_OPENING');
- one("r.onerror=()=>{feedback('Opnemen mislukt. De vorige opname is behouden.');","r.onerror=()=>{openingMic=false;exitAfterSave=false;feedback('Opnemen mislukt. De vorige opname is behouden.');",'RECORD_ERROR_START');
+ one("r.onerror=()=>{feedback('Opnemen mislukt. De vorige opname is behouden.');","r.onerror=()=>{openingMic=false;exitAfterSave=false;feedback(window.TaleraI18n.t('core.tell.recorderErrorPreviousRetained'));",'RECORD_ERROR_START');
  one('pause.hidden=true;stop.hidden=true;clock.hidden=true};','pause.hidden=true;stop.hidden=true;clock.hidden=true;syncRecorderActions()};','RECORD_ERROR_END');
  one("      r.onstop=async()=>{\n        s.saving=true;start.disabled=true;","      r.onstop=async()=>{\n        let saved=false;s.saving=true;syncRecorderActions();start.disabled=true;",'SAVE_STATE');
- one("if(!blob.size){feedback('Geen opname ontvangen. De vorige opname blijft bestaan.');s.saving=false;","if(!blob.size){feedback('Geen opname ontvangen. De vorige opname blijft bestaan.');s.saving=false;exitAfterSave=false;syncRecorderActions();",'EMPTY_RECORDING');
+ one("if(!blob.size){feedback('Geen opname ontvangen. De vorige opname blijft bestaan.');s.saving=false;","if(!blob.size){feedback(window.TaleraI18n.t('core.tell.recorderEmptyPreviousRetained'));s.saving=false;exitAfterSave=false;syncRecorderActions();",'EMPTY_RECORDING');
  one("          preview.src=originalUrl(id);playback.hidden=false;feedback('');","          preview.src=originalUrl(id);playback.hidden=false;feedback('');saved=true;finishedRecording=true;",'SAVE_SUCCESS');
  one("          window.TaleraI18n.setText(status,'core.tell.recordRestoreFailure',{detail:e.message});","          window.TaleraI18n.setText(status,'core.tell.recordRestoreFailure',{detail:e.message});status.hidden=false;",'SAVE_ERROR');
  const restore=src.includes("ensureVoiceOrb(!g.voice);if(g.voice)previewTick()")?";ensureVoiceOrb(!g.voice);if(g.voice)previewTick()":"";

@@ -321,3 +321,43 @@ test('live approval gates use only the seven completed checks of the exact selec
   else await assert.rejects(verifyGreenCandidate(get,{...candidate,currentReleaseRunId:fault==='different-run'?'124':'123'}),fault);
  }
 });
+
+test('pinned selection accepts only seven exact validated fields',async()=>{
+ const {parsePinnedReleaseSelection}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+ const activeSha='a'.repeat(40);
+ const msg='Prepare TALERA QA pinned release '+[candidate.runId,candidate.candidateSha,candidate.archiveSha256,candidate.zipSha256,candidate.artifactId,expectedDeploymentId,activeSha].join(' ');
+ assert.deepEqual(parsePinnedReleaseSelection(msg),{...candidate,expectedDeploymentId,activeSha});
+ for(const bad of [msg+' extra',msg+'\n',msg.replace(candidate.archiveSha256,'x'),msg.replace('123','0')])assert.throws(()=>parsePinnedReleaseSelection(bad));
+});
+test('pinned release permits forward branch advances, never a rollback, divergence or unmerged source',async()=>{
+ const {verifySelectedReleaseLineage}=await import('./f5-whatsapp-r2-release-preflight.mjs');
+ const activeSha='a'.repeat(40),candidateSha='b'.repeat(40),controlSha='c'.repeat(40),head='d'.repeat(40);
+ for(const fault of [null,'rollback','unmerged','rewritten','wrong-base','behind']){
+  const get=async path=>{
+   if(path.startsWith('/git/ref/'))return {object:{sha:head}};
+   const [base,tip]=path.slice('/compare/'.length).split('...');
+   const fail=fault==='rollback'&&base===activeSha||fault==='unmerged'&&base===candidateSha||fault==='rewritten'&&base===controlSha;
+   return {base_commit:{sha:fault==='wrong-base'?tip:base},merge_base_commit:{sha:fail?tip:base},status:fail?'diverged':'ahead',ahead_by:1,behind_by:fault==='behind'?1:0};
+  };
+  const task=verifySelectedReleaseLineage(get,{activeSha,candidateSha,controlSha});
+  if(!fault)assert.equal((await task).head,head);else await assert.rejects(task,fault);
+ }
+ await assert.rejects(verifySelectedReleaseLineage(async()=>{throw Error('must not fetch')},{activeSha,candidateSha:activeSha,controlSha}));
+});
+test('closed prior approval with no runner can retain exact green test evidence; incomplete or executed releases cannot',async()=>{
+ for(const fault of [null,'waiting','runner','steps','missing-runner','red-job','duplicate','no-explanation','previous-success']){
+  const fixture=githubFixture(fault==='red-job'?'red-job':null);
+  const get=async(path,raw)=>{
+   const response=await fixture.get(path,raw);
+   if(path==='/actions/runs/123')return {...response,status:fault==='waiting'?'waiting':'completed',conclusion:fault==='previous-success'?'success':'failure'};
+   if(path.includes('/jobs?')){
+    const prior={name:'Publish the verified TALERA package to the existing test link',status:'completed',conclusion:fault==='previous-success'?'success':'failure',runner_id:fault==='runner'?42:fault==='missing-runner'?undefined:null,runner_name:null,steps:fault==='steps'?[{name:'upload',conclusion:'success'}]:[]};
+    const jobs=[...response.jobs,...(fault==='no-explanation'?[]:[prior]),...(fault==='duplicate'?[prior]:[])];
+    return {jobs,total_count:jobs.length};
+   }
+   return response;
+  };
+  const task=verifyGreenCandidate(get,{...candidate,selectedRelease:true});
+  if(!fault)assert.equal((await task).greenJobs,7);else await assert.rejects(task,fault);
+ }
+});

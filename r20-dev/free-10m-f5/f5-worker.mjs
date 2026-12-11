@@ -581,7 +581,7 @@ const ANONYMOUS_TELL_SCRIPT_SRC=[
 ].join(' ');
 const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 const encoder=new TextEncoder();
-function deny(status=403,message='Deze testomgeving is niet toegankelijk'){
+function deny(status=403,message=translate('nl','pwa.api.router.defaultDenied')){
   return json({ok:false,error:message},status);
 }
 function ns(env,name){

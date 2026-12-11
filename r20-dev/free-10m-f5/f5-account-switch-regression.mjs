@@ -7,13 +7,15 @@ import {localizeApprovedMenu} from './f5-menu-language-build.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {installVideoQualityMenu} from './f5-video-quality-build.mjs';
 import {installTvMenu} from './f5-tv-page.mjs';
+import {installDutchOnboarding} from './f5-onboarding-build.mjs';
 import {rewriteWelcomeLink} from './f5-domain-links.mjs';
 const source=readFileSync('r20-dev/free-10m-f5/generated/approved-menu-original.mjs','utf8');
 const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs');
 const scriptPath=verifiedPublicScripts['/__clean/menu-integration.mjs'];
 assert.match(scriptPath||'',/^\/__talera_free\/f5scripts\/[a-f0-9]{64}\.mjs$/);
 const served=readFileSync(path.join('r20-dev/free-10m-delivery/public',scriptPath.slice(1)),'utf8');
-assert.equal(served,installTvMenu(installVideoQualityMenu(cancelDepartingInboxReads(rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source))))))))))),
+const existingMenu=installTvMenu(installVideoQualityMenu(cancelDepartingInboxReads(rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source)))))))))));
+assert.equal(served,installDutchOnboarding(existingMenu),
  'Original menu must preserve auth, backup and controls while hiding only unimplemented or redundant options');
 assert.equal((served.match(/option\('tv'/g)||[]).length,1,'One scoped TV presentation menu entry');
 assert.ok(source.includes("option('accessibility'")&&source.includes("case 'accessibility':"),'Original menu source still has placeholder; verify minimal change');
@@ -64,8 +66,10 @@ assert.throws(()=>connectExistingStorageBackup(source.replace(
  'Reservekopie en herstel worden nog ontwikkeld.',
  'Back-up alleen na expliciete toestemming.')),/ORIGINAL_STORAGE_BACKUP_MENU_SOURCE_DRIFT/,
  'Fail closed if the existing menu screen has drifted');
-assert.equal((served.match(/location\.reload\(\);/g)||[]).length,3,
- 'Exactly three successful auth state transitions require same-path page refresh');
+assert.equal((existingMenu.match(/location\.reload\(\);/g)||[]).length,3,
+ 'Exactly three existing auth state transitions require same-path page refresh');
+assert.equal((served.match(/location\.reload\(\);/g)||[]).length,4,
+ 'Dutch onboarding also refreshes on verified registration to load account-scoped storage');
 for(const k of ['\/api\/register','\/api\/login','\/api\/logout'])assert.ok(served.includes(k),
  'Original auth route lost: '+k);
 assert.ok(!source.includes('location.reload();'),

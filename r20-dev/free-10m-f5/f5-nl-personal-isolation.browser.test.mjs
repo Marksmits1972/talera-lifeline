@@ -27,6 +27,8 @@ try{
      const packs=JSON.parse(raw);
      assert.ok(packs.nl['common.back']);
      packs.nl['common.back']='';
+     packs.nl['core.home.decadeTitle']='   ';
+     for(const lang of Object.keys(packs))if(lang!=='nl')packs[lang]['audit.fixture.foreignOnly']='FOREIGN_ONLY_SENTINEL';
      return 'const PACKS='+JSON.stringify(packs).replace(/</g,'\\u003c')+';';
     });
     const disabledPage=await browser.newPage({locale:'nl-NL'});
@@ -38,10 +40,10 @@ try{
       const api=window.TaleraI18n,button=document.getElementById('button');
       return api.supported.map(lang=>{
        api.setLanguage(lang);
-       return {lang,text:button.textContent,aria:button.getAttribute('aria-label'),value:api.t('common.back'),personal:document.getElementById('personal').textContent};
+       return {lang,text:button.textContent,aria:button.getAttribute('aria-label'),value:api.t('common.back'),whitespace:api.t('core.home.decadeTitle',{year:1990}),foreignOnly:api.t('audit.fixture.foreignOnly'),personal:document.getElementById('personal').textContent};
       });
      });
-     for(const row of disabled)assert.deepEqual(row,{lang:row.lang,text:'',aria:'',value:'',personal:'Terug'},route+' '+variant+' disabled master');
+     for(const row of disabled)assert.deepEqual(row,{lang:row.lang,text:'',aria:'',value:'',whitespace:'',foreignOnly:'audit.fixture.foreignOnly',personal:'Terug'},route+' '+variant+' disabled master');
     }finally{await disabledPage.close()}
     await page.addScriptTag({content:strictEngine});
     const checked=await page.evaluate(()=>{

@@ -333,8 +333,30 @@ async function verifyCompactWhatsAppFirst(browser){
    assert.equal(await login(page,owner),ownerId);
   }finally{passwordRecoveryUiChecked=recoveryWasChecked}
   const memory=await saveSyntheticPhoto(page,99);
-  await page.goto(origin+'/present?memory='+encodeURIComponent(memory.id),{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id,memory.id,{timeout:20000});
+  // Diagnose the existing language-acceptance timeout on the authenticated
+  // navigation, not only the earlier anonymous boot. No policy or timeout change.
+  const navigation=await page.goto(origin+'/present?memory='+encodeURIComponent(memory.id),{waitUntil:'domcontentloaded'});
+  try{
+   await page.waitForFunction(id=>window.__taleraTimelineRuntime?.currentMemory?.()?.storyId===id,memory.id,{timeout:20000});
+  }catch(error){
+   const policy=navigation?.headers()['content-security-policy']||'';
+   const diagnostic=await page.evaluate(async id=>{
+    const runtime=window.__taleraTimelineRuntime,api=window.TaleraI18n,library=window.TaleraMemories;
+    let memory=null,libraryContainsExpected=null,libraryError=null;
+    try{memory=runtime?.currentMemory?.()||null}catch(e){libraryError=e?.name||'Error'}
+    try{if(library?.get)libraryContainsExpected=!!(await library.get(id))}catch(e){libraryError=e?.name||'Error'}
+    return {hasRuntime:!!runtime,hasLanguage:!!api,hasLibrary:!!library,hasCurrentMemory:!!memory,
+      expectedStorySelected:memory?.storyId===id,photoLoading:memory?._photoLoading===true,
+      frames:memory?._zeroFrames?.length??null,libraryContainsExpected,libraryError,
+      scripts:[...document.scripts].filter(s=>!s.src&&s.textContent.trim()&&(!s.type||['module','text/javascript','application/javascript'].includes(s.type))).map(s=>({id:s.id,type:s.type,body:s.textContent}))};
+   },memory.id);
+   const {scripts,...state}=diagnostic;
+   const hashes=scripts.map(({id,type,body})=>{const hash='sha256-'+createHash('sha256').update(body).digest('base64');return {id,type,hash,allowed:policy.includes(hash)}});
+   // Only synthetic fixture state, hash metadata and error categories; no
+   // account identifiers, script contents, story data or secrets in diagnostics.
+   console.log('TALERA_NL_AUTHENTICATED_PRESENT_TIMEOUT',JSON.stringify({status:navigation?.status(),state,hashes,consoleErrorKinds:bootMessages.map(m=>/content.security.policy/i.test(m)?'CSP':/ReferenceError/.test(m)?'ReferenceError':/TypeError/.test(m)?'TypeError':'Other')}));
+   throw error;
+  }
   await page.locator('#talera-clean-social [data-action=share]').waitFor({timeout:15000});
   const prepare=async consent=>{
    await page.locator('#talera-clean-social [data-action=share]').click();

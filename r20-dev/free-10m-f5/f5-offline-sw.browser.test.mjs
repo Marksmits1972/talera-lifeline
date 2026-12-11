@@ -127,6 +127,9 @@ const at='http://127.0.0.1:8872';
 // For WebKit disconnect the SAME synthetic origin's actual transport instead.
 const webkitTransportOnly=process.env.TALERA_OFFLINE_BROWSER==='webkit';
 let server,browser,activePage,requests=0,serverLogouts=0,offlineBackend=false,offlineBlocked=0;const trace=[];
+const requiredScript='/__talera_free/assets/'+ 'a'.repeat(64)+'.js';
+let blockScript=true,slowHome=false,homeUnavailable=false;
+let requiredScriptFailures=0;
 let releaseStaleGuestCheck=null,markStaleGuestCheckStarted;
 const staleGuestCheckStarted=new Promise(ok=>{markStaleGuestCheckStarted=ok});
 const account=req=>{
@@ -140,7 +143,8 @@ function documentPage(req,id){
  const privatePrepare=id?'<script>(function(){if(!("serviceWorker" in navigator))return;'+
   'navigator.serviceWorker.ready.then(r=>r.active?.postMessage({type:"TALERA_OFFLINE_PREPARE_V1"})).catch(()=>{})})();</script>':'';
  const body='<!doctype html><html lang="nl"><head><meta charset="utf-8"></head><body>'+
-  '<h1>'+title+'</h1>'+privatePrepare+'</body></html>';
+  '<h1>'+title+'</h1>'+privatePrepare+
+  (id&&which==='/mijn-leven'?'<script src="'+requiredScript+'"></script>':'')+'</body></html>';
  return body;
 }
 function fixture(req,res){
@@ -149,6 +153,17 @@ function fixture(req,res){
  // Block backend transport too, preserving the genuine offline-logout contract.
  if(offlineBackend){offlineBlocked++;req.socket.destroy();return}
  const pathname=new URL(req.url,at).pathname,id=account(req);
+ if(pathname===requiredScript){
+  if(blockScript){requiredScriptFailures++;res.writeHead(503).end();return}
+  res.writeHead(200,{'content-type':'text/javascript','cache-control':'public, max-age=31536000, immutable'});
+  res.end('window.taleraOfflineRequiredScript=true');return;
+ }
+ if(req.url==='/mijn-leven?published=local-audit123'){
+  if(slowHome)return;
+  if(homeUnavailable){
+   res.writeHead(503,{'content-type':'text/html'}).end('<h1>Temporary failure</h1>');return;
+  }
+ }
  if(['/mijn-leven','/present','/tell','/__f5/backup','/api/me','/api/login','/api/logout'].includes(pathname))
   trace.push({path:pathname,method:req.method,verified:!!id});
  if(req.method==='POST'&&pathname==='/api/login'){
@@ -213,12 +228,14 @@ const state=async page=>page.evaluate(async()=>{
    pending:!!pending};
  }finally{db.close()}
 });
-async function waitReady(page,id){
+async function waitReady(page,id,retry=false){
  let last;
  for(let i=0;i<260;i++){
   last=await state(page);
   if(last.account===id&&last.ready===id&&last.pageEncrypted&&last.keyExtractable===false)
    return last;
+  if(retry&&i%10===0)await page.evaluate(()=>navigator.serviceWorker.controller
+   ?.postMessage({type:'TALERA_OFFLINE_PREPARE_V1'}));
   await new Promise(ok=>setTimeout(ok,150));
  }
  throw Error('OFFLINE_PREPARATION_INCOMPLETE '+JSON.stringify(last));
@@ -250,7 +267,28 @@ try{
   credentials:'same-origin',headers:{'content-type':'application/json'},
   body:JSON.stringify({account:'A'})});if(!r.ok)throw Error('LOGIN_A_FAILED')});
  await page.reload();
- await waitReady(page,A);
+ assert.ok(requiredScriptFailures>0,'Expected the required script download to fail');
+ assert.notEqual((await state(page)).ready,A,'Missing required script must not mark the shell ready');
+ homeUnavailable=true;
+ const incomplete=await page.goto(at+'/mijn-leven?published=local-audit123');
+ assert.equal(await incomplete.headerValue('x-talera-offline'),null,
+  'An incomplete cached page must not be offered as a verified shell');
+ homeUnavailable=false;
+ blockScript=false;
+ await page.goto(at+'/mijn-leven');
+ await waitReady(page,A,true);
+ slowHome=true;
+ const stalled=await page.goto(at+'/mijn-leven?published=local-audit123',{timeout:12000});
+ assert.equal(await stalled.headerValue('x-talera-offline'),'verified-device-shell',
+  'A stalled navigation must use the complete verified cache within its deadline');
+ assert.equal(await page.evaluate(()=>window.taleraOfflineRequiredScript),true);
+ slowHome=false;
+ homeUnavailable=true;
+ const unavailable=await page.reload();
+ assert.equal(await unavailable.headerValue('x-talera-offline'),'verified-device-shell',
+  'A temporary 503 must use the complete verified cache');
+ homeUnavailable=false;
+ console.log('TALERA_OFFLINE_MISSING_REQUIRED_SCRIPT_RETRY_AND_SLOW_NAVIGATION_PASS');
  const initial=await state(page);
  // Safe diagnostic: only synthetic account IDs and state booleans.
  // Distinguish a missing grant from a race or an absent SW controller.
@@ -340,5 +378,5 @@ try{
  throw error;
 }finally{
  if(browser)await browser.close();
- if(server)await new Promise(ok=>server.close(ok));
+ if(server)await new Promise(ok=>{server.close(ok);server.closeAllConnections()});
 }

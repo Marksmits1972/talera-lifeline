@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {performance} from 'node:perf_hooks';
+import {boundPresentationMediaReads} from './f5-edit-return.mjs';
 import {referencePages,verifiedPublicScripts} from './generated/public-template-map.mjs';
 const load=route=>readFileSync('r20-dev/free-10m-delivery/public'+referencePages[route],'utf8');
 const present=load('/present'),home=load('/mijn-leven');
@@ -94,7 +95,7 @@ assert.ok(!home.includes('const prepared=await Promise.all(own.map(async m=>{'))
 assert.ok(home.includes('const showCount=own.length;')&&home.includes('const candidates=memories.filter(m=>m.image||m.key);'));
 const boot=slice(present,'   const center=selected?.ms??runtime.currentMemory()?.ms??Date.now();','   if(selected){');
 const start=boot.indexOf('   runtime.registerMemories(memories);');assert.ok(start>=0);
-const before=boot.replace(/   const primary=selected\|\|near\[0\];[\s\S]*?   runtime.registerMemories\(memories\);/,'   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));\n   runtime.registerMemories(memories);');
+const before=boot.replace('   runtime.registerMemories(memories);','   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));\n   runtime.registerMemories(memories);');
 assert.notEqual(before,boot);
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 const selected={id:'pwa:selected',ms:100,tags:[]},memories=[selected,{id:'pwa:slow',ms:99,tags:[]}];
@@ -105,8 +106,22 @@ async function measure(code){
  return {ms:Math.round(performance.now()-t),calls:state.calls.length,registered:state.registered};
 }
 const baseline=await measure(before),candidate=await measure(boot);
-assert.equal(baseline.calls,2);assert.equal(candidate.calls,1);assert.equal(candidate.registered,1);
-assert.ok(candidate.ms+50<baseline.ms,'Slow unrelated read must not control registration');
+assert.equal(baseline.calls,2);assert.equal(candidate.calls,0);assert.equal(candidate.registered,1);
+assert.ok(candidate.ms+50<baseline.ms,'No media read may control metadata registration');
+// A selected cover that never settles must not prevent metadata registration.
+{
+ let registered=0,coverReads=0;
+ const run=new AsyncFunction('selected','runtime','memories','warmFirstPhoto','location','URLSearchParams','f5PresentationClosed',boot);
+ const runtime={currentMemory:()=>selected,registerMemories:rows=>{assert.strictEqual(rows,memories);registered++}};
+ const hold=()=>{coverReads++;return new Promise(()=>{})};
+ const active=run(selected,runtime,memories,hold,{search:''},URLSearchParams,false);
+ assert.equal(registered,1,'Metadata registration must not await the selected cover');
+ assert.equal(coverReads,0,'Active hydration, not boot registration, owns cover reads');
+ await active;
+ await run(selected,runtime,memories,hold,{search:''},URLSearchParams,true);
+ assert.equal(registered,1,'Closed presentation must not register memories');
+ assert.equal(coverReads,0);
+}
 console.log('TALERA_PERFORMANCE_CONTROLLED_SOURCE_TEST',JSON.stringify({baseline,candidate,duplicateCoverReads:1,lateUrlRevoked:true,coalescedDisplayReads:true,bootCatalogScans:1,postBootFresh:true,syntheticDelayOnly:true}));
 
 const topic=slice(home,'let rows=[],urls=[],active=null,lastFocused=null,homeTopicClosed=false;','const close=()=>');
@@ -168,6 +183,65 @@ const ordinaryVideo={id:'active-video',_taleraLocal:true,_photoLoading:true,_zer
 hydrationApi.switchTo(ordinaryVideo);await hydrationApi.hydrate(ordinaryVideo);
 assert.equal(ordinaryVideo._zeroFrames[0].url,null);
 assert.equal(control.covers,0,'Do not start a competing hidden decoder for the active ordinary original');
+
+// A27: exact generated owner narration with first photo and later cached
+// video stills. Neither a never-returning still nor a stale result owns play.
+const a27Adoption=slice(present,' window.__taleraAdoptPlayedCover=',' function f5ScheduleWarm(){');
+const a27Activate=slice(present,' function activate(memory){',' // The RH19 photo gesture picker');
+function laterPosterFixture(guest=false){
+ const control={current:null,requests:[],writes:[],starts:[],revoked:[],covers:0};
+ const window={TaleraGuestOneMemory:guest,__taleraOrdinaryActivate:m=>control.starts.push(m.id)};
+ const loaded=new Map(),pending=new Map(),document={hidden:false};let api;
+ const runtime={currentMemory:()=>control.current,settlePhoto(){},writeMemory:m=>{control.writes.push(m.id);api.activate(m)}};
+ const presentationLibrary={displayUrl:async key=>control.missingPhoto?null:'blob:'+key,blob:key=>{
+  if(key.endsWith(':phone-v1'))return new Promise(resolve=>control.requests.push({key,resolve}));
+  return Promise.resolve(new Blob(['voice'],{type:'audio/mp4'}));
+ }};
+ const context={window,document,loaded,pending,runtime,presentationLibrary,store:{displayUrl(){}},
+  URL:{createObjectURL:blob=>'blob:'+blob.type+':'+blob.size,revokeObjectURL:u=>control.revoked.push(u)},
+  f5PresentationClosed:false,warmFirstPhoto:async()=>{},placeholder:'placeholder',videoPoster:'poster',
+  f5TouchFrames(){},taleraClosedMakeCover(){control.covers++},f5CancelObsoletePosterWork(){},
+  taleraIndependentNarrator:{stop(){}},disposePresentation(){},activeId:null,present:m=>control.starts.push(m.id)};
+ api=new Function(...Object.keys(context),hydrationHelpers+a27Adoption+hydration+a27Activate+
+  ';return {activate,close:()=>{f5PresentationClosed=true;f5DeferredPosterNext=null}};')(...Object.values(context));
+ const memory=(id,extra={})=>({id,_taleraLocal:true,_photoLoading:true,
+  _zeroItems:[{key:id+':photo',kind:'photo'},{key:id+':v1',kind:'video'},{key:id+':v2',kind:'video'},{key:id+':voice',kind:'audio'}],
+  _taleraFirstWarm:{key:id+':photo',url:'blob:'+id+':photo'},
+  _taleraNarrationCues:[{index:0,t:0,mediaId:id+':photo'},{index:1,t:3000,mediaId:id+':v1'}],...extra});
+ return {control,api,memory,select:m=>{control.current=m;api.activate(m)}};
+}
+const a27Tick=()=>new Promise(r=>setImmediate(r));
+{
+ const f=laterPosterFixture(),m=f.memory('a');f.select(m);await a27Tick();
+ assert.equal(m._photoLoading,false);assert.ok(f.control.starts.includes('a'),'later still cannot hold the narrator start');
+ assert.deepEqual(m._zeroFrames.map(x=>x.key),['a:photo','a:v1','a:v2']);
+ assert.deepEqual(f.control.requests.map(x=>x.key),['a:v1:phone-v1']);assert.equal(f.control.covers,0);
+ const starts=f.control.starts.length;
+ f.control.requests[0].resolve(new Blob(['still'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(m._zeroFrames[1].url,'blob:image/jpeg:5');assert.equal(m.photos[1],'blob:image/jpeg:5');
+ assert.equal(f.control.requests[1].key,'a:v2:phone-v1');f.control.requests[1].resolve(null);await a27Tick();
+ assert.equal(f.control.starts.length,starts,'late thumbnail must not restart narration');
+}
+{
+ const f=laterPosterFixture(),a=f.memory('a'),b=f.memory('b');f.select(a);await a27Tick();f.select(b);await a27Tick();
+ assert.ok(f.control.starts.includes('b'));assert.equal(b._photoLoading,false);
+ assert.equal(f.control.requests.length,1,'one optional read, even across a story switch');
+ f.control.requests[0].resolve(new Blob(['old'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(a._zeroFrames[1].url,null);assert.equal(f.control.requests[1].key,'b:v1:phone-v1');
+ f.api.close();f.control.requests[1].resolve(new Blob(['new'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(b._zeroFrames[1].url,null);assert.equal(f.control.requests.length,2);
+}
+for(const mode of ['guest','first-video-cue','received','ordinary','missing-photo']){
+ const f=laterPosterFixture(mode==='guest'),m=f.memory('a',mode==='first-video-cue'?{_taleraNarrationCues:[{t:0,index:1,mediaId:'a:v1'}]}:
+  mode==='received'?{_taleraReceived:true}:mode==='ordinary'?{_zeroItems:[{key:'a:photo',kind:'photo'},{key:'a:v1',kind:'video'},{key:'a:v2',kind:'video'}]}:
+  mode==='missing-photo'?{_taleraFirstWarm:null}:{});
+ if(mode==='missing-photo')f.control.missingPhoto=true;
+ f.select(m);await a27Tick();assert.equal(m._photoLoading,true,mode);assert.equal(f.control.starts.length,0,mode);
+ f.control.requests[0].resolve(null);await a27Tick();f.control.requests[1].resolve(null);await a27Tick();
+ assert.equal(m._photoLoading,false,mode);assert.ok(f.control.starts.includes('a'),mode);
+}
+console.log('TALERA_A27_LATER_OWNER_NARRATION_STILL_NONBLOCKING_PASS');
+
 const ordinaryReadHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let f5VoiceRead=null,f5VoiceBusy=false;');
 function earlyOriginalFixture(){
  const state={current:null,calls:[],requests:[]},document={hidden:false},window={};
@@ -217,7 +291,11 @@ function earlyOriginalFixture(){
  f.state.requests.shift().resolve(new Blob(['closed']));await new Promise(r=>setImmediate(r));
  assert.equal(f.api.retained(),null);
 }
-assert.ok(hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')>=0&&hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')<hydration.indexOf('for(const item of memory._zeroItems'));
+const ordinaryPrepareAt=hydration.indexOf('f5PrepareOrdinaryOriginal(memory)');
+const orderedVisualPlanAt=hydration.indexOf("const visualItems=memory._zeroItems.filter(x=>x.kind!=='audio')");
+const firstFrameReadAt=hydration.indexOf('for(const item of visualItems)');
+assert.ok(ordinaryPrepareAt>=0&&orderedVisualPlanAt>ordinaryPrepareAt&&firstFrameReadAt>orderedVisualPlanAt,
+ 'Ordinary original preparation must precede the same ordered visual-frame reads');
 console.log('TALERA_SELECTED_ORDINARY_ORIGINAL_READ_AHEAD_PASS: exact Blob identity, one pending read, stale release, failed-read fallback, no received or narrated prefetch');
 console.log('TALERA_ACTIVE_FRAME_AND_VOICE_PREPARATION_PASS: superseded second cover released, no third cover read, active audio read once and prepared without early playback');
 const year=slice(home,'let homeClosed=false;','const render=(year,moveHero)=>');
@@ -630,3 +708,50 @@ for(const route of ['/mijn-leven','/present']){
  assert.deepEqual(await explicit,{memoryId:'kept'});
  console.log('TALERA_SOCIAL_OPTIONAL_NATIVE_REQUEST_BOUNDARY_PASS');
 }
+
+ // A05/A13: exercise the exact authenticated media-read rewrite on the
+ // same built presentation template; inject native events, not fake media IDs.
+ {
+ const tag='<script id="talera-memory-store-v1">';
+ const html=boundPresentationMediaReads(present),store=slice(html,tag,'</script>').slice(tag.length);
+ new Function(store);
+ const cut=(a,b)=>slice(store,a,b);
+ function clock(){let seq=0;const timers=new Map();return {timers,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fire(ms){const pair=[...timers].find(([,x])=>x.ms===ms);assert.ok(pair,'expected timer '+ms);timers.delete(pair[0]);pair[1].fn()}}}
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ const result=p=>p.then(value=>({value}),error=>({error:error.message}));
+ {
+ const c=clock(),requests=[],txs=[];let closed=0,aborts=0,created=[];
+ const idb={open(){const r={transaction:{abort(){aborts++}}};requests.push(r);return r}};
+ const db={close(){closed++},objectStoreNames:{contains:k=>created.includes(k)},createObjectStore(k){created.push(k)},transaction(names,mode){assert.equal(mode,'readonly');assert.deepEqual(names,['stories','files']);const tx={abort(){this.aborted=true},objectStore(){return this}};txs.push(tx);return tx}};
+ const window=new EventTarget();window.indexedDB=idb;
+ const payload={read(tx,key,ok,fail){Object.assign(tx,{key,ok,fail})}};
+ const source="const DB_NAME='synthetic',DB_VERSION=1;let conn=null,f5RenditionPageAway=false;"+cut('let f5MediaOpen=null;','function request(req)')+cut('const f5OriginalReads=new Map();','async function mediaUrl(key)')+';return {open,blob,retire:()=>{f5RenditionPageAway=true}}';
+ const api=new Function('window','indexedDB','taleraPayload','setTimeout','clearTimeout',source)(window,idb,payload,c.setTimeout,c.clearTimeout);
+ const a=result(api.open()),b=result(api.open());assert.equal(requests.length,1);c.fire(15000);assert.equal((await a).error,'TALERA_PRESENT_STORAGE_OPEN_TIMEOUT');assert.equal((await b).error,'TALERA_PRESENT_STORAGE_OPEN_TIMEOUT');
+ assert.equal((await result(api.open())).error,'TALERA_PRESENT_STORAGE_OPEN_TIMEOUT');assert.equal(requests.length,1);
+ requests[0].result=db;requests[0].onsuccess();assert.equal(closed,1);
+ const blocked=result(api.open());requests[1].onblocked();assert.equal((await blocked).error,'TALERA_PRESENT_STORAGE_OPEN_BLOCKED');requests[1].onupgradeneeded();assert.equal(aborts,1);requests[1].onerror();
+ const opened=api.open();requests[2].result=db;requests[2].onupgradeneeded();assert.deepEqual(created,['stories','files']);requests[2].onsuccess();assert.equal(await opened,db);
+ const key='local-synthetic:0:phone-v1',p=result(api.blob(key)),q=result(api.blob(key));await tick();assert.equal(txs.length,1);assert.equal(txs[0].key,key);c.fire(60000);assert.equal((await p).error,'TALERA_PRESENT_MEDIA_READ_TIMEOUT');assert.equal((await q).error,'TALERA_PRESENT_MEDIA_READ_TIMEOUT');assert.equal(txs[0].aborted,true);
+ assert.equal((await result(api.blob('local-synthetic:1'))).error,'TALERA_PRESENT_MEDIA_READ_RETIRING');assert.equal(txs.length,1);txs[0].ok({blob:'late'});txs[0].onabort();
+ let settled=false;const original=new Blob(['original'],{type:'video/mp4'});const fresh=api.blob('local-synthetic:1').then(b=>{settled=true;return b});await tick();txs[1].ok({blob:original});await tick();assert.equal(settled,false);txs[1].oncomplete();assert.strictEqual(await fresh,original);
+ const missing=api.blob('local-synthetic:2');await tick();txs[2].ok(null);txs[2].oncomplete();assert.equal(await missing,null);
+ const r1=result(api.blob('local-synthetic:3')),r2=result(api.blob('local-synthetic:4'));await tick();c.fire(60000);c.fire(60000);await r1;await r2;txs[4].onabort();assert.equal((await result(api.blob('local-synthetic:5'))).error,'TALERA_PRESENT_MEDIA_READ_RETIRING');txs[3].onabort();
+ const recover=api.blob('local-synthetic:5');await tick();txs[5].ok({blob:original});txs[5].oncomplete();assert.equal(await recover,original);api.retire();assert.equal((await result(api.blob('local-synthetic:6'))).error,'TALERA_PRESENT_MEDIA_READ_RETIRED');assert.equal(c.timers.size,0);
+ }
+ {
+ const c=clock(),window=new EventTarget(),decodes=[],writes=[],reads=[];
+ const original=new Blob(['original'],{type:'image/jpeg'}),small=new Blob(['small'],{type:'image/jpeg'});
+ const blob=async key=>{reads.push(key);return key.endsWith(':phone-v1')?null:original};
+ const phoneRendition=()=>new Promise(resolve=>decodes.push(resolve));
+ const db={transaction(stores,mode){assert.equal(mode,'readwrite');const tx={check:{},abort(){this.aborted=true;this.reject(Error('aborted'))},objectStore(){return {get:id=>{tx.checkId=id;return tx.check},put:row=>{tx.row=row}}}};writes.push(tx);return tx}};
+ const done=tx=>new Promise((resolve,reject)=>Object.assign(tx,{resolve,reject}));
+ const api=new Function('window','blob','phoneRendition','open','done','setTimeout','clearTimeout',"const PHONE_VARIANT=':phone-v1',renditionTasks=new Map();"+cut('let f5RenditionSlot=null','async function displayUrl(key)')+';return f5ReadDisplayBlob')(window,blob,phoneRendition,async()=>db,done,c.setTimeout,c.clearTimeout);
+ const first=api('first');await tick();assert.equal(decodes.length,1);c.fire(8000);assert.strictEqual(await first,original);assert.strictEqual(await api('second'),original);assert.equal(decodes.length,1);decodes[0](small);await tick();assert.equal(writes.length,0);
+ const third=api('third');await tick();decodes[1](small);assert.strictEqual(await third,small);await tick();assert.equal(writes.length,1);assert.equal(writes[0].checkId,'third');writes[0].check.result={key:'third'};writes[0].check.onsuccess();assert.equal(writes[0].row.key,'third:phone-v1');
+ const fourth=api('fourth');await tick();decodes[2](small);assert.strictEqual(await fourth,small);await tick();assert.equal(writes.length,1);c.fire(10000);await tick();assert.equal(writes[0].aborted,true);
+ const fifth=api('fifth');await tick();decodes[3](small);assert.strictEqual(await fifth,small);await tick();assert.equal(writes.length,2);writes[1].check.result=undefined;writes[1].check.onsuccess();assert.equal(writes[1].row,undefined);writes[1].resolve();await tick();
+ const sixth=api('sixth');await tick();window.dispatchEvent(new Event('beforeunload'));window.dispatchEvent(new Event('pageshow'));decodes[4](small);assert.strictEqual(await sixth,small);await tick();assert.equal(writes.length,2);assert.equal(c.timers.size,0);
+ }
+ }
+ console.log('TALERA_A05_A13_AUTHENTICATED_MEDIA_READ_RECOVERY_PASS');

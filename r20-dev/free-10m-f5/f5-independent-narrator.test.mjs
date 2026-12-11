@@ -157,6 +157,7 @@ class FakeElement{
  load(){}
  pause(){this.paused=true;this.onpause?.()}
  play(){
+  if(this.playError)return Promise.reject(this.playError);
   if(this.blockOnce){
     this.blockOnce=false;
     return Promise.reject(Object.assign(new Error('iOS gesture required'),{name:'NotAllowedError'}));
@@ -207,7 +208,7 @@ const fakeDots=Array.from({length:memory._zeroFrames.length},()=>({
   active:false,classList:{toggle(name,on){assert.equal(name,'active');this.active=on}}
 }));
 const ctx={
- window:{TaleraI18n:{setText(el,key,params){assert.equal(key,'core.media.narratorSoundHint');el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
+ window:{TaleraI18n:{setText(el,key,params){assert.ok(['core.media.narratorSoundHint','embed.present.playFailed'].includes(key));el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
  navigator:{audioSession:{type:'ambient'}},
  document:{createElement(tag){const el=new FakeElement(tag);made.push(el);return el},
   getElementById(id){return id==='memoryStoryScroll'?tapSurface:null},
@@ -231,11 +232,11 @@ const ctx={
 };
 vm.runInNewContext(source+
   '\nthis.create=taleraCreateIndependentNarrator;',ctx);
-let fetchedMedia=[],deferredVoice=null;
+let fetchedMedia=[],deferredVoice=null,deferredMedia=null;
 const motor=ctx.create({
  stage,store:{
   blob:async id=>{assert.equal(id,'voice-original');return deferredVoice||new FakeBlob()},
-  mediaUrl:async id=>{fetchedMedia.push(id);return 'blob:synthetic-'+id}
+  mediaUrl:async id=>{fetchedMedia.push(id);return deferredMedia?deferredMedia(id):'blob:synthetic-'+id}
  },runtime:{currentMemory:()=>({id:current})}
 });
 await motor.open(memory);
@@ -407,6 +408,118 @@ current=memory.id;await motor.open(memory);
 assert.equal(orbMounts,1,'Photo/video narration must never use the voice-only visual');
 motor.stop();
 console.log('TALERA_VOICE_ONLY_EXISTING_NARRATOR_CONTRACT_PASS');
+
+// A02: held native local original read must release the UI on deadline or
+// navigation. The existing account-local canonical Blob coalescer owns I/O;
+// this test exercises the narrator waiter, not a second storage implementation.
+const readTick=()=>new Promise(r=>setImmediate(r));
+const retryHint=()=>ctx.document.body.children.find(x=>x.id==='talera-f5-narrator-sound-hint'&&!x.removed);
+{
+ current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const p=motor.open(voiceOnly);
+ await readTick();
+ const deadline=timeouts.at(-1);assert.equal(deadline.ms,30000);
+ deadline.fn();await p;
+ assert.equal(sharedOwner,null);
+ assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ tapSurface.tap();await readTick();
+ release(new FakeBlob());await readTick();
+ assert.ok(sharedOwner);assert.equal(permanentAudio.paused,false);
+ assert.equal(retryHint(),undefined);
+ motor.stop();deferredVoice=null;
+}
+{
+ current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const p=motor.open(voiceOnly);await readTick();motor.stop();await p;
+ current=memory.id;deferredVoice=null;await motor.open(memory);
+ const owner=sharedOwner;
+ release(new FakeBlob());await readTick();
+ assert.strictEqual(sharedOwner,owner,'late retired voice read cannot claim playback');
+ motor.stop();
+}
+{
+ current=voiceOnly.id;
+ let reject;deferredVoice=new Promise((_,r)=>reject=r);
+ const p=motor.open(voiceOnly);await readTick();reject(Error('synthetic read failure'));await p;
+ assert.equal(sharedOwner,null);
+ assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ deferredVoice=null;tapSurface.tap();await readTick();
+ assert.ok(sharedOwner);motor.stop();
+}
+{
+ ctx.window.TaleraGuestOneMemory=true;current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const count=timeouts.length;
+ const p=motor.open(voiceOnly);await readTick();
+ assert.equal(timeouts.length,count,'guest download must not acquire local read deadline');
+ motor.stop();await p;release(new FakeBlob());await readTick();
+ assert.equal(sharedOwner,null);
+ deferredVoice=null;delete ctx.window.TaleraGuestOneMemory;
+}
+console.log('TALERA_A02_LOCAL_VOICE_READ_RECOVERY_PASS');
+
+// A01: the original-video round must remain on the SAME media ID on
+// read/decoder failure, and advance only on confirmed soundtrack completion.
+const originalRound={id:'pwa:original-round-synthetic',
+ _zeroItems:[{kind:'audio',key:'voice-original'},{kind:'photo',key:'first'},{kind:'video',key:'original-one'},{kind:'video',key:'original-two'}],
+ _zeroFrames:[{kind:'photo',key:'first',url:'blob:first'},{kind:'video',key:'original-one',url:'blob:poster-one'},{kind:'video',key:'original-two',url:'blob:poster-two'}],
+ _taleraNarrationCues:[{t:0,mediaId:'first'},{t:1000,mediaId:'original-one'},{t:2000,mediaId:'original-two'}]};
+async function startOriginalRound(read){
+ current=originalRound.id;deferredMedia=read;fetchedMedia=[];
+ await motor.open(originalRound);permanentAudio.onended();await readTick();
+ assert.deepEqual(fetchedMedia,['original-one']);
+}
+{
+ await startOriginalRound(()=>null);
+ assert.equal(sharedOwner,null);assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ deferredMedia=id=>'blob:retry-'+id;tapSurface.tap();await readTick();
+ assert.deepEqual(fetchedMedia,['original-one','original-one']);
+ assert.equal(permanentAudio.src,'blob:retry-original-one');assert.equal(retryHint(),undefined);
+ permanentAudio.onended();await readTick();
+ assert.deepEqual(fetchedMedia,['original-one','original-one','original-two']);
+ assert.equal(permanentAudio.src,'blob:retry-original-two');motor.stop();
+}
+{
+ await startOriginalRound(()=>Promise.reject(Error('synthetic original read rejection')));
+ assert.equal(sharedOwner,null);assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ motor.stop();
+}
+{
+ let release;await startOriginalRound(()=>new Promise(r=>release=r));
+ const timeout=timeouts.at(-1);assert.equal(timeout.ms,60000);
+ timeout.fn();await readTick();assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ deferredMedia=id=>'blob:fresh-'+id;tapSurface.tap();await readTick();
+ release('blob:stale-original');await readTick();
+ assert.ok(revoked.includes('blob:stale-original'));assert.equal(permanentAudio.src,'blob:fresh-original-one');
+ assert.deepEqual(fetchedMedia,['original-one','original-one']);motor.stop();
+}
+{
+ await startOriginalRound(id=>{permanentAudio.playError=Object.assign(Error('decoder'),{name:'NotSupportedError'});return 'blob:bad-'+id});
+ assert.equal(sharedOwner,null);assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ permanentAudio.playError=null;deferredMedia=id=>'blob:good-'+id;tapSurface.tap();await readTick();
+ assert.equal(permanentAudio.src,'blob:good-original-one');assert.equal(retryHint(),undefined);
+ assert.deepEqual(fetchedMedia,['original-one','original-one']);motor.stop();
+}
+{
+ await startOriginalRound(id=>'blob:native-'+id);
+ const badPicture=made.filter(x=>x.tag==='video').at(-1);badPicture.error={code:3};badPicture.onerror();
+ assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));assert.equal(sharedOwner,null);
+ assert.equal(badPicture.removed,true);assert.deepEqual(fetchedMedia,['original-one']);motor.stop();
+}
+{
+ ctx.window.TaleraGuestOneMemory=true;let release;const count=timeouts.length;
+ await startOriginalRound(()=>new Promise(r=>release=r));
+ assert.equal(timeouts.length,count,'guest has no local original-read deadline');
+ motor.stop();current=memory.id;deferredMedia=null;await motor.open(memory);
+ const owner=sharedOwner;release('blob:retired-original');await readTick();
+ assert.ok(revoked.includes('blob:retired-original'));assert.strictEqual(sharedOwner,owner);
+ motor.stop();delete ctx.window.TaleraGuestOneMemory;
+}
+deferredMedia=null;
+console.log('TALERA_A01_ORIGINAL_VIDEO_RECOVERY_PASS');
+
 
 console.log('TALERA_INDEPENDENT_NARRATOR_TEST_PASS',JSON.stringify({
  originalIdsUnchanged:true,repeatSwipesRetained:true,

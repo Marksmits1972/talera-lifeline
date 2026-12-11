@@ -3,12 +3,36 @@ let internalView=null;
 const it=(name,params)=>window.TaleraI18n.t('menu.internal.'+name,params);
 const internalCurrent=v=>internalView===v&&mode==='internal'&&!overlay.hidden&&
  String(runtime.currentMemory()?.id)===v.memoryId&&(!v.account||window.__taleraMoreMenu?.state?.().accountId===v.account);
+// A07: bound one server request, not the complete media transfer. The
+// caller already retains requestId for a retry of the same share. Never
+// report a timed-out mutation as confirmed or automatically retry it.
+const INTERNAL_POST_MS=30000,INTERNAL_PART_MS=60000;
+const internalPendingPosts=new Map();
 const internalPost=async(v,path,body,blob=null)=>{
  if(!internalCurrent(v))throw Error('ACCOUNT_CHANGED');
- const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':blob?blob.type:'application/json','x-talera-expected-account':v.account},body:blob||JSON.stringify(body)});
- const result=await r.json().catch(()=>null);
- if(!internalCurrent(v)||!r.ok||!result?.ok)throw Error('INTERNAL_REQUEST_FAILED');
- return result;
+ const account=v.account;
+ if(internalPendingPosts.has(account))throw Error('INTERNAL_REQUEST_PENDING');
+ const controller=new AbortController(),token={};let timer=null;
+ internalPendingPosts.set(account,token);
+ const release=()=>{if(internalPendingPosts.get(account)===token)internalPendingPosts.delete(account)};
+ const native=(async()=>{
+  const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'content-type':blob?blob.type:'application/json','x-talera-expected-account':account},body:blob||JSON.stringify(body)});
+  const result=await r.json().catch(()=>null);
+  if(controller.signal.aborted||!internalCurrent(v)||!r.ok||!result?.ok)throw Error('INTERNAL_REQUEST_FAILED');
+  return result;
+ })();
+ native.then(release,release);
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{
+   reject(Error('INTERNAL_REQUEST_UNCONFIRMED'));
+   controller.abort();
+  },blob?INTERNAL_PART_MS:INTERNAL_POST_MS);
+ });
+ try{
+  const result=await Promise.race([native,deadline]);
+  if(!internalCurrent(v))throw Error('ACCOUNT_CHANGED');
+  return result;
+ }finally{clearTimeout(timer)}
 };
 function internalRouteOption(){
  if(shareAuth!==true||share.current().state==='preparing'||memory?._taleraReceived)return '';

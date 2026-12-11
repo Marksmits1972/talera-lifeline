@@ -714,3 +714,39 @@ test('step-by-step transfer exposes only relevant actions and confirmed success'
   }
  }finally{f.cancel()}
 });
+
+async function provePreSession(source,check,AbortController){
+ const start=source.indexOf('// A20: a pre-session wait'),end=source.indexOf('async function api(',start);
+ check(start>=0&&end>start,'exact production helper');
+ const helper=source.slice(start,end);
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ for(const phase of ['account','certificate'])for(const action of ['timeout','stop']){
+  let seq=0,resolveOld,attempts=0,certificates=0,accountOptions;
+  const timers=new Map(),held=new Promise(r=>resolveOld=r);
+  const account=async options=>{accountOptions=options;attempts++;if(phase==='account'&&attempts===1)await held};
+  const cert=async()=>{certificates++;if(phase==='certificate'&&certificates===1)return held;return 'fresh-cert'};
+  const factory=new Function('account','createTransferCertificate','AbortController','setTimeout','clearTimeout',
+   'let flow=1;'+helper+';return {prepareSession,retirePreSession,advance:()=>++flow};');
+  const fixture=factory(account,cert,AbortController,(fn,ms)=>{check(ms===15000,'deadline');timers.set(++seq,fn);return seq},id=>timers.delete(id));
+  const pending=fixture.prepareSession(1).then(value=>({value}),error=>({error}));
+  await tick();check(attempts===1&&timers.size===1,'one bounded preparation');
+  if(action==='timeout')[...timers.values()][0]();else fixture.retirePreSession();
+  const result=await pending;check(!!result.error,'no session certificate on failed preflight');
+  check(timers.size===0&&accountOptions.signal.aborted,'deadline removed and signal aborted');
+  check(!accountOptions.isCurrent(),'retired account guard');
+  const run=fixture.advance();
+  const blocked=await fixture.prepareSession(run).then(()=>false,()=>true);
+  check(blocked&&attempts===1,'no duplicate native work');
+  resolveOld('retired-cert');await tick();
+  check(certificates===(phase==='certificate'?1:0),'late account cannot start certificate');
+  check(await fixture.prepareSession(run)==='fresh-cert','retry gets a fresh certificate');
+  check(await fixture.prepareSession(run,false)===null,'discovery verifies account without certificate');
+  check(timers.size===0,'no leftover deadline');
+ }
+}
+
+test('A20: pre-session account/certificate wait expires and retires without adopting old work',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('./f5-transfer-controller.mjs',import.meta.url),'utf8');
+ await provePreSession(source,(value,message)=>assert.ok(value,message),AbortController);
+});

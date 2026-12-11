@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
+import {secureAccountMenuTransitions,connectExistingStorageBackup,removeInactiveAccessibilityMenu,removeInactiveDisplayMenu,keepOnlyFunctionalFreeMenu,cancelDepartingInboxReads,separateInboxLocalRead} from './f5-account-switch-guard.mjs';
 import {localizeApprovedMenu} from './f5-menu-language-build.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {installVideoQualityMenu} from './f5-video-quality-build.mjs';
@@ -14,7 +14,7 @@ const {verifiedPublicScripts}=await import('./generated/public-template-map.mjs'
 const scriptPath=verifiedPublicScripts['/__clean/menu-integration.mjs'];
 assert.match(scriptPath||'',/^\/__talera_free\/f5scripts\/[a-f0-9]{64}\.mjs$/);
 const served=readFileSync(path.join('r20-dev/free-10m-delivery/public',scriptPath.slice(1)),'utf8');
-const existingMenu=installTvMenu(installVideoQualityMenu(cancelDepartingInboxReads(rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source)))))))))));
+const existingMenu=installTvMenu(installVideoQualityMenu(separateInboxLocalRead(cancelDepartingInboxReads(rewriteWelcomeLink(installMyPeopleMenu(localizeApprovedMenu(keepOnlyFunctionalFreeMenu(removeInactiveDisplayMenu(removeInactiveAccessibilityMenu(connectExistingStorageBackup(secureAccountMenuTransitions(source))))))))))));
 assert.equal(served,installDutchOnboarding(existingMenu),
  'Original menu must preserve auth, backup and controls while hiding only unimplemented or redundant options');
 assert.equal((served.match(/option\('tv'/g)||[]).length,1,'One scoped TV presentation menu entry');

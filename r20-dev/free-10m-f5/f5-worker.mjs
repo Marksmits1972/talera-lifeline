@@ -28,7 +28,7 @@ import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-edit
 import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
 import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
 import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
-import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey} from './f5-edit-return.mjs';
+import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey,boundPresentationMediaReads} from './f5-edit-return.mjs';
 import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {renderOriginalTaleraShare,renderTaleraLanding,guestClientScript} from './f5-guest-experience.mjs';
@@ -408,7 +408,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
   "'sha256-tE9J8C6x6ybFmp7FoW86aLVV6X0BYvhOnWxNmlu/LuQ='",
-  "'sha256-thPcxa+HXwwgRIUMZBxETFCFz9D8Z9PRzCjRmxgYIhg='",
+  "'sha256-ktSJMuFHDbBgYxZd6U78pGwc1QqiFa1AvVAsVtkti4U='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -532,7 +532,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
   "'sha256-Ai7OGdClEUYsqfU3bDMDt6/+h4vcPoA/oxE1+/V7lOw='",
-  "'sha256-z2fx+weLHEVPTnAER/htkpROJjRjyGJAVf4jNe1yJ2c='",
+  "'sha256-nGJjztVwKsGfNXxnsB/1+2HLhN7dwXMzH2nAosgRHFk='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -550,7 +550,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-jLsDeeeuNR5ROnEm0NO5OAss3eh5ZU1qJsHkAbVq5Lw='",
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
-  "'sha256-gf3u7QHnuDocFVE7C2+i9MdmpIqLXAwAYLPCvDI3+3A='",
+  "'sha256-0w1/0KJ4GioCF+NjB/xn9IjklimrPCT1E+fFNMq7nkI='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",
@@ -1357,7 +1357,7 @@ async function publicPage(request,env){
     const storageHtml=homeScreen||presentation||pathname==='/tell'
       ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen,presentation})
       : birthYearHtml;
-    const scopedHtml=presentation?exposePresentScopeAsData(storageHtml,editReturnAccountScope):storageHtml;
+    const scopedHtml=presentation?boundPresentationMediaReads(exposePresentScopeAsData(storageHtml,editReturnAccountScope)):storageHtml;
     const converted=await assetizeHtml(scopedHtml,new Set([...approvedAssets,...languageAssets]));
     const storyEntryHtml=hideUnselectedEntryPhoto(converted.html,request.url);
     const menuEntryHtml=preventHomeMenuPresentationFlash(storyEntryHtml,request.url);

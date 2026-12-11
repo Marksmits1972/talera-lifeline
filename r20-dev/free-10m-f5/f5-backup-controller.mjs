@@ -133,19 +133,41 @@ const failText=e=>{
 // The backup page may stay open while the user switches accounts in another tab.
 // Revalidate the currently signed-in server identity before any local file read
 // or write. Only an account ID is fetched: original media never leaves IndexedDB.
+// A session check is read-only, but it is a mandatory security gate.
+// Bound the complete request including JSON and account-scope verification.
+// Never use a timed-out check as authorization, and don't accumulate native
+// checks that ignored abort. A successful check is not reused or cached here.
+const ACCOUNT_CHECK_MS=15000;
+const retiringAccountChecks=new Set();
 async function assertCurrentAccount(){
- const response=await fetch('/api/me',{method:'GET',credentials:'same-origin',
-  cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
- if(!response.ok)throw Error('TALERA_BACKUP_SESSION_EXPIRED_REOPEN');
- const result=await response.json();
- const accountId=result?.account?.id;
- if(typeof accountId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId))
-  throw Error('TALERA_BACKUP_SESSION_UNVERIFIED');
- const bytes=new TextEncoder().encode('TALERA_FREE_BROWSER_MEMORY_V1:'+accountId.toLowerCase());
- const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
- const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
- if(db!=='talera-free-local-'+hash.slice(0,32)+'-v1')
-  throw Error('TALERA_BACKUP_ACCOUNT_CHANGED_REOPEN');
+ if(retiringAccountChecks.size)throw Error('TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT');
+ const controller=new AbortController(),token={};
+ let timer=null;
+ const verify=(async()=>{
+  const response=await fetch('/api/me',{method:'GET',credentials:'same-origin',
+   cache:'no-store',redirect:'error',headers:{accept:'application/json'},signal:controller.signal});
+  if(!response.ok)throw Error('TALERA_BACKUP_SESSION_EXPIRED_REOPEN');
+  const result=await response.json();
+  const accountId=result?.account?.id;
+  if(typeof accountId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId))
+   throw Error('TALERA_BACKUP_SESSION_UNVERIFIED');
+  const bytes=new TextEncoder().encode('TALERA_FREE_BROWSER_MEMORY_V1:'+accountId.toLowerCase());
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+  if(db!=='talera-free-local-'+hash.slice(0,32)+'-v1')
+   throw Error('TALERA_BACKUP_ACCOUNT_CHANGED_REOPEN');
+ })();
+ const retire=()=>retiringAccountChecks.delete(token);
+ verify.then(retire,retire);
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{
+   retiringAccountChecks.add(token);
+   reject(Error('TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT'));
+   controller.abort();
+  },ACCOUNT_CHECK_MS);
+ });
+ try{await Promise.race([verify,deadline])}
+ finally{clearTimeout(timer)}
 }
 
 // Read the existing story catalogue only. No original-media scan or hash pass.

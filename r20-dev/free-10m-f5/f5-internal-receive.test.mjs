@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {openReceivedStore,receiveInternalShare,receivedTransport} from './f5-internal-receive.mjs';
 const account='00000000-0000-4000-8000-000000000001',sender='00000000-0000-4000-8000-000000000002',other='00000000-0000-4000-8000-000000000003';
 const key='a'.repeat(64),sha=b=>createHash('sha256').update(b).digest('hex');
@@ -94,4 +95,47 @@ test('IndexedDB transaction completion, browser-style reopen, account isolation,
   await s.markSeen(key);assert.equal((await s.list())[0].unread,false);
   const isolated=await openReceivedStore(other,{indexedDB:idb});try{assert.deepEqual(await isolated.list(),[]);assert.equal(await isolated.get(key),undefined)}finally{isolated.close()}
  }finally{s.close()}
+});
+
+async function proveInternalPost(source,assert,AbortController){
+ const start=source.indexOf('const INTERNAL_POST_MS='),end=source.indexOf('function internalRouteOption',start);
+ assert.ok(start>=0&&end>start);
+ let currentAccount='A',requests=[],timers=new Map(),seq=0;
+ const set=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};
+ const clear=key=>timers.delete(key);
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ const fire=ms=>{const pair=[...timers][0];assert.equal(pair[1].ms,ms);timers.delete(pair[0]);pair[1].fn()};
+ const fetch=(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,resolve,reject}));
+ const post=new Function('internalCurrent','fetch','AbortController','setTimeout','clearTimeout',source.slice(start,end)+';return internalPost')(
+  v=>v.account===currentAccount,fetch,AbortController,set,clear);
+ const v={account:'A'},body={action:'stage',requestId:'same-request'};
+ const result=p=>p.then(value=>({value}),error=>({error:error.message}));
+ const ok=()=>({ok:true,json:async()=>({ok:true,state:'draft'})});
+ const p=result(post(v,'/api/internal-share',body));fire(30000);
+ assert.equal((await p).error,'INTERNAL_REQUEST_UNCONFIRMED');assert.equal(requests[0].options.signal.aborted,true);
+ assert.equal((await result(post(v,'/api/internal-share',body))).error,'INTERNAL_REQUEST_PENDING');
+ assert.equal(requests.length,1);requests[0].resolve(ok());await tick();
+ const retry=post(v,'/api/internal-share',body);
+ assert.equal(requests[1].options.body,requests[0].options.body);
+ assert.equal(requests[1].options.headers['x-talera-expected-account'],'A');
+ assert.equal(requests[1].options.credentials,'same-origin');assert.equal(requests[1].options.cache,'no-store');
+ requests[1].resolve(ok());assert.equal((await retry).state,'draft');
+ const chunk={type:'video/mp4'};
+ const upload=result(post(v,'/api/internal-share/upload/synthetic/media/0/0',null,chunk));
+ assert.equal(requests[2].options.body,chunk);fire(60000);assert.equal((await upload).error,'INTERNAL_REQUEST_UNCONFIRMED');
+ requests[2].reject(Error('abort'));await tick();
+ const json=result(post(v,'/api/internal-share',{action:'finalize'}));let release;
+ requests[3].resolve({ok:true,json:()=>new Promise(r=>release=r)});await tick();fire(30000);
+ assert.equal((await json).error,'INTERNAL_REQUEST_UNCONFIRMED');
+ release({ok:true,state:'ready'});await tick();
+ const stale=result(post(v,'/api/internal-share',body));currentAccount='B';requests[4].resolve(ok());
+ assert.equal((await stale).error,'INTERNAL_REQUEST_FAILED');
+ assert.equal((await result(post(v,'/api/internal-share',body))).error,'ACCOUNT_CHANGED');
+ const fresh=post({account:'B'},'/api/internal-share',body);requests[5].resolve(ok());
+ assert.equal((await fresh).ok,true);assert.equal(timers.size,0);
+}
+
+test('A07: internal send deadline preserves exact request and account, never confirms late response',async()=>{
+ const source=readFileSync(new URL('./f5-internal-send-view.js',import.meta.url),'utf8');
+ await proveInternalPost(source,assert,AbortController);
 });

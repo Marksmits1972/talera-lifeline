@@ -59,6 +59,7 @@ test('exact static module allowlist, no data URLs and receiver from same app',()
  for(const file of TV_MODULE_NAMES)assert.ok(tvModule('/__f5/tv/'+file));
  for(const path of ['/__f5/tv/../f5-worker.mjs','/__f5/tv/f5-worker.mjs','/__f5/tv/f5-tv-ui.mjs/extra','/__f5/tv/f5-tv-ui.mjs?x=1'])assert.equal(tvModule(path),false);
  const page=tvReceiverPage();
+ const nl=tvReceiverPage('nl');assert.match(nl,/<html lang="nl">/);assert.match(nl,/>Open TALERA op je telefoon</);assert.match(nl,/>Verbinden</);assert.match(nl,/>Bevestigen</);assert.match(nl,/>Stoppen</);
  const tvPacks=JSON.parse(tvLanguageModule().slice('export const languageCatalog=Object.freeze('.length,-3));
  assert.equal(tvPacks.nl['tv.controller.heading'],'Presenteren op TV');
  assert.ok(Object.values(tvPacks).every(pack=>Object.keys(pack).every(key=>key.startsWith('tv.'))));
@@ -245,7 +246,7 @@ test('receiver retires audio and distinguishes missing, hidden and actually load
   querySelectorAll(){return []}
  }
  const body=new Node('body'),nodes=Object.fromEntries(['status','qr','code','confirm','start','stop','stage','wait'].map(n=>['talera-tv-'+n,new Node(n)]));
- const revoked=new Set(),library={},labels=()=>Array.from({length:21},(_,i)=>'label'+i),timers=new Map();
+ const revoked=new Set(),library={},labels=()=>key=>translate('nl',key),timers=new Map();
  let callbacks,serial=0,now=0,timerSerial=0;
  const session={approved:false,close(){this.approved=false;callbacks.onClosed()}};
  const ctx=vm.createContext({document:{body,addEventListener(){}},addEventListener(){},labels,el:tag=>new Node(tag),by:id=>nodes[id],
@@ -276,15 +277,15 @@ test('receiver retires audio and distinguishes missing, hidden and actually load
  callbacks.onSelection({id:'local-photo',items:[{key:'pic',kind:'photo'}]});
  const third=stage.children[0],w=third.contentWindow;
  const tick=()=>{for(const t of [...timers.values()])t()};
- now=13000;tick();assert.equal(stage.children[1].textContent,'label16 (TV-1)');
+ now=13000;tick();assert.equal(stage.children[1].textContent,translate('nl','tv.receiver.presentationNotOpen')+' (TV-1)');
  w.__taleraTvFrameAuthorized=true;w.__taleraTvPictureState=()=> 'receiving';tick();
- assert.equal(stage.children[1].textContent,'label18 (TV-3)');
+ assert.equal(stage.children[1].textContent,translate('nl','tv.receiver.photoNotReceived')+' (TV-3)');
  w.__taleraTimelineRuntime={currentMemory:()=>({storyId:'local-photo',image:'blob:frame-1'})};
- w.__taleraTvPictureState=()=> 'missing';tick();assert.equal(stage.children[1].textContent,'label19 (TV-4)');
+ w.__taleraTvPictureState=()=> 'missing';tick();assert.equal(stage.children[1].textContent,translate('nl','tv.receiver.photoCannotOpen')+' (TV-4)');
  const img={src:'blob:frame-1',complete:true,naturalWidth:400,naturalHeight:300,getBoundingClientRect:()=>({width:400,height:300})};
  third.contentDocument={getElementById:()=>({querySelectorAll:()=>[img]})};
  let visible=false;w.getComputedStyle=()=>({display:'block',visibility:visible?'visible':'hidden',opacity:'1'});
- w.__taleraTvPictureState=()=> 'received';tick();assert.equal(stage.children[1].textContent,'label20 (TV-5)');
+ w.__taleraTvPictureState=()=> 'received';tick();assert.equal(stage.children[1].textContent,translate('nl','tv.receiver.photoNotVisible')+' (TV-5)');
  visible=true;tick();assert.equal(stage.children.length,1);assert.equal(timers.size,0);
  let released=0;w.__taleraTvReleaseDisplayUrls=()=>released++;
  audio.src='blob:memory-two';audio.paused=false;

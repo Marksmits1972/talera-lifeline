@@ -3,11 +3,14 @@ import {drawTvPairingQR,readTvPairingPayload} from './f5-transfer-qr.mjs';
 import {pairingScanner} from './f5-transfer-scan.mjs';
 
 import {languageCatalog} from './f5-language-catalog.mjs';
-const tvKeys=Object.freeze(["tv.controller.heading","tv.controller.instructions","tv.controller.scanButton","tv.pairing.verification","tv.pairing.connect","tv.receiver.connectedStatus","tv.controls.stop","tv.controls.retry","tv.pairing.connectionError","tv.pairing.confirm","tv.controller.previousButton","tv.controller.nextButton","tv.controller.pauseButton","tv.controller.resumeButton","tv.controller.closeButton","tv.receiver.waitStatus","tv.receiver.presentationNotOpen","tv.receiver.memoryNotOpen","tv.receiver.photoNotReceived","tv.receiver.photoCannotOpen","tv.receiver.photoNotVisible"]);
 const labels=()=>{
  const language=(window.TaleraI18n?.language||navigator.language||'en').slice(0,2);
  const pack=languageCatalog[language]||languageCatalog.en;
- return tvKeys.map(key=>{const value=pack[key]??languageCatalog.en[key];if(typeof value!=='string')throw Error('TALERA_MISSING_LANGUAGE_KEY: '+key);return value});
+ return (key,params={})=>{
+  const value=pack[key]??languageCatalog.en[key];
+  if(typeof value!=='string')throw Error('TALERA_MISSING_LANGUAGE_KEY: '+key);
+  return value.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(whole,name)=>Object.hasOwn(params,name)?String(params[name]):whole);
+ };
 };
 const el=(tag,text)=>{const a=document.createElement(tag);if(text!==undefined)a.textContent=text;return a};
 const button=(text,action)=>{const b=el('button',text);b.type='button';b.addEventListener('click',action);return b};
@@ -60,7 +63,7 @@ function receiverUi(){
   // priming; the unchanged existing media-surface gesture recovery can act.
   return {url,done:Promise.race([play,new Promise(resolve=>{timer=setTimeout(resolve,1500)})]).catch(()=>{}).finally(()=>clearTimeout(timer))};
  }
- const reset=(message=t[15])=>{library=null;confirmation=null;clearFrame();retireAudible();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
+ const reset=(message=t('tv.receiver.waitStatus'))=>{library=null;confirmation=null;clearFrame();retireAudible();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
  // Only this one currently attached presentation iframe gets the active
  // read-only projection. A standalone visit has no authorized library.
  Object.defineProperty(window,'__taleraTvTakeLibrary',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?library:null});
@@ -108,7 +111,7 @@ function receiverUi(){
     photoNotice.style.cssText='position:fixed;z-index:2;left:8%;right:8%;bottom:64px;margin:0;padding:16px;background:#102d49;color:white;border-radius:12px;text-align:center;pointer-events:none';
     stage.append(photoNotice);
    }
-   photoNotice.textContent=t[problem]+' (TV-'+(problem-15)+')';
+   photoNotice.textContent=t(({16:'tv.receiver.presentationNotOpen',17:'tv.receiver.memoryNotOpen',18:'tv.receiver.photoNotReceived',19:'tv.receiver.photoCannotOpen',20:'tv.receiver.photoNotVisible'})[problem])+' (TV-'+(problem-15)+')';
   },500);
  }
  const render=row=>{
@@ -139,20 +142,20 @@ function receiverUi(){
   }catch{}
  }
  const disconnect=()=>{epoch++;const old=session;session=null;old?.close();reset()};
- start.textContent=t[4];confirm.textContent=t[9];stop.textContent=t[6];status.textContent=t[15];
+ start.textContent=t('tv.receiver.connectButton');confirm.textContent=t('tv.receiver.confirmButton');stop.textContent=t('tv.receiver.stopButton');status.textContent=t('tv.receiver.waitStatus');
  start.addEventListener('click',async()=>{
-  disconnect();const run=epoch;start.hidden=true;status.textContent=t[4]+'…';stop.hidden=false;
+  disconnect();const run=epoch;start.hidden=true;status.textContent=t('tv.receiver.connectingStatus');stop.hidden=false;
   try{
    const next=await openTvPresentationReceiver({
-    onInvitation:x=>{if(run!==epoch){x.close();return}drawTvPairingQR(canvas,x.claim);canvas.hidden=false;status.textContent=t[15]},
-    onVerification:(value,approve)=>{if(run!==epoch)return;canvas.hidden=true;code.textContent=value;code.hidden=confirm.hidden=false;status.textContent=t[3];confirmation=approve},
-    onReady:lib=>{if(run!==epoch)return;library=lib;canvas.hidden=code.hidden=confirm.hidden=true;status.textContent=t[5]},
+    onInvitation:x=>{if(run!==epoch){x.close();return}drawTvPairingQR(canvas,x.claim);canvas.hidden=false;status.textContent=t('tv.receiver.waitStatus')},
+    onVerification:(value,approve)=>{if(run!==epoch)return;canvas.hidden=true;code.textContent=value;code.hidden=confirm.hidden=false;status.textContent=t('tv.receiver.verificationStatus');confirmation=approve},
+    onReady:lib=>{if(run!==epoch)return;library=lib;canvas.hidden=code.hidden=confirm.hidden=true;status.textContent=t('tv.receiver.connectedStatus')},
     onSelection:row=>{if(run===epoch)render(row)},onClear:()=>{if(run===epoch)clearFrame()},
     onCommand:name=>{if(run===epoch)command(name)},
-    onClosed:()=>{if(run===epoch){session=null;reset(t[8])}}
+    onClosed:()=>{if(run===epoch){session=null;reset(t('tv.receiver.connectionError'))}}
    });
    if(run!==epoch)next.close();else session=next;
-  }catch{if(run===epoch)reset(t[8])}
+  }catch{if(run===epoch)reset(t('tv.receiver.connectionError'))}
  });
  confirm.addEventListener('click',()=>{
   if(!confirmation)return;
@@ -187,8 +190,8 @@ function controllerUi(){
  const showBar=()=>{
   const t=labels();overlay?.remove();overlay=null;bar=el('div');bar.id='talera-tv-controller-bar';
   bar.style.cssText='position:fixed;z-index:2147482000;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:#102d49;color:white;border-radius:12px';
-  for(const [label,name] of [[t[10],'previous-frame'],[t[11],'next-frame'],[t[12],'pause'],[t[13],'resume']])bar.append(button(label,()=>send(name)));
-  bar.append(button(t[6],disconnect));document.body.append(bar);
+  for(const [label,name] of [[t('tv.controller.previousButton'),'previous-frame'],[t('tv.controller.nextButton'),'next-frame'],[t('tv.controller.pauseButton'),'pause'],[t('tv.controller.resumeButton'),'resume']])bar.append(button(label,()=>send(name)));
+  bar.append(button(t('tv.controller.stopButton'),disconnect));document.body.append(bar);
  };
  function open(){
   disconnect();owner=account();if(!owner||!window.TaleraLibrary)return;
@@ -196,26 +199,26 @@ function controllerUi(){
   overlay=el('section');overlay.id='talera-tv-controller';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');
   overlay.style.cssText='position:fixed;inset:0;z-index:2147482001;background:#102d49ed;color:white;display:grid;place-items:center;padding:16px';
   const panel=el('div');panel.style.cssText='width:min(100%,420px);text-align:center;max-height:90vh;overflow:auto';
-  const heading=el('h2',t[0]),hint=el('p',t[1]),address=el('p','talera.app/tv'),status=el('p',''),video=el('video');
+  const heading=el('h2',t('tv.controller.heading')),hint=el('p',t('tv.controller.instructions')),address=el('p','talera.app/tv'),status=el('p',''),video=el('video');
   status.setAttribute('role','status');video.hidden=true;video.playsInline=true;video.muted=true;video.style.cssText='width:100%;max-height:45vh;object-fit:contain';
-  const approve=button(t[9],()=>{});approve.hidden=true;
-  const scan=button(t[2],()=>scanner.start());
-  scanner=pairingScanner({video,readCode:readTvPairingPayload,translate:()=>t[8],report:message=>status.textContent=message,
+  const approve=button(t('tv.controller.confirmButton'),()=>{});approve.hidden=true;
+  const scan=button(t('tv.controller.scanButton'),()=>scanner.start());
+  scanner=pairingScanner({video,readCode:readTvPairingPayload,translate:()=>t('tv.controller.scanError'),report:message=>status.textContent=message,
    onCode:async qr=>{
-    if(run!==epoch)return;scan.hidden=true;status.textContent=t[4]+'…';
+    if(run!==epoch)return;scan.hidden=true;status.textContent=t('tv.controller.connectingStatus');
     try{
      const next=await openTvPresentationController(qr,{library:window.TaleraLibrary,isCurrent:current,
-      onVerification:(value,confirm)=>{if(run!==epoch)return;status.textContent=t[3]+' — '+value;approve.hidden=false;approve.onclick=()=>{approve.hidden=true;confirm()}},
+      onVerification:(value,confirm)=>{if(run!==epoch)return;status.textContent=t('tv.controller.verificationStatus',{code:value});approve.hidden=false;approve.onclick=()=>{approve.hidden=true;confirm()}},
       onReady:()=>{if(run!==epoch||!current())return;autoPaused=true;window.__taleraFreePauseForShare?.(true);showBar();timer=setInterval(sync,200);sync()},
       onClosed:()=>{if(run===epoch)disconnect()}
      });
      if(run!==epoch)next.close();else session=next;
-    }catch{if(run===epoch){status.textContent=t[8];scan.hidden=false}}
+    }catch{if(run===epoch){status.textContent=t('tv.controller.connectionError');scan.hidden=false}}
    }
   });
-  panel.append(heading,hint,address,status,video,scan,approve,button(t[14],disconnect));overlay.append(panel);document.body.append(overlay);
+  panel.append(heading,hint,address,status,video,scan,approve,button(t('tv.controller.closeButton'),disconnect));overlay.append(panel);document.body.append(overlay);
  }
- window.__taleraTvMenuText=()=>labels()[0];
+ window.__taleraTvMenuText=()=>labels()('tv.controller.menuHeading');
  window.__taleraTvControllerOpen=open;
  document.dispatchEvent(new Event('talera:tv-controller-ready'));
  window.addEventListener('pagehide',disconnect);

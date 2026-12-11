@@ -1,6 +1,7 @@
 // One receiver route on the existing Free Worker. The frame uses the SAME
 // packaged /present HTML; no new timeline, photo, video or narrator motor.
 import {languageCatalog} from './f5-language-catalog.mjs';
+import {chooseLanguage,translate} from './f5-language.mjs';
 export const TV_MODULE_NAMES=Object.freeze([
  'f5-language-catalog.mjs',
  'f5-tv-ui.mjs','f5-tv-session.mjs','f5-tv-presentation.mjs','f5-tv-peer.mjs',
@@ -13,10 +14,12 @@ export function tvLanguageModule(){
  const packs=Object.fromEntries(Object.entries(languageCatalog).map(([lang,pack])=>[lang,Object.fromEntries(Object.entries(pack).filter(([key])=>key.startsWith('tv.')))]));
  return 'export const languageCatalog=Object.freeze('+JSON.stringify(packs)+');\n';
 }
-export function tvReceiverPage(){
- return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>TALERA TV</title><style>'+
+export function tvReceiverPage(language='en'){
+ const lang=chooseLanguage(language);
+ const label=key=>translate(lang,key).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ return '<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>TALERA TV</title><style>'+
  'html,body{margin:0;width:100%;height:100%;background:#102d49;color:#fff;font:20px system-ui,sans-serif}body{display:grid;place-items:center}#talera-tv-wait{max-width:90vw;text-align:center;padding:24px}#talera-tv-wait canvas{width:min(36vw,360px);height:auto;display:block;margin:20px auto;background:#fff}button{font:inherit;padding:.65em 1.3em;border-radius:12px;border:0;background:#fff;color:#102d49;margin:.35em}button:focus{outline:3px solid #ffbd62}#talera-tv-code{font-size:clamp(24px,5vw,60px);letter-spacing:.1em}#talera-tv-stage{position:fixed;inset:0;background:#102d49}#talera-tv-stage iframe{border:0;width:100%;height:100%}#talera-tv-stop{position:fixed;z-index:3;right:12px;bottom:12px;font-size:16px}[hidden]{display:none!important}</style></head>'+
- '<body><main id="talera-tv-wait"><h1>TALERA</h1><p id="talera-tv-status" role="status">Open TALERA on your phone</p><canvas id="talera-tv-qr" hidden></canvas><p id="talera-tv-code" hidden></p><button id="talera-tv-confirm" hidden>Confirm</button><button id="talera-tv-start">Connect</button></main><div id="talera-tv-stage" hidden></div><button id="talera-tv-stop" hidden>Stop</button><script type="module" src="/__f5/tv/f5-tv-ui.mjs"></script></body></html>';
+ '<body><main id="talera-tv-wait"><h1>TALERA</h1><p id="talera-tv-status" role="status">'+label('tv.receiver.waitStatus')+'</p><canvas id="talera-tv-qr" hidden></canvas><p id="talera-tv-code" hidden></p><button id="talera-tv-confirm" hidden>'+label('tv.receiver.confirmButton')+'</button><button id="talera-tv-start">'+label('tv.receiver.connectButton')+'</button></main><div id="talera-tv-stage" hidden></div><button id="talera-tv-stop" hidden>'+label('tv.receiver.stopButton')+'</button><script type="module" src="/__f5/tv/f5-tv-ui.mjs"></script></body></html>';
 }
 export const TV_FRAME_CSP=[
  "default-src 'none'","base-uri 'none'","object-src 'none'","form-action 'none'","frame-ancestors 'self'",

@@ -1403,7 +1403,7 @@ async function tvPage(request,env){
   if(!result.ok)return deny(404,'TV-code ontbreekt');
   return new Response(result.body,{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
  }
- if(path==='/tv')return new Response(tvReceiverPage(),{headers:{...headers,'content-type':'text/html; charset=utf-8',
+ if(path==='/tv')return new Response(tvReceiverPage(requestLanguage(request)),{headers:{...headers,'content-type':'text/html; charset=utf-8',
   'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
  if(path==='/tv/present'){
   // No account/session lookup, no private scope, no offline preparation.

@@ -1,7 +1,7 @@
 // TALERA — read-only Nederlandse master audit. Geen wijzigingen in app of vertalingen.
 import {readFileSync} from 'node:fs';
 function audit(files){
- const [catalog,core,menu,embed,tv,storage,tvPage,editor]=files;
+ const [catalog,core,menu,embed,tv,storage,tvPage,editor,worker]=files;
  const extract=(source,a,b)=>{
    const start=source.indexOf(a)+a.length;
    const end=source.indexOf(b,start);
@@ -50,7 +50,13 @@ function audit(files){
  const storageStatusKeys=['core.tell.draftStatus.saved','core.tell.draftStatus.notSaved','core.tell.draftStatus.retrySaved'];
  counts.storageStatus=storageStatusKeys.filter(key=>storage.includes("taleraDraftStatus('"+key+"',")&&Object.hasOwn(nl,key)).length;
  for(const key of storageStatusKeys)if(storage.includes("taleraDraftStatus('"+key+"',")&&!Object.hasOwn(nl,key))errors.push('Opslagstatus ontbreekt: '+key);
- const tvKeys=[...new Set([...tv.matchAll(/['"](tv\.[a-zA-Z0-9_.]+)['"]/g),...tvPage.matchAll(/['"](tv\.[a-zA-Z0-9_.]+)['"]/g)].map(m=>m[1]))];
+ // Validate actual Worker text references, not only UI module references.
+ const workerKeys=[...worker.matchAll(/\btranslate\('nl','([^']+)'\)/g)].map(m=>m[1]);
+ counts.workerDutchReferences=workerKeys.length;
+ counts.workerLiteralDeny=(worker.match(/deny\(\d+,'[^']+'/g)||[]).length;
+ for(const key of workerKeys)if(!Object.hasOwn(nl,key))errors.push('Worker-tekstcode ontbreekt: '+key);
+ if(counts.workerLiteralDeny)errors.push('Niet-geregistreerde Worker-foutmelding: '+counts.workerLiteralDeny);
+ const tvKeys=[...new Set([...tv.matchAll(/['"](tv\.[a-zA-Z0-9_.]+)['"]/g),...tvPage.matchAll(/['"](tv\.[a-zA-Z0-9_.]+)['"]/g),...worker.matchAll(/['"](tv\.api\.[a-zA-Z0-9_.]+)['"]/g)].map(m=>m[1]))];
  counts.tvCatalogKeys=tvKeys.length;
  for(const key of tvKeys)if(!Object.hasOwn(nl,key))errors.push('TV-sleutel ontbreekt: '+key);
  for(const key of Object.keys(nl).filter(k=>k.startsWith('tv.')))if(!tvKeys.includes(key))errors.push('TV-sleutel zonder verwijzing: '+key);
@@ -99,7 +105,7 @@ function audit(files){
  };
  return {counts,errors,open,legacyAmbiguous,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
 }
-const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs","f5-memory-first-editor.mjs"];
+const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs","f5-memory-first-editor.mjs","f5-worker.mjs"];
 const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));
 console.log(JSON.stringify(result,null,2));
 if(result.errors.length)process.exitCode=1;

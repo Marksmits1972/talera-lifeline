@@ -633,8 +633,8 @@ async function accountApi(request,env){
     if(!result.ok)return result;
     let data;
     try{data=await result.clone().json()}
-    catch{return deny(503,'Registratiecontrole ontbreekt')}
-    if(!data?.account?.id)return deny(503,'Account-ID ontbreekt');
+    catch{return deny(503,translate('nl','account.register.verificationMissing'))}
+    if(!data?.account?.id)return deny(503,translate('nl','account.register.accountIdMissing'));
     try{
       const home=accountHome(env,data.account.id);
       if(birthDate)await home.setBirthDate(birthDate);
@@ -651,7 +651,7 @@ async function accountApi(request,env){
     delegatedRequest(request,'x-talera-staging-key',env.STAGING_ACCESS_KEY),env);
   if(path!=='/api/me'||request.method!=='GET'||!response.ok)return response;
   const data=await response.clone().json();
-  if(!data?.account?.id)return deny(503,'Ongeldig accountantwoord');
+  if(!data?.account?.id)return deny(503,translate('nl','account.identity.responseInvalid'));
   const profile=await accountHome(env,data.account.id).getBirthProfile();
   data.account.birthDate=profile.birthDate;
   if(!profile.birthDate&&profile.birthYear!==null)data.account.birthYear=profile.birthYear;
@@ -683,7 +683,7 @@ async function birthdateApi(request,env){
   }
   let value;
   try{value=validatedDate(input?.birthDate)}
-  catch{return deny(400,'Ongeldige geboortedatum')}
+  catch{return deny(400,translate('nl','account.profile.birthDateInvalid'))}
   return json(await home.setBirthDate(value));
 }
 // The original 'Mijn TALERA' menu always loads /api/discovery after sign-in.
@@ -1310,7 +1310,7 @@ async function publicPage(request,env){
     // account-scoped storage. An expired cookie instead gets the sign-in UI.
     const {birthDate,birthYear}=await accountHome(env,actor.id).getBirthProfile();
     if((homeScreen||pathname==='/present')&&birthYear===null)
-      return deny(503,'Geboortedatum ontbreekt; persoonlijke tijdlijn kan niet worden getoond');
+      return deny(503,translate('nl','account.timeline.birthDateMissing'));
     const originalRef=referencePages[sourcePath];
     if(!originalRef)return deny(503,'Originele PWA-bron ontbreekt');
     const response=await env.ASSETS.fetch(new Request(new URL(originalRef,origin)));

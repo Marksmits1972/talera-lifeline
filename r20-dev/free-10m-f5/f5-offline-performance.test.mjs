@@ -57,4 +57,23 @@ const excerpt=(a,b)=>{const i=sw.indexOf(a),j=sw.indexOf(b,i);assert.ok(i>=0&&j>
  cache.set(req.url,new Response('private',{headers:{'cache-control':'private,no-store'}}));
  await assets(req);assert.equal(network,5,'private cache result never eligible');
 }
+{
+ const code=excerpt('async function navigate(event){','async function me(event){');
+ let resolveFetch,markFetchStarted;
+ const scope={
+  URL,epoch:0,route:url=>url.pathname,offlinePage:()=>'/mijn-leven',
+  finishLogout:async()=>true,unavailable:()=>new Response(null,{status:503}),
+  lock:async()=>{assert.fail('A stale request may not lock the newer account')},
+  boundedFetch:()=>{markFetchStarted();return new Promise(resolve=>{resolveFetch=resolve})}
+ };
+ const navigate=new Function('scope','with(scope){'+code+';return navigate}')(scope);
+ for(const [kind,status] of [['anonymous-snapshot-only',200],['personalized-durable-account',503]]){
+  const started=new Promise(resolve=>{markFetchStarted=resolve});
+  const request=navigate({request:new Request('https://example.invalid/mijn-leven')});
+  await started;
+  scope.epoch++;
+  resolveFetch(new Response('page',{headers:{'x-talera-free-f5':kind}}));
+  assert.equal((await request).status,status,kind);
+ }
+}
 console.log('TALERA_OFFLINE_PERFORMANCE_CONTROLLED_SOURCE_PASS: repeat coalesced within the current epoch, peak=3, public immutable fetch 1 instead of 2, private auth and logout preserved');

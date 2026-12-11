@@ -491,7 +491,7 @@ const AUTHENTICATED_HOME_SCRIPT_SRC=[
   "'sha256-YYxIeWdr4hTwEeEyCA0AxCEk83xEDyxS11ddNMn2Afc='",
   "'sha256-WuptdB9ILYDlqx7u9d0aHfoazAg5qKxLHmxtF4/OLj0='",
   "'sha256-WLwvKbuE2m37uv3gxxjkgg44BkA73AbhHJ8YpKfI2BE='",
-  "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
+  "'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g='",
   "'sha256-RVikeBJzEUliApALJ3EAjxBVwPortDrbHjoqGk6m8+0='",
   "'sha256-O0LD0OI9Tnn/oB0zhGS8cdWlZVmywLqqMuD+loudX8M='",
   "'sha256-pWUt63vVJHuG642vEgqh2DJITcb942w7iHhTVvexLJQ='",
@@ -519,7 +519,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-tvv4MWxcnCwlQbjalrySJaI/WHFtCbyfPomOJKuw2us='",
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
-  "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
+  "'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g='",
   "'sha256-WsungwaVwT7K2T1LlZ5BHlYUc1raQBlqTeE5XROkrAE='",
   "'sha256-+RWyCQK+vCd695TPFPXzSh2OOLLdUcwzW9YBzfhL7dY='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
@@ -557,7 +557,7 @@ const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "'sha256-V1OZILZ9zB0XUlRSIJZDsxl+nvIXP7R0nB4xANzWAZU='",
   "'sha256-J27Yz4fQtm9fmNfGRgAkGf2CLlFUijFPFRQqdPxPi2s='",
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
-  "'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak='",
+  "'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g='",
   "'sha256-tF8JXzC6K1wrdaMnqbC4MFQq0JmI1WicMtlQq/J8CsY='",
   "'sha256-r+HaTSbdc6LLJY8hV0SMQGoKgoDjGxcKwwBVC5LNr9M='",
   "'sha256-bQpEIbOqAx01PUq8FSsK/NM5hMZyMBBN8rx3lIYVcTI='",
@@ -579,7 +579,7 @@ const ANONYMOUS_TELL_SCRIPT_SRC=[
   "'sha256-3yFnrxqo6ZBNx4NFzK3Y3c//k9qiWU9d9J6J+T79hB0='",
   "'sha256-u34OFRnhOiHOB8mQIlu1BsH7POo++6/Oi1uPeYOyTrk='",
 ].join(' ');
-const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-GQNihXd4mD0jiz54/nb8QjvreB/KPF/xh+pQGTe/jak=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
+const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 const encoder=new TextEncoder();
 function deny(status=403,message='Deze testomgeving is niet toegankelijk'){
   return json({ok:false,error:message},status);

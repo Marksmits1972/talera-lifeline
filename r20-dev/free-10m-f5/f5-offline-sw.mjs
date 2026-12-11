@@ -238,11 +238,16 @@ async function navigate(event){
  if(entry&&stamp!==epoch)return unavailable();
  let response;
  try{response=entry?await boundedFetch(event.request):await fetch(event.request)}catch{}
+ // A server-verified public shell remains safe if another signed-out
+ // request cleared the old grant while this navigation was in flight.
+ if(response?.headers.get('x-talera-free-f5')==='anonymous-snapshot-only'){
+  if(stamp===epoch)await lock();
+  return response;
+ }
  if(entry&&stamp!==epoch)return unavailable();
  if(response){
   const id=response.headers.get('x-talera-offline-account');
-  if(response.headers.get('x-talera-free-f5')==='anonymous-snapshot-only'||
-     entry&&[401,403].includes(response.status)){
+  if(entry&&[401,403].includes(response.status)){
    if(stamp===epoch)await lock();
    return response;
   }

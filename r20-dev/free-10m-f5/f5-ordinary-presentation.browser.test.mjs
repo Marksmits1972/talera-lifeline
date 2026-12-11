@@ -210,6 +210,7 @@ async function verifyPhotoTextEntry(browser,sid){
    return (await window.TaleraMemories.save({title:'',date:'1986-03-14',time:'12:00:00',text:general},files)).id;
   },general);
   const original=await read();
+  assert.equal(original.text,general,'The fixture has a real general memory text, without a title');
   await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
   await page.locator('#publish').waitFor({state:'visible',timeout:20000});
   const pens=page.locator('.talera-photo-text-pen');
@@ -254,12 +255,13 @@ async function verifyPhotoTextEntry(browser,sid){
    return c&&!c.hidden&&c.textContent===value&&c.getBoundingClientRect().height>0;
   },first,{timeout:6000});
   assert.equal(await caption.textContent(),first);
+  await page.waitForFunction(()=>document.getElementById('memoryStoryMore')?.textContent.includes('Algemene herinnering.'),null,{timeout:6000});
   const order=await page.evaluate(()=>{
-   const section=document.getElementById('talera-present-photo-text'),story=document.getElementById('memoryStory'),caption=section.querySelector('.talera-present-photo-caption');
+   const section=document.getElementById('talera-present-photo-text'),title=document.getElementById('memoryStory'),story=document.getElementById('memoryStoryMore'),caption=section.querySelector('.talera-present-photo-caption');
    return {before:!!(section.compareDocumentPosition(story)&Node.DOCUMENT_POSITION_FOLLOWING),
-    gap:parseFloat(getComputedStyle(section).marginBottom),photo:caption.textContent,story:story.textContent};
+    gap:parseFloat(getComputedStyle(section).marginBottom),photo:caption.textContent,title:title.textContent,story:story.textContent,storyHeight:story.getBoundingClientRect().height,photoBottom:caption.getBoundingClientRect().bottom,storyTop:story.getBoundingClientRect().top};
   });
-  assert.ok(order.before&&order.gap>0&&order.story.includes('Algemene herinnering.'),JSON.stringify(order));
+  assert.ok(order.before&&order.gap>0&&order.story.includes('Algemene herinnering.')&&order.storyHeight>0&&order.storyTop>=order.photoBottom,JSON.stringify(order));
   await pen.click();
   const form=page.locator('.talera-present-photo-form');
   assert.equal(await form.locator('textarea').inputValue(),first);
@@ -349,7 +351,7 @@ backupRegression: try{
   const page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   // Exercise the new writing-only contract in the existing Chromium/WebKit runs.
-  if(!exactNativeVideoOnly&&(tvOnly||!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1')||webkitPickerOnly))
+  if(!exactNativeVideoOnly&&(tvOnly||!Object.keys(process.env).some(k=>k!=='TALERA_WEBKIT_PICKER_ONLY'&&/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1')))
     await verifyPhotoTextEntry(browser,sid);
   // TV regression uses this SAME packaged origin and browser, with isolated
   // disposable browser contexts. It never deploys nor changes the owner DB.

@@ -97,7 +97,7 @@ test('password reset executes submit handler for every language with safe keyed 
    const button={disabled:false};
    const form={hidden:false,elements:{email:{value:'synthetic@example.invalid'}},querySelector:()=>button,addEventListener:(event,handler)=>{assert.equal(event,'submit');submitHandler=handler}};
    const status={textContent:''};
-   const context={window:{},navigator:{languages:['en-US']},localStorage:{getItem:()=>lang},document:{body:{dataset:{mode:'request'}},documentElement:{lang:'nl'},querySelectorAll:()=>[],querySelector:()=>form,getElementById:()=>status},fetch:async(route,options)=>{
+   const context={window:{},AbortController,setTimeout,clearTimeout,navigator:{languages:['en-US']},localStorage:{getItem:()=>lang},document:{body:{dataset:{mode:'request'}},documentElement:{lang:'nl'},querySelectorAll:()=>[],querySelector:()=>form,getElementById:()=>status},fetch:async(route,options)=>{
     assert.equal(route,'/api/password-reset/request');assert.equal(options.headers['x-talera-language'],lang);return {status:http,ok:http===200,json:async()=>result};
    }};
    vm.runInNewContext(code,context);
@@ -291,4 +291,49 @@ test('compiled characteristic filter retains account-isolated private library an
    assert.equal(context.localOfflinePage(new URL('/present?'+query,'https://example.invalid')),'/present');
  for(const query of ['theme=Familie&memory=1','theme=Familie&memory=local-12345678&extra=1','decade=2021&memory=local-12345678','memory=local-12345678&memory=local-87654321'])
    assert.equal(context.localOfflinePage(new URL('/present?'+query,'https://example.invalid')),null);
+});
+
+async function proveResetDeadline(script,assert,AbortController,URLSearchParams,translate){
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ for(const mode of ['request','confirm'])for(const lang of ['nl','en','de','fr','es']){
+  let submitHandler,seq=0,historyCleared=false;
+  const timers=new Map(),requests=[],button={disabled:false},status={textContent:''};
+  const form={hidden:false,elements:{email:{value:'synthetic@example.invalid'},newPassword:{value:'synthetic-test-password'},again:{value:'synthetic-test-password'}},
+   querySelector:()=>button,addEventListener:(event,handler)=>{assert.equal(event,'submit');submitHandler=handler}};
+  const set=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};
+  const clear=key=>timers.delete(key);
+  const fire=()=>{const pair=[...timers][0];assert.equal(pair[1].ms,30000);timers.delete(pair[0]);pair[1].fn()};
+  const fetch=(path,options)=>new Promise((resolve,reject)=>requests.push({path,options,resolve,reject}));
+  const context={window:{TaleraLanguage:{language:lang,t:k=>translate(lang,k)}},document:{body:{dataset:{mode}},querySelector:()=>form,getElementById:()=>status},
+   location:{hash:'#e=synthetic%40example.invalid&t='+'a'.repeat(64),pathname:'/password-reset'},
+   history:{replaceState(){historyCleared=true}},URLSearchParams,AbortController,fetch,setTimeout:set,clearTimeout:clear};
+  new Function(...Object.keys(context),script)(...Object.values(context));
+  if(mode==='confirm')assert.ok(historyCleared);
+  const submit=()=>submitHandler({preventDefault(){}});
+  const p=submit();assert.equal(button.disabled,true);
+  assert.equal(requests[0].path,'/api/password-reset/'+mode);
+  assert.equal(requests[0].options.credentials,'same-origin');assert.equal(requests[0].options.cache,'no-store');
+  assert.equal(requests[0].options.headers['x-talera-language'],lang);
+  fire();await p;assert.equal(button.disabled,false);assert.equal(form.hidden,false);
+  assert.equal(status.textContent,translate(lang,'reset.status.network'));
+  assert.equal(requests[0].options.signal.aborted,true);
+  await submit();assert.equal(requests.length,1,'no duplicate native reset after timeout');
+  requests[0].resolve({ok:true,status:200,json:async()=>({messageKey:'reset.api.requestAck'})});await tick();
+  assert.equal(form.hidden,false);assert.equal(status.textContent,translate(lang,'reset.status.network'));
+  const second=submit();let resolveJSON;
+  requests[1].resolve({ok:true,status:200,json:()=>new Promise(r=>resolveJSON=r)});await tick();fire();await second;
+  assert.equal(form.hidden,false);assert.equal(button.disabled,false);resolveJSON({messageKey:'reset.api.requestAck'});await tick();
+  const third=submit();requests[2].resolve({ok:true,status:200,json:async()=>({messageKey:'reset.api.requestAck'})});await third;
+  assert.equal(form.hidden,true);assert.equal(button.disabled,false);
+  assert.equal(status.textContent,translate(lang,mode==='confirm'?'reset.status.confirmComplete':'reset.api.requestAck'));
+  assert.equal(timers.size,0);
+ }
+}
+
+test('A19: reset request and confirmation recover from held response/body without claiming success, five languages',async()=>{
+ const source=fs.readFileSync(new URL('./f5-password-reset-page.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('const script=String.raw\x60')+'const script=String.raw\x60'.length;
+ const end=source.indexOf('\x60;',start);
+ assert.ok(start>25&&end>start);
+ await proveResetDeadline(source.slice(start,end),assert,AbortController,URLSearchParams,translate);
 });

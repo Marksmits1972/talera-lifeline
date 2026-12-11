@@ -15,6 +15,10 @@ export function passwordResetPage(mode){
  const t=(key,params)=>window.TaleraLanguage.t(key,params);
  const form=document.querySelector('form'),status=document.getElementById('status');
  const mode=document.body.dataset.mode;
+ // A reset POST may have committed even if the response is lost.
+ // Bound the caller, never silently retry or claim success after timeout.
+ const RESET_REQUEST_MS=30000;
+ let pendingReset=null;
  let credential=null;
  if(mode==='confirm'){
   const fragment=new URLSearchParams(location.hash.slice(1));
@@ -29,6 +33,7 @@ export function passwordResetPage(mode){
   event.preventDefault();
   const submit=form.querySelector('[type="submit"]');
   if(submit.disabled)return;
+  if(pendingReset){status.textContent=t('reset.status.network');return}
   let payload,route;
   if(mode==='request'){
    payload={email:form.elements.email.value};
@@ -42,18 +47,30 @@ export function passwordResetPage(mode){
    route='/api/password-reset/confirm';
   }
   submit.disabled=true;status.textContent=t('reset.status.checking');
-  try{
+  const controller=new AbortController(),token={};let timer=null;
+  pendingReset=token;
+  const native=(async()=>{
    const response=await fetch(route,{method:'POST',
     headers:{'content-type':'application/json','accept':'application/json','x-talera-language':window.TaleraLanguage.language},
-    credentials:'same-origin',cache:'no-store',body:JSON.stringify(payload)});
+    credentials:'same-origin',cache:'no-store',signal:controller.signal,body:JSON.stringify(payload)});
    const result=await response.json();
+   if(controller.signal.aborted)throw Error('RESET_RESPONSE_RETIRED');
+   return {response,result};
+  })();
+  const release=()=>{if(pendingReset===token)pendingReset=null};
+  native.then(release,release);
+  const deadline=new Promise((_,reject)=>{
+   timer=setTimeout(()=>{reject(Error('RESET_RESPONSE_UNCONFIRMED'));controller.abort()},RESET_REQUEST_MS);
+  });
+  try{
+   const {response,result}=await Promise.race([native,deadline]);
    status.textContent=typeof result.messageKey==='string'&&/^reset\.api\./.test(result.messageKey)?t(result.messageKey):t(response.status===503?'reset.api.unavailable':'reset.status.generic');
    if(response.ok){
     form.hidden=true;
     if(mode==='confirm')status.textContent=t('reset.status.confirmComplete');
    }
   }catch{status.textContent=t('reset.status.network')}
-  finally{submit.disabled=false}
+  finally{clearTimeout(timer);submit.disabled=false}
  });
 })();`;
  const html='<!doctype html><html lang="nl"><head><meta charset="utf-8">'+

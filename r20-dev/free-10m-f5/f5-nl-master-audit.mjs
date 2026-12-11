@@ -48,7 +48,13 @@ function audit(files){
  const storageStatusKeys=['core.tell.draftStatus.saved','core.tell.draftStatus.notSaved','core.tell.draftStatus.retrySaved'];
  counts.storageStatus=storageStatusKeys.filter(key=>storage.includes("taleraDraftStatus('"+key+"',")&&Object.hasOwn(nl,key)).length;
  for(const key of storageStatusKeys)if(storage.includes("taleraDraftStatus('"+key+"',")&&!Object.hasOwn(nl,key))errors.push('Opslagstatus ontbreekt: '+key);
+ const tvKeyMatch=tv.match(/const tvKeys=Object\.freeze\((\[[^\n]+\])\);/);
+ const tvKeys=tvKeyMatch?JSON.parse(tvKeyMatch[1]):[];
+ counts.tvCatalogKeys=tvKeys.length;
+ for(const key of tvKeys)if(!Object.hasOwn(nl,key))errors.push('TV-sleutel ontbreekt: '+key);
  const open={
+   tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),
+   tvSharedIndexedContexts:/\bt\[\d+\]/.test(tv),
    separateTvMenuDictionary:!tvMenuCentral,
    legacyTextRecognition:/sourceToKey/.test(core),
    separateTvDictionary:/const words=\{/.test(tv),

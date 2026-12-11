@@ -1,12 +1,18 @@
 // One receiver route on the existing Free Worker. The frame uses the SAME
 // packaged /present HTML; no new timeline, photo, video or narrator motor.
+import {languageCatalog} from './f5-language-catalog.mjs';
 export const TV_MODULE_NAMES=Object.freeze([
+ 'f5-language-catalog.mjs',
  'f5-tv-ui.mjs','f5-tv-session.mjs','f5-tv-presentation.mjs','f5-tv-peer.mjs',
  'f5-tv-pairing.mjs','f5-transfer-transport.mjs','f5-transfer-qr.mjs',
  'f5-transfer-scan.mjs','f5-transfer-jsqr.mjs'
 ]);
 export const TV_MODULE_PATH='/__f5/tv/';
 export const tvModule=C=>typeof C==='string'&&C.startsWith(TV_MODULE_PATH)&&TV_MODULE_NAMES.includes(C.slice(TV_MODULE_PATH.length));
+export function tvLanguageModule(){
+ const packs=Object.fromEntries(Object.entries(languageCatalog).map(([lang,pack])=>[lang,Object.fromEntries(Object.entries(pack).filter(([key])=>key.startsWith('tv.')))]));
+ return 'export const languageCatalog=Object.freeze('+JSON.stringify(packs)+');\n';
+}
 export function tvReceiverPage(){
  return '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>TALERA TV</title><style>'+
  'html,body{margin:0;width:100%;height:100%;background:#102d49;color:#fff;font:20px system-ui,sans-serif}body{display:grid;place-items:center}#talera-tv-wait{max-width:90vw;text-align:center;padding:24px}#talera-tv-wait canvas{width:min(36vw,360px);height:auto;display:block;margin:20px auto;background:#fff}button{font:inherit;padding:.65em 1.3em;border-radius:12px;border:0;background:#fff;color:#102d49;margin:.35em}button:focus{outline:3px solid #ffbd62}#talera-tv-code{font-size:clamp(24px,5vw,60px);letter-spacing:.1em}#talera-tv-stage{position:fixed;inset:0;background:#102d49}#talera-tv-stage iframe{border:0;width:100%;height:100%}#talera-tv-stop{position:fixed;z-index:3;right:12px;bottom:12px;font-size:16px}[hidden]{display:none!important}</style></head>'+

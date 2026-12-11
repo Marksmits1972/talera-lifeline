@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiverPage,installTvMenu,attachTvController} from '../f5-tv-page.mjs';
+import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiverPage,tvLanguageModule,installTvMenu,attachTvController} from '../f5-tv-page.mjs';
 import {translate} from '../f5-language.mjs';
 const baseOriginal='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>const active={id:"m1"};let controls=[];const currentMemory=()=>active,ordinaryMemory=()=>true,ordinaryPhotoEligible=()=>true,clearOrdinaryUserPause=()=>controls.push("clear"),showPhoto=(m,i,manual)=>controls.push([m.id,i,manual]),scheduleAuto=m=>controls.push(["resume",m.id]);  function ordinarySoundHint(show){}</script><script></script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
 // Minimal exact source boundaries used by the authentic generated presenter.
@@ -59,6 +59,9 @@ test('exact static module allowlist, no data URLs and receiver from same app',()
  for(const file of TV_MODULE_NAMES)assert.ok(tvModule('/__f5/tv/'+file));
  for(const path of ['/__f5/tv/../f5-worker.mjs','/__f5/tv/f5-worker.mjs','/__f5/tv/f5-tv-ui.mjs/extra','/__f5/tv/f5-tv-ui.mjs?x=1'])assert.equal(tvModule(path),false);
  const page=tvReceiverPage();
+ const tvPacks=JSON.parse(tvLanguageModule().slice('export const languageCatalog=Object.freeze('.length,-3));
+ assert.equal(tvPacks.nl['tv.controller.heading'],'Presenteren op TV');
+ assert.ok(Object.values(tvPacks).every(pack=>Object.keys(pack).every(key=>key.startsWith('tv.'))));
  assert.match(page,/id="talera-tv-qr"/);assert.match(page,/src="\/__f5\/tv\/f5-tv-ui.mjs"/);
  assert.doesNotMatch(page,/https?:\/\//);
  assert.match(TV_FRAME_CSP,/connect-src blob:/);assert.match(TV_FRAME_CSP,/frame-ancestors 'self'/);

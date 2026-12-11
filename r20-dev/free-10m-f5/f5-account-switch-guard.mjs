@@ -314,3 +314,51 @@ async function taleraInboxRpc(account,epoch,path,input){
  if(original!==source)throw Error('INBOX_READ_LIFETIME_NOT_MINIMAL');
  return changed;
 }
+
+// A11: the existing verified menu, not a second inbox or account store.
+// Keep the original account checks and click/receive workflow.
+export function separateInboxLocalRead(source){
+ const edits=[
+ [
+  "async function taleraInboxData(force=false){\n const account=state.account?.id,epoch=authEpoch;\n if(!account)return [];\n if(taleraInboxFlight?.account===account&&taleraInboxFlight.epoch===epoch)return taleraInboxFlight.promise;\n const flow={account,epoch};taleraInboxFlight=flow;\n flow.promise=(async()=>{\n  const local=await taleraInboxLocal(account,epoch,db=>db.list());\n  let pending=taleraInboxCache?.account===account&&taleraInboxCache.epoch===epoch?taleraInboxCache.items:[];\n  if(force||!taleraInboxCache||Date.now()-taleraInboxCache.at>=60000){\n   try{\n    const items=[];let after=null;\n    do{\n     const d=await taleraInboxRpc(account,epoch,'/api/internal-share',{action:'list',direction:'in',after});\n     items.push(...d.items);after=d.next;\n    }while(after);\n    pending=items;\n    if(inboxCurrent(account,epoch))taleraInboxCache={account,epoch,at:Date.now(),items};\n   }catch(e){if(!inboxCurrent(account,epoch))return []}\n  }\n  if(!inboxCurrent(account,epoch))return [];\n  const merged=new Map(pending.filter(x=>x.expiresAt>Date.now()).map(x=>[x.key,{...x,local:false}]));\n  for(const r of local)merged.set(r.key,{key:r.key,sender:r.sender,senderName:r.senderName,createdAt:r.createdAt,expiresAt:r.expiresAt,title:r.content.title,eventDate:r.content.eventDate,unread:r.unread,local:true});\n  return [...merged.values()].sort((a,b)=>b.createdAt-a.createdAt);\n })();\n try{return await flow.promise}finally{if(taleraInboxFlight===flow)taleraInboxFlight=null}\n}\n",
+  "// One account-scoped flight; the local catalogue is available before\n// optional server locators or contact names, without a second DB scan.\nfunction taleraInboxMerge(local,pending){\n const merged=new Map(pending.filter(x=>x.expiresAt>Date.now()).map(x=>[x.key,{...x,local:false}]));\n for(const r of local)merged.set(r.key,r);\n return [...merged.values()].sort((a,b)=>b.createdAt-a.createdAt);\n}\nfunction taleraInboxFlow(force=false){\n const account=state.account?.id,epoch=authEpoch;\n if(!account)return {localReady:Promise.resolve([]),promise:Promise.resolve({items:[],complete:false})};\n if(taleraInboxFlight?.account===account&&taleraInboxFlight.epoch===epoch)return taleraInboxFlight;\n const flow={account,epoch};taleraInboxFlight=flow;\n flow.localReady=taleraInboxLocal(account,epoch,db=>db.list()).then(rows=>\n  inboxCurrent(account,epoch)?taleraInboxMerge(rows.map(r=>({key:r.key,sender:r.sender,senderName:r.senderName,createdAt:r.createdAt,expiresAt:r.expiresAt,title:r.content.title,eventDate:r.content.eventDate,unread:r.unread,local:true})),[]):[]);\n flow.promise=(async()=>{\n  const local=await flow.localReady;\n  if(!inboxCurrent(account,epoch))return {items:[],complete:false};\n  const cache=taleraInboxCache?.account===account&&taleraInboxCache.epoch===epoch?taleraInboxCache:null;\n  let pending=cache?.items||[],complete=!!cache&&Date.now()-cache.at<60000;\n  if(force||!complete){\n   complete=false;\n   try{\n    const items=[];let after=null;\n    do{\n     const d=await taleraInboxRpc(account,epoch,'/api/internal-share',{action:'list',direction:'in',after});\n     items.push(...d.items);after=d.next;\n    }while(after);\n    if(!inboxCurrent(account,epoch))return {items:[],complete:false};\n    pending=items;complete=true;\n    taleraInboxCache={account,epoch,at:Date.now(),items};\n   }catch(e){if(!inboxCurrent(account,epoch))return {items:[],complete:false}}\n  }\n  if(!inboxCurrent(account,epoch))return {items:[],complete:false};\n  return {items:taleraInboxMerge(local,pending),complete};\n })().finally(()=>{if(taleraInboxFlight===flow)taleraInboxFlight=null});\n return flow;\n}\nasync function taleraInboxData(force=false){return (await taleraInboxFlow(force).promise).items}\n"
+ ],
+ [
+  " const refresh=async()=>{\n  try{\n   const [items,names]=await Promise.all([taleraInboxData(true),taleraInboxNames(account,epoch)]);\n   if(!current())return;\n   status.textContent=items.length?'':inboxText('inboxEmpty');list.replaceChildren();",
+  " let items=[],names=new Map(),loadState='loading',labels=new Map(),dirty=false;\n const draw=()=>{\n   if(!current())return;\n   if(v.busy){dirty=true;return}\n   dirty=false;\n   status.textContent=loadState==='complete'?(items.length?'':inboxText('inboxEmpty')):\n    loadState==='loading'?inboxText('loading'):loadState==='local-error'?t('menu.api.localReadError'):t('menu.storage.checkError1');\n   list.replaceChildren();labels=new Map();"
+ ],
+ [
+  "    heading.append(label);\n    if(unread)",
+  "    labels.set(sender,{label,fallback:entries.find(x=>x.senderName)?.senderName||inboxText('unknownSender')});\n    heading.append(label);\n    if(unread)"
+ ],
+ [
+  "      status.textContent=inboxText('receiveProgress');\n      try{",
+  "      status.textContent=inboxText('receiveProgress');\n      let failed=false;\n      try{"
+ ],
+ [
+  "{...entry,senderName:name},{store:db,...taleraReceive.receivedTransport",
+  "{...entry,senderName:names.get(sender)||name},{store:db,...taleraReceive.receivedTransport"
+ ],
+ [
+  "      }catch(e){if(current()){status.textContent=inboxText('receiveError');root.querySelectorAll('button').forEach(el=>el.disabled=false)}}\n      finally{v.busy=false}",
+  "      }catch(e){failed=true}\n      finally{\n       v.busy=false;\n       if(failed&&current()){\n        if(dirty)draw();\n        status.textContent=inboxText('receiveError');root.querySelectorAll('button').forEach(el=>el.disabled=false);\n       }\n      }"
+ ],
+ [
+  "  }catch(e){if(current())status.textContent=inboxText('receiveError')}\n };\n void refresh();",
+  " };\n const flow=taleraInboxFlow(true);\n // Names can improve the existing headings, but never block local or remote\n // rows or replace the active receive status.\n void taleraInboxNames(account,epoch).then(next=>{\n  if(!current())return;\n  names=next;\n  for(const [sender,{label,fallback}] of labels)label.textContent=names.get(sender)||fallback;\n }).catch(()=>{});\n void flow.localReady.then(local=>{\n  if(!current()||loadState!=='loading')return;\n  items=local;draw();\n }).catch(()=>{});\n void flow.promise.then(result=>{\n  if(!current())return;\n  items=result.items;loadState=result.complete?'complete':'remote-error';draw();\n }).catch(()=>{\n  if(!current())return;\n  loadState='local-error';draw();\n });"
+ ]
+];
+ let changed=source;
+ for(const [before,after] of edits){
+  if(typeof changed!=='string'||count(changed,before)!==1||changed.includes(after))
+    throw Error('INBOX_LOCAL_READ_SOURCE_DRIFT');
+  changed=changed.replace(before,()=>after);
+ }
+ let original=changed;
+ for(const [before,after] of edits.slice().reverse()){
+  if(count(original,after)!==1)throw Error('INBOX_LOCAL_READ_NOT_MINIMAL');
+  original=original.replace(after,()=>before);
+ }
+ if(original!==source)throw Error('INBOX_LOCAL_READ_NOT_MINIMAL');
+ return changed;
+}

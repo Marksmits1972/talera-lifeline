@@ -3615,3 +3615,5 @@ jobs:
           F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node control/r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --release-selected
+
+# Pinned release selection 48757794413; path-filter trigger only, no workflow behavior change.

@@ -38,8 +38,8 @@ test('characteristics: intersection of metadata IDs and 10,000 records',()=>{
   assert.deepEqual(intersect(entries,new Set(['familie','deleted'])),[]);
   assert.deepEqual(intersect(entries,new Set()),[]);
 });
-test('characteristics: all seven independently localized positions and executable injected script',()=>{
-  const keys=['toggle','choose','open','zero','one','many','back'];
+test('characteristics: all nine independently localized positions and executable injected script',()=>{
+  const keys=['toggle','choose','chooseStatus','open','zero','emptyPresentation','one','many','back'];
   for(const lang of ['nl','en','de','fr','es']){
     for(const k of keys)assert.ok(languageCatalog[lang]['core.topicSearch.'+k]);
     assert.match(languageCatalog[lang]['core.topicSearch.many'],/\{count\}/);
@@ -84,8 +84,8 @@ test('characteristics: native-control event contract, refresh and language chang
   const body=new Node('body'),grid=new Node('div');body.append(grid);
   const document=new Node('document');document.body=body;document.createElement=tag=>new Node(tag);
   document.getElementById=id=>{const find=n=>n.id===id?n:n.children.map(find).find(Boolean);return find(body)};
-  const nav=[];let lang='nl';
-  const window={TaleraI18n:{t:(key,params={})=>languageCatalog[lang][key].replace('{count}',String(params.count??''))}};
+  const nav=[];let lang='nl';const overrides={};
+  const window={TaleraI18n:{t:(key,params={})=>(overrides[key]??languageCatalog[lang][key]).replace('{count}',String(params.count??''))}};
   const source='<head></head>const available=[...topics.values()].sort((a,b)=>normalized(a.name).localeCompare(normalized(b.name),\'nl\'));';
   const script=/<script id="talera-characteristic-search-script">([\s\S]*?)<\/script>/.exec(installCharacteristicSearchHome(source))[1];
   vm.runInNewContext(script,{document,window,location:{assign:url=>nav.push(url)}});
@@ -98,12 +98,25 @@ test('characteristics: native-control event contract, refresh and language chang
   const [legend,choices,status,submit]=field.children;
   assert.equal(root.tagName,'details');assert.equal(choices.children.length,13);
   assert.equal(submit.disabled,true);
+  assert.equal(legend.textContent,'Kies één of meer kenmerken');
+  assert.equal(status.textContent,'Kies één of meer kenmerken');
+  overrides['core.topicSearch.chooseStatus']='AUDIT-STATUS-ONLY';
+  document.emit('talera:languagechange');
+  assert.equal(legend.textContent,'Kies één of meer kenmerken');
+  assert.equal(status.textContent,'AUDIT-STATUS-ONLY');
+  delete overrides['core.topicSearch.chooseStatus'];document.emit('talera:languagechange');
   const choice=name=>choices.children.find(label=>label.lastElementChild.textContent===name).firstElementChild;
   const select=(name,checked=true)=>{const input=choice(name);input.checked=checked;input.emit('change')};
   select('Familie');assert.equal(status.textContent,'3 herinneringen');
   select('Vakantie');assert.equal(status.textContent,'2 herinneringen');
   select('Kinderen');assert.equal(status.textContent,'1 herinnering');
-  select('Werk');assert.equal(submit.disabled,true);submit.emit('click');assert.deepEqual(nav,[]);
+  select('Werk');assert.equal(submit.disabled,true);
+  overrides['core.topicSearch.emptyPresentation']='AUDIT-PRESENTATION-ONLY';
+  api.showEmpty();
+  assert.equal(document.getElementById('talera-characteristic-empty').firstElementChild.textContent,'AUDIT-PRESENTATION-ONLY');
+  assert.equal(status.textContent,'Geen herinneringen met deze combinatie.');
+  document.getElementById('talera-characteristic-empty').remove();
+  delete overrides['core.topicSearch.emptyPresentation'];submit.emit('click');assert.deepEqual(nav,[]);
   select('Werk',false);assert.equal(submit.disabled,false);
   const sameInput=choice('Familie');
   for(const next of ['en','de','fr','es','nl']){lang=next;document.emit('talera:languagechange');assert.equal(root.firstElementChild.textContent,languageCatalog[lang]['core.topicSearch.toggle']);assert.equal(sameInput.checked,true);}

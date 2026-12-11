@@ -86,7 +86,7 @@ export function createTopicSearch(){
     if([...selected].some(k=>!entries.has(k)))selected.clear();
     const update=()=>{
       const count=intersect(entries,selected).length;
-      status.textContent=selected.size?translate(count===0?'zero':count===1?'one':'many',{count}):translate('choose');
+      status.textContent=selected.size?translate(count===0?'zero':count===1?'one':'many',{count}):translate('chooseStatus');
       submit.disabled=!count;
     };
     for(const [k,input] of inputs)if(!entries.has(k)){
@@ -129,7 +129,7 @@ export function createTopicSearch(){
       document.body.append(root);
       document.addEventListener('talera:languagechange',showEmpty);
     }
-    root.firstElementChild.textContent=translate('zero');
+    root.firstElementChild.textContent=translate('emptyPresentation');
     root.lastElementChild.textContent=translate('back');
   }
   return {key,parse,selection,href,matches,intersect,render,showEmpty};

@@ -1,5 +1,50 @@
 // TALERA — read-only Nederlandse master audit. Geen wijzigingen in app of vertalingen.
 import {readFileSync} from 'node:fs';
+// JSON.parse alone silently overwrites duplicate property declarations.
+// Inspect the original tokens, respecting quoted strings and escaped characters,
+// before checking the parsed language packs. No translation text is rewritten.
+function catalogDeclarationAudit(raw){
+ const packs=JSON.parse(raw);
+ const tokens=[...raw.matchAll(/"(?:\\.|[^"\\])*"|[{}:,]|\S/g)].map(m=>m[0]);
+ const stack=[],duplicates=[];
+ for(let i=0;i<tokens.length;i++){
+  const token=tokens[i];
+  if(token==='{'){
+   const scope=stack.length&&tokens[i-1]===':'?JSON.parse(tokens[i-2]):'<catalog>';
+   stack.push({scope,seen:new Set()});
+  }else if(token==='}')stack.pop();
+  else if(token.startsWith('"')&&tokens[i+1]===':'){
+   const scope=stack.at(-1);
+   if(!scope)throw Error('CATALOG_OBJECT_BOUNDARY');
+   const key=JSON.parse(token);
+   if(scope.seen.has(key))duplicates.push({language:scope.scope,key});
+   scope.seen.add(key);
+  }
+ }
+ const errors=duplicates.map(x=>'Dubbele brondefinitie: '+x.language+' → '+x.key);
+ const nl=packs.nl;
+ if(!nl||typeof nl!=='object'||Array.isArray(nl))errors.push('Nederlandse bronbibliotheek ontbreekt');
+ for(const lang of ['nl','en','de','fr','es']){
+  const pack=packs[lang];
+  if(!pack||typeof pack!=='object'||Array.isArray(pack)){errors.push('Taalbibliotheek ontbreekt: '+lang);continue}
+  for(const [key,value] of Object.entries(pack)){
+   if(typeof value!=='string')errors.push('Ongeldige tekst: '+lang+' → '+key);
+   if(lang!=='nl'&&nl&&!Object.hasOwn(nl,key))errors.push('Buitenlandse sleutel zonder Nederlandse bron: '+lang+' → '+key);
+  }
+  if(nl)for(const key of Object.keys(nl))if(!Object.hasOwn(pack,key))errors.push('Ontbrekende taalpositie: '+lang+' → '+key);
+ }
+ for(const lang of Object.keys(packs))if(!['nl','en','de','fr','es'].includes(lang))errors.push('Niet-geregistreerde taalbibliotheek: '+lang);
+ return {packs,errors,duplicates};
+}
+function catalogDeclarationNegativeControl(){
+ const fixture='{"nl":{"a":"Eerste","a":"Tweede","b":"tekst met \\"a\\": en { }"},"en":{"a":"One","b":"Two","foreignOnly":"No Dutch anchor"},"de":{"a":"","b":""},"fr":{"a":"","b":""},"es":{"a":"","b":""}}';
+ const audit=catalogDeclarationAudit(fixture);
+ if(audit.duplicates.length!==1||audit.duplicates[0].language!=='nl'||audit.duplicates[0].key!=='a')throw Error('AUDIT_MISSED_DUPLICATE_DECLARATION');
+ if(!audit.errors.some(x=>x.includes('en → foreignOnly')))throw Error('AUDIT_MISSED_FOREIGN_ONLY_DECLARATION');
+ const duplicateLanguage=catalogDeclarationAudit('{"nl":{},"nl":{},"en":{},"de":{},"fr":{},"es":{}}');
+ if(duplicateLanguage.duplicates.length!==1||duplicateLanguage.duplicates[0].key!=='nl')throw Error('AUDIT_MISSED_DUPLICATE_LANGUAGE');
+}
+catalogDeclarationNegativeControl();
 function audit(files){
  const [catalog,core,menu,embed,tv,storage,tvPage,editor,worker]=files;
  const extract=(source,a,b)=>{
@@ -8,7 +53,9 @@ function audit(files){
    if(start<a.length||end<0)throw Error("Audit source marker changed: "+a);
    return JSON.parse(source.slice(start,end).trim().replace(/;$/,""));
  };
- const nl=extract(catalog,"Object.freeze(",");").nl;
+ const rawCatalog=catalog.slice(catalog.indexOf("Object.freeze(")+"Object.freeze(".length,catalog.indexOf(");"));
+ const declarationAudit=catalogDeclarationAudit(rawCatalog);
+ const nl=declarationAudit.packs.nl;
  if(!nl)throw Error("Nederlandse bronbibliotheek ontbreekt");
  const positions=extract(core,"const positions=","const dynamicPositions=");
  const legacyKeys=extract(core,"const originalKeys=","const legacySourceGroups=");
@@ -16,8 +63,8 @@ function audit(files){
  const dynamic=extract(core,"const dynamicPositions=","const sourceHash=");
  const menuEdits=extract(menu,"const edits=","export function localizeApprovedMenu");
  const embeds=extract(embed,"const markup=","const messages=");
- const errors=[], fixedKeys=new Set(), menuKeys=new Set();
- const counts={catalogKeys:Object.keys(nl).length,blankKeys:0,fixed:0,menu:0,embedded:0,dynamic:0,dynamicReferences:0};
+ const errors=[...declarationAudit.errors], fixedKeys=new Set(), menuKeys=new Set();
+ const counts={catalogKeys:Object.keys(nl).length,duplicateDeclarations:declarationAudit.duplicates.length,blankKeys:0,fixed:0,menu:0,embedded:0,dynamic:0,dynamicReferences:0};
  for(const [key,value] of Object.entries(nl)){if(typeof value!=="string")errors.push("Ongeldige tekst: "+key);else if(!value.trim())counts.blankKeys++;}
  const check=(key,expected,location)=>{if(!Object.hasOwn(nl,key))errors.push("Ontbreekt: "+location+" → "+key);else if(typeof nl[key]==="string"&&nl[key]!==expected)counts.editedMasterTexts=(counts.editedMasterTexts||0)+1;};
  const unique=(set,key,location)=>{if(set.has(key))errors.push("Gedeelde positiecode: "+location+" → "+key);set.add(key);};
@@ -103,7 +150,7 @@ function audit(files){
    separateTvDictionary:/const words=\{/.test(tv),
    literalStorageAssignments:storage.split("\n").filter(l=>/textContent='Concept (?:bewaard|niet bewaard)/.test(l)&&!l.startsWith(" const previous=")).length
  };
- return {counts,errors,open,legacyAmbiguous,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
+ return {counts,errors,open,legacyAmbiguous,catalogDeclarationNegativeControlPassed:true,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
 }
 const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs","f5-memory-first-editor.mjs","f5-worker.mjs"];
 const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));

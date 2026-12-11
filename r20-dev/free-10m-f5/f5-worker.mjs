@@ -894,87 +894,87 @@ async function legacyShareApi(request,env){
  }
  const upload=/^\/api\/shares\/([a-f0-9]{64})\/(photo|photo-full|audio|video|preview)$/.exec(p);
  if(upload){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.uploadMethod'));
   const limit=upload[2]==='preview'?PREVIEW_LIMIT:1800000;
   const bytesHint=Number(request.headers.get('content-length')||0);
-  if(bytesHint>limit)return deny(413,'Media te groot voor veilige tijdelijke deelopslag');
+  if(bytesHint>limit)return deny(413,translate('nl','share.api.uploadHeaderSize'));
   const hash=await shaHex(upload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
-  if(!storyId)return deny(403,'Deze deellink hoort niet bij dit account');
+  if(!storyId)return deny(403,translate('nl','share.api.uploadOwner'));
   let bytes;try{bytes=await readBoundedBytes(request,limit)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Media te groot voor veilige tijdelijke deelopslag');throw e}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','share.api.uploadBodySize'));throw e}
   if(!bytes.byteLength||bytes.byteLength>limit)
-   return deny(413,'Media te groot voor veilige tijdelijke deelopslag');
+   return deny(413,translate('nl','share.api.uploadActualSize'));
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
   if(upload[2]==='preview'&&request.headers.get('x-talera-preview-consent')==='1'&&
      (mime!=='image/jpeg'||!validCompactJPEG(bytes)))
-   return json({ok:false,error:'Dit type of formaat media kan niet veilig worden gedeeld',code:'INVALID_COMPACT_PREVIEW'},400);
+   return json({ok:false,error:translate('nl','share.api.uploadPreviewFormat'),code:'INVALID_COMPACT_PREVIEW'},400);
   try{await socialMemoryHome(env,storyId).saveShareMedia(actor.id,hash,upload[2],mime,bytes,['photo','preview'].includes(upload[2])&&request.headers.get('x-talera-preview-consent')==='1')}
-  catch{return deny(400,'Dit type of formaat media kan niet veilig worden gedeeld')}
+  catch{return deny(400,translate('nl','share.api.uploadMediaFormat'))}
   return json({ok:true});
  }
 
 
  const posterUpload=/^\/api\/shares\/([a-f0-9]{64})\/poster\/(\d{1,2})$/.exec(p);
  if(posterUpload){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.posterMethod'));
   if(Number(request.headers.get('content-length')||0)>1500000)
-   return deny(413,'Video-miniatuur is te groot');
+   return deny(413,translate('nl','share.api.posterHeaderSize'));
   const hash=await shaHex(posterUpload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
-  if(!storyId)return deny(403,'Deze miniatuur hoort niet bij dit account');
+  if(!storyId)return deny(403,translate('nl','share.api.posterOwner'));
   let bytes;try{bytes=await readBoundedBytes(request,1500000)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Video-miniatuur is te groot');throw e}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','share.api.posterBodySize'));throw e}
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
   try{await socialMemoryHome(env,storyId).saveSharePoster(actor.id,hash,
     Number(posterUpload[2]),mime,bytes)}
-  catch{return deny(400,'De miniatuur kan niet veilig worden gedeeld')}
+  catch{return deny(400,translate('nl','share.api.posterFormat'))}
   return json({ok:true});
  }
  const partUpload=/^\/api\/shares\/([a-f0-9]{64})\/media\/(\d{1,2})\/(\d{1,2})$/.exec(p);
  if(partUpload){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.partMethod'));
   if(Number(request.headers.get('content-length')||0)>1048576)
-   return deny(413,'Een onderdeel is te groot');
+   return deny(413,translate('nl','share.api.partHeaderSize'));
   const hash=await shaHex(partUpload[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
-  if(!storyId)return deny(403,'Dit deelbestand hoort niet bij dit account');
+  if(!storyId)return deny(403,translate('nl','share.api.partOwner'));
   let bytes;try{bytes=await readBoundedBytes(request,1048576)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Een onderdeel is te groot');throw e}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','share.api.partBodySize'));throw e}
   const mime=(request.headers.get('content-type')||'').split(';')[0].toLowerCase();
   try{
    await socialMemoryHome(env,storyId).saveSharePart(actor.id,hash,
     Number(partUpload[2]),Number(partUpload[3]),mime,bytes);
-  }catch{return deny(400,'Dit originele mediadeel kon niet veilig worden opgeslagen')}
+  }catch{return deny(400,translate('nl','share.api.partSave'))}
   return json({ok:true});
  }
  const finalize=/^\/api\/shares\/([a-f0-9]{64})\/manifest$/.exec(p);
  if(finalize){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.manifestMethod'));
   if(Number(request.headers.get('content-length')||0)>30000)
-   return deny(413,'Deeloverzicht te groot');
+   return deny(413,translate('nl','share.api.manifestHeaderSize'));
   let raw;try{raw=await readBoundedText(request,30000)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Deeloverzicht te groot');throw e}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','share.api.manifestBodySize'));throw e}
   const hash=await shaHex(finalize[1]);
   const storyId=await accountHome(env,actor.id).socialShareStory(hash);
-  if(!storyId)return deny(403,'Dit deeloverzicht hoort niet bij dit account');
+  if(!storyId)return deny(403,translate('nl','share.api.manifestOwner'));
   let document;
-  try{document=JSON.parse(raw)}catch{return deny(400,'Ongeldig deeloverzicht')}
+  try{document=JSON.parse(raw)}catch{return deny(400,translate('nl','share.api.manifestJson'))}
   try{await socialMemoryHome(env,storyId).completeShareManifest(actor.id,hash,document)}
-  catch{return deny(409,'De volledige herinnering is nog niet veilig overgebracht')}
+  catch{return deny(409,translate('nl','share.api.manifestIncomplete'))}
   return json({ok:true,complete:true});
  }
 
  const revoke=/^\/api\/shares\/([a-f0-9]{64})\/revoke$/.exec(p);
  if(revoke){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.revokeMethod'));
   const rawHash=await shaHex(revoke[1]);
   const ownerShare=await accountHome(env,actor.id).socialShareStory(rawHash);
   if(!ownerShare)return revokeAccountShare(request,env,revoke[1]);
   const revoked=await socialMemoryHome(env,ownerShare).revokeShare(actor.id,rawHash);
   return json(revoked,revoked.ok?200:404);
  }
- return deny(404,'Niet gevonden');
+ return deny(404,translate('nl','share.api.routeMissing'));
 }
 function safeShareHtml(value){
  return String(value??'').replace(/[&<>"']/g,c=>({

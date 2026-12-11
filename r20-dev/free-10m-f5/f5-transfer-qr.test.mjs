@@ -64,3 +64,48 @@ test('camera denied and decoder failure safely fall back without retaining track
   assert.match(messages.at(-1),/verbindingscode/);assert.equal(camera.state.stops,mode==='decoder'?1:0);
  }
 });
+
+async function proveScannerStartup(pairingScanner,check){
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ for(const phase of ['decoder','play'])for(const action of ['timeout','stop','switch']){
+  let seq=0,resolveOld,attempt=0,frames=0;
+  const timers=new Map(),reports=[],codes=[];
+  const old={stops:0,getTracks(){return [{stop:()=>this.stops++}]}};
+  const next={stops:0,getTracks(){return [{stop:()=>this.stops++}]}};
+  const held=new Promise(r=>resolveOld=r);
+  const video={hidden:true,srcObject:null,readyState:2,videoWidth:100,videoHeight:100,pause(){},
+   play(){return phase==='play'&&this.srcObject===old?held:Promise.resolve()}};
+  const scanner=pairingScanner({video,translate:k=>k,report:m=>reports.push(m),onCode:c=>codes.push(c),
+   getMedia:async()=>++attempt===1?old:next,
+   decoder:()=>phase==='decoder'&&attempt===1?held:Promise.resolve(()=>null),
+   readCode:()=>null,makeCanvas:()=>({getContext:()=>({drawImage(){frames++},getImageData:()=>({data:[],width:1,height:1})})}),
+   schedule:()=>1,cancel:()=>{},setDeadline:(fn,ms)=>{check(ms===15000,'deadline');timers.set(++seq,fn);return seq},
+   clearDeadline:id=>timers.delete(id)});
+  const first=scanner.start();await tick();
+  check(timers.size===1,'one startup deadline');check(old.stops===0,'camera acquired');
+  let second;
+  if(action==='timeout'){[...timers.values()][0]()}
+  else if(action==='stop')scanner.stop();
+  else second=scanner.start();
+  await first;await tick();
+  check(old.stops===1,'old camera released');
+  if(action!=='switch'){
+   check(video.hidden&&video.srcObject===null,'old camera hidden');
+   check(timers.size===0,'old deadline cleared');
+   check(reports.length===(action==='timeout'?1:0),'only timeout reported');
+   if(action==='timeout')check(reports[0]==='transfer.scan.unavailable','existing failure status');
+   second=scanner.start();
+  }
+  await second;check(video.srcObject===next&&!video.hidden,'retry works');
+  check(timers.size===0,'successful startup clears deadlines');
+  const before=frames,reportCount=reports.length;
+  resolveOld(phase==='decoder'?()=>null:undefined);await tick();
+  check(video.srcObject===next&&next.stops===0,'late result cannot replace new camera');
+  check(frames===before&&reports.length===reportCount&&codes.length===0,'no stale scan or report');
+  scanner.stop();check(next.stops===1&&video.hidden,'new camera stops normally');
+ }
+}
+
+test('A21: pending decoder and video startup time out or cancel without stale camera ownership',async()=>{
+ await proveScannerStartup(pairingScanner,(value,message)=>assert.ok(value,message));
+});

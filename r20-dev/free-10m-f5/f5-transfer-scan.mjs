@@ -6,10 +6,25 @@ export function pairingScanner({video,report,onCode,translate,
  getMedia=()=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:720},height:{ideal:720}},audio:false}),
  readCode=readPairingPayload,
  decoder=()=>import('./f5-transfer-jsqr.mjs').then(m=>m.default),
- makeCanvas=()=>document.createElement('canvas'),schedule=fn=>setTimeout(fn,120),cancel=clearTimeout}){
- let epoch=0,stream=null,timer=null;
+ makeCanvas=()=>document.createElement('canvas'),schedule=fn=>setTimeout(fn,120),cancel=clearTimeout,
+ setDeadline=setTimeout,clearDeadline=clearTimeout}){
+ let epoch=0,stream=null,timer=null,cancelStartup=null;
+ // A21: bound startup after camera permission; scanning itself is not time-limited.
+ const CAMERA_START_MS=15000;
+ function waitForStartup(work){
+  let id,retire;
+  const gate=new Promise((_,reject)=>{
+   retire=()=>reject(Error('CAMERA_START_RETIRED'));
+   id=setDeadline(()=>reject(Error('CAMERA_START_TIMEOUT')),CAMERA_START_MS);
+  });
+  cancelStartup=retire;
+  return Promise.race([work,gate]).finally(()=>{
+   clearDeadline(id);if(cancelStartup===retire)cancelStartup=null;
+  });
+ }
  function stop(){
-  epoch++;if(timer!==null)cancel(timer);timer=null;
+  epoch++;if(cancelStartup){cancelStartup();cancelStartup=null}
+  if(timer!==null)cancel(timer);timer=null;
   stopTracks(stream);stream=null;video.pause();video.srcObject=null;video.hidden=true;
  }
  async function start(){
@@ -23,10 +38,10 @@ export function pairingScanner({video,report,onCode,translate,
    if(run!==epoch){stopTracks(local);void load.catch(()=>{});return}
    stream=local;
    // Capture no frames before decoder is ready; handle late cancel.
-   const decode=await load;
+   const decode=await waitForStartup(load);
    if(run!==epoch)return;
    if(typeof decode!=='function')throw Error('DECODER');
-   video.srcObject=local;video.hidden=false;await video.play();
+   video.srcObject=local;video.hidden=false;await waitForStartup(video.play());
    if(run!==epoch)return;
    const canvas=makeCanvas(),ctx=canvas.getContext('2d',{willReadFrequently:true});
    if(!ctx)throw Error('CAMERA');

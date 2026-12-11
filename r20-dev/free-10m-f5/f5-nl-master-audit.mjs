@@ -79,7 +79,14 @@ function audit(files){
   counts.lateIndependentPositions++;unique(lateKeys,key,route);check(key,expected,route);
   if(!after.includes("'"+key+"'"))errors.push('Late positie ontbreekt: '+key);
  }
+ const tagPositionKeys=["core.tell.memoryFirst.tagsDialogHeading","core.tell.memoryFirst.tagsSaveError"];
+ counts.tagIndependentPositions=tagPositionKeys.length;
+ for(const key of tagPositionKeys)if(!Object.hasOwn(nl,key)||!editor.includes(key))errors.push('Kenmerkenpositie ontbreekt: '+key);
+ const tagSummaryProtected=editor.includes('class="talera-tags-selected" data-talera-explicit-language');
+ const tagChoiceBound=editor.includes('if(key)set(b,key);else{b.setAttribute(\'data-talera-explicit-language\',\'\');b.textContent=tag}');
  const open={
+   unprotectedTagSummary:!tagSummaryProtected,
+   unboundCanonicalTagChoice:!tagChoiceBound,
    legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),
    tvSharedIndexedContexts:/\bt\[\d+\]/.test(tv),

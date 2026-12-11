@@ -2,6 +2,8 @@
 // Each interface position has its own independently editable key across the five languages.
 export const languageCatalog=Object.freeze({
  "nl": {
+  "core.tell.memoryFirst.tagsDialogHeading": "Kenmerken (optioneel)",
+  "core.tell.memoryFirst.tagsSaveError": "Kon voorkeur niet bewaren op dit toestel.",
   "core.tell.editorPosition.optionalTitlePlaceholder": "Bedenk een titel…",
   "core.tell.editorPosition.optionalTitleAria": "Titel van je herinnering, optioneel",
   "core.tell.editorPosition.workTitleAria": "Titel van deze herinnering",
@@ -1614,6 +1616,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Handmatig ingevuld"
  },
  "en": {
+  "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
+  "core.tell.memoryFirst.tagsSaveError": "Could not save this preference on your device.",
   "core.tell.editorPosition.optionalTitlePlaceholder": "Bedenk een titel…",
   "core.tell.editorPosition.optionalTitleAria": "Titel van je herinnering, optioneel",
   "core.tell.editorPosition.workTitleAria": "Titel van deze herinnering",
@@ -3226,6 +3230,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Entered manually"
  },
  "de": {
+  "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
+  "core.tell.memoryFirst.tagsSaveError": "Die Einstellung konnte auf diesem Gerät nicht gespeichert werden.",
   "core.tell.editorPosition.optionalTitlePlaceholder": "Bedenk een titel…",
   "core.tell.editorPosition.optionalTitleAria": "Titel van je herinnering, optioneel",
   "core.tell.editorPosition.workTitleAria": "Titel van deze herinnering",
@@ -4838,6 +4844,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Manuell eingegeben"
  },
  "fr": {
+  "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
+  "core.tell.memoryFirst.tagsSaveError": "Impossible d’enregistrer cette préférence sur votre appareil.",
   "core.tell.editorPosition.optionalTitlePlaceholder": "Bedenk een titel…",
   "core.tell.editorPosition.optionalTitleAria": "Titel van je herinnering, optioneel",
   "core.tell.editorPosition.workTitleAria": "Titel van deze herinnering",
@@ -6450,6 +6458,8 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Saisi manuellement"
  },
  "es": {
+  "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
+  "core.tell.memoryFirst.tagsSaveError": "No se pudo guardar esta preferencia en tu dispositivo.",
   "core.tell.editorPosition.optionalTitlePlaceholder": "Bedenk een titel…",
   "core.tell.editorPosition.optionalTitleAria": "Titel van je herinnering, optioneel",
   "core.tell.editorPosition.workTitleAria": "Titel van deze herinnering",

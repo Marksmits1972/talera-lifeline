@@ -223,6 +223,17 @@ test('Home navigation and desktop presentation use independent position keys',()
  assert.ok(present.includes('data-i18n="core.present.presentationTab"'));
  assert.ok(!present.includes('data-i18n="core.home.desktopPresentationLink"'));
 });
+test('compiled tag editor protects custom words and binds canonical tag labels',()=>{
+ for(const pages of [referencePages,guestPages]){
+  const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+pages['/tell'],'utf8');
+  assert.ok(html.includes('class="talera-tags-selected" data-talera-explicit-language'));
+  assert.ok(html.includes("if(key)set(b,key);else{b.setAttribute('data-talera-explicit-language','');b.textContent=tag}"));
+  assert.ok(html.includes("mode==='select'?'core.tell.memoryFirst.tagsDialogHeading'"));
+  assert.ok(html.includes("message('core.tell.memoryFirst.tagsSaveError')"));
+ }
+ assert.equal(languageCatalog.nl['core.tell.memoryFirst.tagsDialogHeading'],languageCatalog.nl['core.tell.memoryFirst.tags']);
+ assert.equal(languageCatalog.nl['core.tell.memoryFirst.tagsSaveError'],languageCatalog.nl['tag.saveFailure']);
+});
 test('same core translated element preserves whole phrase, parameters and live language switch',()=>{
  const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
  const src=/<script id="talera-v23-i18n">([\s\S]*?)<\/script>/.exec(home)[1];

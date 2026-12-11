@@ -110,12 +110,13 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
  const read=(key,fallback)=>{try{const v=localStorage.getItem(key);return v===null?fallback:clean(JSON.parse(v))}catch(_){return fallback}};
  const PREF='talera-kenmerken-voorkeuren-v1',CAT='talera-kenmerken-catalog-v1';
  const t=(key,params)=>window.TaleraI18n.t(key,params);
- const label=x=>{const index=CANONICAL.findIndex(n=>id(n)===id(x));return index<0?x:t('tag.name.'+KEYS[index])};
+ const labelKey=x=>{const index=CANONICAL.findIndex(n=>id(n)===id(x));return index<0?null:'tag.name.'+KEYS[index]};
+ const label=x=>{const key=labelKey(x);return key?t(key):x};
  g.tags=clean(g.tags).slice(0,16);
  const initialTopic=new URLSearchParams(location.search).get('theme');
  if(initialTopic&&!g.existing&&!g.tags.length)g.tags=clean([initialTopic]).slice(0,16);
  const box=document.createElement('div');box.className='talera-tags-v20';
- box.innerHTML='<button type="button" class="talera-tags-toggle" aria-haspopup="dialog" aria-expanded="false"></button><div class="talera-tags-selected" aria-live="polite"></div>';
+ box.innerHTML='<button type="button" class="talera-tags-toggle" aria-haspopup="dialog" aria-expanded="false"></button><div class="talera-tags-selected" data-talera-explicit-language aria-live="polite"></div>';
  details.append(box);
  const toggle=box.querySelector('button'),summary=box.querySelector('.talera-tags-selected');
  const paint=()=>{
@@ -135,10 +136,10 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
   dialog.innerHTML='<div class="talera-memory-tags-head"><button type="button" class="talera-tag-cancel"></button><button type="button" class="talera-tag-apply"></button></div><div class="talera-memory-tags-body"><h2 id="taleraMemoryTagsTitle"></h2><p class="talera-memory-tags-hint"></p><div class="talera-memory-tags-list"></div></div><div class="talera-memory-tags-foot"><form class="talera-memory-own-form" hidden><input maxlength="36" type="text"><button type="submit"></button></form><button type="button" class="talera-memory-own"></button><button type="button" class="talera-memory-manage"></button><p class="talera-memory-tags-status" role="status" hidden></p></div>';
   const q=s=>dialog.querySelector(s),list=q('.talera-memory-tags-list'),body=q('.talera-memory-tags-body'),done=q('.talera-tag-apply'),cancel=q('.talera-tag-cancel'),manage=q('.talera-memory-manage'),own=q('.talera-memory-own'),form=q('form'),input=q('input'),status=q('.talera-memory-tags-status');
   const set=(node,key)=>window.TaleraI18n.setText(node,key);
-  const message=key=>{status.hidden=!key;status.textContent=key?t(key):''};
+  const message=key=>{status.hidden=!key;if(key)set(status,key);else status.textContent=''};
   const close=()=>{if(saving)return;dialog.close();dialog.remove();toggle.setAttribute('aria-expanded','false');toggle.focus({preventScroll:true})};
   function render(){
-   set(q('#taleraMemoryTagsTitle'),mode==='select'?'core.tell.memoryFirst.tags':'tag.preferencesTitle');
+   set(q('#taleraMemoryTagsTitle'),mode==='select'?'core.tell.memoryFirst.tagsDialogHeading':'tag.preferencesTitle');
    set(q('.talera-memory-tags-hint'),mode==='select'?'core.tell.memoryFirst.tagsHint':'tag.preferencesHelp');
    set(manage,mode==='select'?'core.tell.memoryFirst.manageTags':'core.tell.memoryFirst.backToTags');
    const all=clean([...CANONICAL,...catalog,...favorites,...pending]);
@@ -150,7 +151,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
     for(const tag of items){
      const b=document.createElement('button');b.type='button';b.className='talera-tag-choice';grid.append(b);
      const chosen=()=> (mode==='select'?pending:favorites).some(x=>id(x)===id(tag));
-     b.textContent=label(tag);b.dataset.tag=tag;
+     const key=labelKey(tag);if(key)set(b,key);else{b.setAttribute('data-talera-explicit-language','');b.textContent=tag}b.dataset.tag=tag;
      b.onclick=()=>{
       if(mode==='select'){
        if(chosen())pending=pending.filter(x=>id(x)!==id(tag));
@@ -196,7 +197,7 @@ export function installMemoryFirstEditor(html,{authenticated=true}={}){
    }catch(e){
     g.tags=old;
     try{if(prefWritten){if(oldPref===null)localStorage.removeItem(PREF);else localStorage.setItem(PREF,oldPref)}if(catWritten){if(oldCat===null)localStorage.removeItem(CAT);else localStorage.setItem(CAT,oldCat)}}catch(_){}
-    saving=false;done.disabled=cancel.disabled=false;message('tag.saveFailure');
+    saving=false;done.disabled=cancel.disabled=false;message('core.tell.memoryFirst.tagsSaveError');
    }
   };
   set(cancel,'core.tell.memoryFirst.tagsCancel');set(done,'core.tell.memoryFirst.tagsDone');set(own,'tag.makeOwn');set(form.querySelector('button'),'core.tell.memoryFirst.ownTagAdd');

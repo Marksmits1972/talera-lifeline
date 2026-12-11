@@ -661,7 +661,7 @@ async function accountApi(request,env){
   return new Response(JSON.stringify(data),{status:response.status,headers});
 }
 async function birthdateApi(request,env){
-  if(!['GET','POST'].includes(request.method))return deny(405,'Methode niet toegestaan');
+  if(!['GET','POST'].includes(request.method))return deny(405,translate('nl','account.profile.method'));
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,translate('nl','account.profile.signInRequired'));
   const home=accountHome(env,actor.id);
@@ -669,7 +669,7 @@ async function birthdateApi(request,env){
     const {birthDate,birthYear}=await home.getBirthProfile();
     return json(!birthDate&&birthYear!==null?{birthDate,birthYear}:{birthDate});
   }
-  if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
+  if(!sameOrigin(request))return deny(403,translate('nl','account.profile.origin'));
   let input;
   try{input=await body(request)}
   catch{return deny(400,translate('nl','account.profile.birthInputInvalid'))}
@@ -694,7 +694,7 @@ async function discoveryApi(request,env){
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,translate('nl','account.discovery.signInRequired'));
   if(request.method!=='GET')
-    return deny(409,'Vindbaarheid is nog niet beschikbaar in deze Free-test');
+    return deny(409,translate('nl','account.discovery.unavailable'));
   return json({publicHandle:actor.publicHandle||'',discoverable:false});
 }
 async function socialApi(request,env){
@@ -739,7 +739,7 @@ function socialMemoryHome(env,storyId){
   return place.get(place.idFromName('talera-free-social-v1:'+storyId));
 }
 async function accountSocialLists(request,env){
-  if(request.method!=='GET')return deny(405,'Methode niet toegestaan');
+  if(request.method!=='GET')return deny(405,translate('nl','account.socialLists.method'));
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,translate('nl','account.socialLists.signInRequired'));
   const p=new URL(request.url).pathname;
@@ -763,7 +763,7 @@ async function accountSocialLists(request,env){
           const profile=await accountHome(env,entry.recipient_id).getProfile();
           result.push({memory_id:info.storyId,
             recipient_account_id:entry.recipient_id,
-            recipient_name:profile?.displayName||'een gebruiker'});
+            recipient_name:profile?.displayName||translate('nl','account.socialLists.recipientFallback')});
         }
       }
     }
@@ -772,12 +772,12 @@ async function accountSocialLists(request,env){
 }
 async function revokeAccountShare(request,env,shareHash){
   if(request.method!=='POST'&&request.method!=='DELETE')
-    return deny(405,'Methode niet toegestaan');
-  if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
+    return deny(405,translate('nl','account.revokeShare.method'));
+  if(!sameOrigin(request))return deny(403,translate('nl','account.revokeShare.origin'));
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,translate('nl','account.revokeShare.signInRequired'));
   const home=accountHome(env,actor.id),storyId=await home.socialShareStory(shareHash);
-  if(!storyId)return deny(404,'Deze deellink is niet van dit account');
+  if(!storyId)return deny(404,translate('nl','account.revokeShare.owner'));
   const result=await socialMemoryHome(env,storyId).revokeShare(actor.id,shareHash);
   return json(result,result.ok?200:404);
 }
@@ -785,16 +785,16 @@ async function revokeAccountShare(request,env,shareHash){
 // photos/stories. Creating cross-device access remains deliberately gated
 // until its actual recipient media flow can be proven end-to-end.
 async function revokeAccountGrant(request,env,storyId,recipientId){
-  if(request.method!=='POST')return deny(405,'Methode niet toegestaan');
-  if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
+  if(request.method!=='POST')return deny(405,translate('nl','account.revokeGrant.method'));
+  if(!sameOrigin(request))return deny(403,translate('nl','account.revokeGrant.origin'));
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,translate('nl','account.revokeGrant.signInRequired'));
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipientId||''))
-    return deny(400,'Ongeldige ontvanger');
+    return deny(400,translate('nl','account.revokeGrant.recipient'));
   const ids=await accountHome(env,actor.id).socialStoryIds();
-  if(!ids.includes(storyId))return deny(404,'Deze herinnering hoort niet bij dit account');
+  if(!ids.includes(storyId))return deny(404,translate('nl','account.revokeGrant.owner'));
   if(Number(request.headers.get('content-length')||0)>4096)
-    return deny(413,'Aanvraag te groot');
+    return deny(413,translate('nl','account.revokeGrant.size'));
   // The original approved menu posts {} and puts the recipient in the path.
   // No new grant or cloud media is created by this revocation.
   const result=await socialMemoryHome(env,storyId).revokeGrant(actor.id,recipientId);

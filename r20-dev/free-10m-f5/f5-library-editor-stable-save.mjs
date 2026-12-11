@@ -350,7 +350,7 @@ export function installStorageSafeDraftWrites(html){
  exact(previous,String.raw`let taleraRetirement=null;
 const taleraPendingDraftOriginals=new Map();
 let taleraStorageRetryNeeded=false;
-const taleraDraftCopy=(key,fallback,args)=>window.TaleraI18n?.t?.(key,args)||fallback;
+const taleraDraftCopy=(key,fallback,args)=>window.TaleraI18n?.t?.(key,args)??fallback;
 function taleraDraftStatus(key,fallback){const node=$('draft');if(!node)return;const i18n=window.TaleraI18n;if(typeof i18n?.setText==='function')i18n.setText(node,key);else node.textContent=fallback}
 function taleraDraftPendingText(){
  return taleraDraftCopy('core.tell.storagePending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');

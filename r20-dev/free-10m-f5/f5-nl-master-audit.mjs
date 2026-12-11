@@ -71,6 +71,7 @@ function audit(files){
  const storageContextKeys=["core.tell.storageRetryButton","core.tell.storageVoiceRetryButton","core.tell.storageImportPending","core.tell.storageImportFull","core.tell.storageRetryPending","core.tell.storageRetryFull"];
  counts.storageIndependentContexts=storageContextKeys.length;
  for(const key of storageContextKeys)if(!Object.hasOwn(nl,key)||!storage.includes(key))errors.push('Opslagcontext ontbreekt: '+key);
+ counts.focusTodayInitial=positions['/present'].filter(row=>row[4]==='core.present.focusToday').length;
  const open={
    legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),

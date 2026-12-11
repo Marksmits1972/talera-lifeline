@@ -217,6 +217,7 @@ const positions={
   ]
  ],
  "/present": [
+  ["text","<div class=\"focus\" id=\"focusText\">","vandaag","present.today","core.present.focusToday"],
   [
    "aria-label",
    "<section class=\"timeline\" id=\"surface\" aria-label=\"TALERA levenslijn\">",

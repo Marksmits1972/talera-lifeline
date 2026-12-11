@@ -516,13 +516,31 @@ export function exposeCompleteMemoryDelete(html){
  const anchor=' details.append(box);';
  if(section.split(anchor).length!==2||html.includes('talera-delete-published-memory'))
   throw Error('TALERA_EDITOR_DELETE_UI_ANCHOR_DRIFT');
+ // Only the two previously shared error positions and the absent-title label
+ // use this generated snapshot. No separate editable dictionary; a blank Dutch
+ // master disables the corresponding copy in every language.
+ const copyKeys=['core.editor.deleteUnavailable','core.editor.deleteFailure','core.editor.failedEditFallbackTitle'];
+ const copyPacks=Object.fromEntries(Object.entries(languageCatalog).map(([lang,pack])=>[lang,Object.fromEntries(copyKeys.map(key=>{
+  const master=languageCatalog.nl[key];
+  if(typeof master!=='string')throw Error('TALERA_DELETE_LANGUAGE_MASTER_MISSING '+key);
+  return [key,master.trim()?(pack[key]??languageCatalog.en[key]??master):''];
+ }))]));
  const action=String.raw`
+ // Central text lookup for the separate error positions. Preserve the
+ // pre-engine path using the same Dutch-anchored generated language subset.
+ const taleraDeleteCopyPacks=${JSON.stringify(copyPacks).replace(/</g,'\\u003c')};
+ const taleraDeleteCopy=(key,params={})=>{
+  const api=window.TaleraI18n;
+  if(api?.t)return api.t(key,params);
+  const lang=String(document.documentElement.lang||'nl').slice(0,2);
+  return (taleraDeleteCopyPacks[lang]?.[key]??taleraDeleteCopyPacks.en[key]??'').replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(whole,name)=>Object.hasOwn(params,name)?String(params[name]):whole);
+ };
  // The same existing menu is available on a failed explicit edit load.
  function taleraMountPublishedDelete(id,box,isCurrent,fallback=false){
   if(typeof id!=='string'||!/^local-[a-z0-9-]+$/i.test(id)||!isCurrent())return;
   const requested=new URLSearchParams(location.search).get('edit');
   if(requested&&requested!==id)return;
-  const strings=${JSON.stringify(Object.fromEntries(Object.entries(languageCatalog).map(([l,p])=>[l,[p['core.editor.deleteButton'],p['core.editor.deleteConfirm'],p['core.editor.deleteFailure']]])))};
+  const strings=${JSON.stringify(Object.fromEntries(Object.entries(languageCatalog).map(([l,p])=>[l,[p['core.editor.deleteButton'],p['core.editor.deleteConfirm']]])))};
   const lang=String(window.TaleraI18n?.language||document.documentElement.lang||'nl').slice(0,2);
   const labels=strings[lang]||strings.en;
   const optionsLabels=${JSON.stringify(Object.fromEntries(Object.entries(languageCatalog).map(([l,p])=>[l,p['core.editor.optionsAria']])))};
@@ -577,7 +595,7 @@ export function exposeCompleteMemoryDelete(html){
    closeMenu();
    const store=window.TaleraMemories,remove=window.__taleraV9FullDelete;
    if(typeof store?.get!=='function'||typeof remove!=='function'){
-    window.alert(labels[2]);return;
+    window.alert(taleraDeleteCopy('core.editor.deleteUnavailable'));return;
    }
    busy=true;button.disabled=true;toggle.disabled=true;
    const work=button.closest('.work.talera-r16-editor');
@@ -592,7 +610,7 @@ export function exposeCompleteMemoryDelete(html){
     if(await store.get(id))throw Error('TALERA_DELETE_READBACK_FAILED');
     // Leave the deleted draft/editor route, not the original presentation.
     location.replace('/mijn-leven');
-   }catch(_){window.alert(labels[2]);}
+   }catch(_){window.alert(taleraDeleteCopy('core.editor.deleteFailure'));}
    finally{
     if(locked&&work)work.inert=false;
     busy=false;button.disabled=false;toggle.disabled=false;
@@ -642,7 +660,12 @@ export function exposeCompleteMemoryDelete(html){
     host=document.createElement('div');host.className='talera-failed-edit-delete';
     host.style.cssText='margin:12px 0;padding:12px;border:1px solid #dbe4ef;border-radius:12px;';
     const note=document.createElement('div');
-    note.textContent=(row.title||'Herinnering')+' · '+(row.date||'');
+    if(row.title){
+     note.setAttribute('data-talera-explicit-language','');
+     note.textContent=row.title+' · '+(row.date||'');
+    }else if(window.TaleraI18n?.setText){
+     window.TaleraI18n.setText(note,'core.editor.failedEditFallbackTitle',{date:row.date||''});
+    }else note.textContent=taleraDeleteCopy('core.editor.failedEditFallbackTitle',{date:row.date||''});
     note.style.cssText='font-weight:600;overflow-wrap:anywhere;';
     host.append(note);
     error.after(host);

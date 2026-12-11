@@ -24,6 +24,27 @@ try{
     await page.setContent(html);
     if(requireExplicit)assert.doesNotMatch(engine,/\b(?:sourceToKey|lookup|translateDate)\s*(?:\(|\.|=)/,'BUILT_RUNTIME_NOT_EXPLICIT_ONLY');
     const strictEngine=requireExplicit?engine:explicitOnlyRuntime(engine);
+    // Exercise disabled master locations in the actual compiled core engine.
+    const disabledEngine=strictEngine.replace(/const PACKS=([^\n]+);/,(_,raw)=>{
+     const packs=JSON.parse(raw);
+     assert.ok(packs.nl['common.back']);
+     packs.nl['common.back']='';
+     return 'const PACKS='+JSON.stringify(packs).replace(/</g,'\\u003c')+';';
+    });
+    const disabledPage=await browser.newPage({locale:'nl-NL'});
+    try{
+     await disabledPage.route('**/*',r=>r.abort());
+     await disabledPage.setContent(html);
+     await disabledPage.addScriptTag({content:disabledEngine});
+     const disabled=await disabledPage.evaluate(()=>{
+      const api=window.TaleraI18n,button=document.getElementById('button');
+      return api.supported.map(lang=>{
+       api.setLanguage(lang);
+       return {lang,text:button.textContent,aria:button.getAttribute('aria-label'),value:api.t('common.back'),personal:document.getElementById('personal').textContent};
+      });
+     });
+     for(const row of disabled)assert.deepEqual(row,{lang:row.lang,text:'',aria:'',value:'',personal:'Terug'},route+' '+variant+' disabled master');
+    }finally{await disabledPage.close()}
     await page.addScriptTag({content:strictEngine});
     const checked=await page.evaluate(()=>{
      const api=window.TaleraI18n,el=id=>document.getElementById(id);

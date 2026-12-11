@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 import {languageCatalog} from './f5-language-catalog.mjs';
+import {legacySourceEntries} from './f5-core-language-build.mjs';
 import {chooseLanguage,translate,languageBootstrap} from './f5-language.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {passwordResetPage} from './f5-password-reset-page.mjs';
@@ -16,6 +17,17 @@ import {rewriteWelcomeLink} from './f5-domain-links.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {keepOnlyFunctionalFreeMenu,removeInactiveDisplayMenu,removeInactiveAccessibilityMenu,connectExistingStorageBackup,secureAccountMenuTransitions,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 const langs=['nl','en','de','fr','es'];
+test('legacy source recognition is not derived from editable Dutch translation text',()=>{
+ const source=new Map(legacySourceEntries());
+ assert.equal(source.get('Terug'),'common.back');
+ assert.equal(source.get('Pauze'),'tell.pause');
+ const old=languageCatalog.nl['common.back'];
+ try{
+  languageCatalog.nl['common.back']='Een gewijzigde Nederlandse knoptekst';
+  assert.equal(new Map(legacySourceEntries()).get('Terug'),'common.back');
+  assert.equal(new Map(legacySourceEntries()).has('Een gewijzigde Nederlandse knoptekst'),false);
+ }finally{languageCatalog.nl['common.back']=old}
+});
 const fields=x=>[...String(x).matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)].map(m=>m[1]).sort();
 test('five complete central dictionaries preserve placeholders and independent contexts',()=>{
  const keys=Object.keys(languageCatalog.nl).sort();
@@ -116,6 +128,8 @@ test('specific menu texts are compiled from the exact original, never from perso
  new vm.Script(output);
  assert.throws(()=>localizeApprovedMenu(approved+' '),/TALERA_MENU_LANGUAGE_SOURCE_DRIFT/);
  assert.ok(output.includes('dataset.taleraExplicitLanguage'));
+ assert.ok(output.includes("t('menu.tv.settingsEntry')"));
+ assert.ok(!output.includes('const menuLabels='));
  assert.ok(!output.includes("label.textContent.trim()==="));
  assert.ok(output.includes("date.toLocaleDateString(window.TaleraI18n.locale)"));
  assert.ok(output.includes('menu.password.login.show')&&output.includes('menu.password.registration.show')&&output.includes('menu.password.repeat.show'));
@@ -158,6 +172,67 @@ test('whole contextual phrases, singular and plural stay independently editable 
  for(const lang of langs)for(const key of ['backup.status.reviewOne','backup.status.reviewMany','backup.status.restoredOne','backup.status.restoredMany']){
   assert.ok(!/\(en\)|\(s\)/.test(translate(lang,key,params)));
  }
+});
+test('compiled audio status and accessible labels use independent keys for every state',()=>{
+ const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/present'],'utf8');
+ const start=html.indexOf('function setUi(){'),end=html.indexOf('function cancelAutoStart()',start);
+ assert.ok(start>=0&&end>start,'Original audio UI source');
+ const code=html.slice(start,end);
+ const cases=[[{"loading":true},"core.present.audioLoadingLabel","core.present.audioLoadingAria"],[{"paused":false},"core.present.audioPaused","core.present.audioPausedAria"],[{"loadFailed":true},"core.present.playRetry","core.present.audioRetryAria"],[{"autoBlocked":true},"core.present.audioTapLabel","core.present.audioTapAria"],[{"currentTime":3},"core.present.audioResumeLabel","core.present.audioResumeAria"],[{},"core.present.audioListenLabel","core.present.audioListenAria"]];
+ for(const [state,label,aria] of cases){
+  const found={};
+  const context={window:{TaleraI18n:{setText:(_,k)=>found.label=k,setTextAttribute:(_,attr,k)=>found[attr]=k}},
+   audio:{paused:true,ended:false,currentTime:0,...state},audioLabel:{},
+   audioButton:{classList:{toggle(){}},querySelector:()=>null},loading:!!state.loading,loadFailed:!!state.loadFailed,autoBlocked:!!state.autoBlocked};
+  vm.runInNewContext(code+'\nsetUi();',context);
+  assert.equal(found.label,label);assert.equal(found['aria-label'],aria);
+  assert.ok(languageCatalog.nl[label]&&languageCatalog.nl[aria]);
+ }
+ assert.ok(html.includes("setText(focusText,'core.present.focusToday')"));
+ const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
+ assert.ok(home.includes("setText(badge,'core.home.exampleCardBadge')"));
+});
+test('late Home and Present controls retain independent text keys on generated pages',()=>{
+ const rows={"/mijn-leven":[["html","bold.textContent='Jouw verhaal begint hier.'","window.TaleraI18n.setText(bold,'core.home.emptyMemoriesHeading')","core.home.emptyMemoriesHeading","Jouw verhaal begint hier.","tell.storyStarts"],["html","n.append(bold,document.createTextNode('Voeg je eerste herinnering toe.'));","const emptyInstruction=document.createElement('span');window.TaleraI18n.setText(emptyInstruction,'core.home.emptyMemoriesInstruction');n.append(bold,emptyInstruction);","core.home.emptyMemoriesInstruction","Voeg je eerste herinnering toe."],["version","btn.textContent='Nu vernieuwen'","window.TaleraI18n.setText(btn,'core.home.versionReloadButton')","core.home.versionReloadButton","Nu vernieuwen"],["version","btn.textContent='Controleer appversie'","window.TaleraI18n.setText(btn,'core.home.versionCheckButton')","core.home.versionCheckButton","Controleer appversie"],["version","close.setAttribute('aria-label','Sluiten')","window.TaleraI18n.setTextAttribute(close,'aria-label','core.home.versionCloseAria')","core.home.versionCloseAria","Sluiten","common.close"]],"/present":[["html","liveBadge.textContent='mijn herinnering'","window.TaleraI18n.setText(liveBadge,'core.present.activeOwnBadge')","core.present.activeOwnBadge","mijn herinnering","present.myMemory"],["html","div.setAttribute('aria-label','Acties bij de herinnering')","window.TaleraI18n.setTextAttribute(div,'aria-label','core.present.storyActionsAria')","core.present.storyActionsAria","Acties bij de herinnering"],["html","share.textContent='↗  Delen'","window.TaleraI18n.setText(share,'core.present.storyShareButton')","core.present.storyShareButton","↗  Delen"],["html","share.setAttribute('aria-label','Deel deze herinnering')","window.TaleraI18n.setTextAttribute(share,'aria-label','core.present.storyShareAria')","core.present.storyShareAria","Deel deze herinnering","present.shareMemory"],["version","btn.textContent='Nu vernieuwen'","window.TaleraI18n.setText(btn,'core.present.versionReloadButton')","core.present.versionReloadButton","Nu vernieuwen"],["version","btn.textContent='Controleer appversie'","window.TaleraI18n.setText(btn,'core.present.versionCheckButton')","core.present.versionCheckButton","Controleer appversie"],["version","close.setAttribute('aria-label','Sluiten')","window.TaleraI18n.setTextAttribute(close,'aria-label','core.present.versionCloseAria')","core.present.versionCloseAria","Sluiten","common.close"]]};
+ for(const pages of [referencePages,guestPages])for(const [route,entries] of Object.entries(rows)){
+  const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+pages[route],'utf8');
+  for(const [scope,before,after,key,expected] of entries){
+   assert.ok(html.includes(after),route+' '+key);
+   assert.equal(languageCatalog.nl[key],expected);
+  }
+ }
+});
+test('editor input hints and dialog accessibility labels each have a separate key',()=>{
+ const rows=[["html","title.placeholder='Bedenk een titel…'","window.TaleraI18n.setTextAttribute(title,'placeholder','core.tell.editorPosition.optionalTitlePlaceholder')","core.tell.editorPosition.optionalTitlePlaceholder","Bedenk een titel…"],["html","title.setAttribute('aria-label','Titel van je herinnering, optioneel')","window.TaleraI18n.setTextAttribute(title,'aria-label','core.tell.editorPosition.optionalTitleAria')","core.tell.editorPosition.optionalTitleAria","Titel van je herinnering, optioneel"],["html","$('title').setAttribute('aria-label','Titel van deze herinnering')","window.TaleraI18n.setTextAttribute($('title'),'aria-label','core.tell.editorPosition.workTitleAria')","core.tell.editorPosition.workTitleAria","Titel van deze herinnering"],["html","title.setAttribute('aria-label','Titel van je herinnering, tik om te wijzigen')","window.TaleraI18n.setTextAttribute(title,'aria-label','core.tell.editorPosition.editableTitleAria')","core.tell.editorPosition.editableTitleAria","Titel van je herinnering, tik om te wijzigen","tell.storyTitle"],["html","dateToggle.setAttribute('aria-label','Datum van je herinnering aanpassen')","window.TaleraI18n.setTextAttribute(dateToggle,'aria-label','core.tell.editorPosition.dateToggleAria')","core.tell.editorPosition.dateToggleAria","Datum van je herinnering aanpassen","tell.changeDateAria"],["html","add.setAttribute('aria-label','Foto of video toevoegen')","window.TaleraI18n.setTextAttribute(add,'aria-label','core.tell.editorPosition.addMediaAria')","core.tell.editorPosition.addMediaAria","Foto of video toevoegen"],["html","tiles.setAttribute('aria-label','Beelden van deze herinnering. Houd vast om te verslepen.')","window.TaleraI18n.setTextAttribute(tiles,'aria-label','core.tell.editorPosition.mediaTilesAria')","core.tell.editorPosition.mediaTilesAria","Beelden van deze herinnering. Houd vast om te verslepen."],["html","dialog.setAttribute('aria-label','Dubbele foto’s gevonden')","window.TaleraI18n.setTextAttribute(dialog,'aria-label','core.tell.editorPosition.duplicatesDialogAria')","core.tell.editorPosition.duplicatesDialogAria","Dubbele foto’s gevonden"],["html","dlg.setAttribute('aria-label','Herinnering verwijderen')","window.TaleraI18n.setTextAttribute(dlg,'aria-label','core.tell.editorPosition.deleteDialogAria')","core.tell.editorPosition.deleteDialogAria","Herinnering verwijderen","present.deleteMemory"],["html","sheet.setAttribute('aria-label','Is je herinnering zo goed?')","window.TaleraI18n.setTextAttribute(sheet,'aria-label','core.tell.editorPosition.reviewDialogAria')","core.tell.editorPosition.reviewDialogAria","Is je herinnering zo goed?"]];
+ for(const pages of [referencePages,guestPages]){
+  const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+pages['/tell'],'utf8');
+  for(const [scope,before,after,key,expected] of rows){
+   assert.ok(html.includes(after),key);
+   assert.equal(languageCatalog.nl[key],expected);
+  }
+ }
+});
+test('Home navigation and desktop presentation use independent position keys',()=>{
+ const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
+ for(const [id,key] of [['navMine','core.home.mineNavText'],['navShared','core.home.sharedNavText'],['navNotifications','core.home.notificationsNavText'],['talera-desktop-present-link','core.home.desktopPresentationLink']]){
+  const tag=new RegExp('<a\\b[^>]*id="'+id+'"[^>]*>').exec(home)?.[0];
+  assert.ok(tag?.includes('data-i18n="'+key+'"'),id);
+  assert.ok(languageCatalog.nl[key],key);
+ }
+ const present=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/present'],'utf8');
+ assert.ok(present.includes('data-i18n="core.present.presentationTab"'));
+ assert.ok(!present.includes('data-i18n="core.home.desktopPresentationLink"'));
+});
+test('compiled tag editor protects custom words and binds canonical tag labels',()=>{
+ for(const pages of [referencePages,guestPages]){
+  const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+pages['/tell'],'utf8');
+  assert.ok(html.includes('class="talera-tags-selected" data-talera-explicit-language'));
+  assert.ok(html.includes("if(key)set(b,key);else{b.setAttribute('data-talera-explicit-language','');b.textContent=tag}"));
+  assert.ok(html.includes("mode==='select'?'core.tell.memoryFirst.tagsDialogHeading'"));
+  assert.ok(html.includes("message('core.tell.memoryFirst.tagsSaveError')"));
+ }
+ assert.equal(languageCatalog.nl['core.tell.memoryFirst.tagsDialogHeading'],languageCatalog.nl['core.tell.memoryFirst.tags']);
+ assert.equal(languageCatalog.nl['core.tell.memoryFirst.tagsSaveError'],languageCatalog.nl['tag.saveFailure']);
 });
 test('same core translated element preserves whole phrase, parameters and live language switch',()=>{
  const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');

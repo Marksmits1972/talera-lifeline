@@ -26,7 +26,7 @@ export const desktopMenuRules = `
   }
 `;
 // An explicit native link to the existing presentation overview, not a new route.
-export const desktopPresentationLink = '<a id="talera-desktop-present-link" href="/present" data-i18n="core.present.presentationTab" style="display:none">Presentatie</a>';
+export const desktopPresentationLink = '<a id="talera-desktop-present-link" href="/present" data-i18n="core.home.desktopPresentationLink" style="display:none">Presentatie</a>';
 export const desktopHomeStyle = `<style id="talera-f5-desktop-home-layout">
 @media ${DESKTOP_HOME_MEDIA} {
   ${desktopMenuRules}

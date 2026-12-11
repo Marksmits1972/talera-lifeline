@@ -5,7 +5,7 @@ const original = '<html><head><title>TALERA</title></head><body><img id="heroIma
 const result = installDesktopHomeLayout(original, '/mijn-leven');
 assert.equal(result.replace(desktopHomeStyle,'').replace(desktopPresentationLink,''), original, 'Only the desktop style and explicit native link may be added');
 assert.ok(desktopHomeStyle.includes('@media '+DESKTOP_HOME_MEDIA));
-assert.ok(desktopPresentationLink.includes('href="/present"')&&desktopPresentationLink.includes('data-i18n="core.present.presentationTab"'));
+assert.ok(desktopPresentationLink.includes('href="/present"')&&desktopPresentationLink.includes('data-i18n="core.home.desktopPresentationLink"'));
 assert.ok(desktopPresentationLink.includes('style="display:none"'),'Default mobile visibility remains hidden');
 assert.equal(result.split(desktopPresentationLink).length,2);
 assert.ok(desktopHomeStyle.includes('body[data-tab="mine"] #sheetBody #talera-desktop-present-link'));

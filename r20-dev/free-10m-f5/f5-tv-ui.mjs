@@ -2,14 +2,16 @@ import {openTvPresentationReceiver,openTvPresentationController} from './f5-tv-s
 import {drawTvPairingQR,readTvPairingPayload} from './f5-transfer-qr.mjs';
 import {pairingScanner} from './f5-transfer-scan.mjs';
 
-const words={
- nl:['Presenteren op TV','Open op je televisie','Scan de QR-code','Vergelijk de code op beide schermen en bevestig','Verbinden','Verbonden. Kies een herinnering op je telefoon.','Stoppen','Opnieuw proberen','Geen verbinding. Controleer of beide apparaten op dezelfde wifi zitten.','Bevestigen','Vorige foto','Volgende foto','Pauzeren','Hervatten','Sluiten','Open TALERA op je telefoon','De televisie kan de presentatie nog niet openen.','De herinnering is ontvangen, maar nog niet geopend.','De foto wordt nog niet ontvangen.','De foto kan niet worden geopend.','De foto is ontvangen, maar nog niet zichtbaar.'],
- en:['Present on TV','Open on your television','Scan the QR code','Compare the code on both screens and confirm','Connect','Connected. Choose a memory on your phone.','Stop','Try again','Connection unavailable. Check that both devices use the same Wi-Fi.','Confirm','Previous photo','Next photo','Pause','Resume','Close','Open TALERA on your phone','The TV has not opened the presentation yet.','The memory was received but has not opened yet.','The photo has not been received yet.','The photo could not be opened.','The photo was received but is not visible yet.'],
- de:['Auf dem TV präsentieren','Auf dem Fernseher öffnen','QR-Code scannen','Code auf beiden Bildschirmen vergleichen und bestätigen','Verbinden','Verbunden. Wähle eine Erinnerung auf dem Telefon.','Beenden','Erneut versuchen','Keine Verbindung. Prüfe, ob beide Geräte im selben WLAN sind.','Bestätigen','Vorheriges Foto','Nächstes Foto','Pause','Fortsetzen','Schließen','TALERA auf dem Telefon öffnen','Der Fernseher konnte die Präsentation noch nicht öffnen.','Die Erinnerung wurde empfangen, aber noch nicht geöffnet.','Das Foto wurde noch nicht empfangen.','Das Foto kann nicht geöffnet werden.','Das Foto wurde empfangen, ist aber noch nicht sichtbar.'],
- fr:['Présenter sur la TV','Ouvrir sur le téléviseur','Scanner le QR code','Comparer le code sur les deux écrans et confirmer','Connecter','Connecté. Choisis un souvenir sur le téléphone.','Arrêter','Réessayer','Connexion indisponible. Vérifie que les deux appareils utilisent le même Wi-Fi.','Confirmer','Photo précédente','Photo suivante','Pause','Reprendre','Fermer','Ouvrir TALERA sur le téléphone','Le téléviseur ne peut pas encore ouvrir la présentation.','Le souvenir a été reçu, mais pas encore ouvert.','La photo n’a pas encore été reçue.','La photo ne peut pas être ouverte.','La photo a été reçue, mais n’est pas encore visible.'],
- es:['Presentar en TV','Abrir en el televisor','Escanear el código QR','Compara el código en ambas pantallas y confirma','Conectar','Conectado. Elige un recuerdo en el teléfono.','Detener','Reintentar','No hay conexión. Comprueba que ambos dispositivos usan la misma red wifi.','Confirmar','Foto anterior','Foto siguiente','Pausar','Reanudar','Cerrar','Abre TALERA en el teléfono','El televisor aún no puede abrir la presentación.','El recuerdo se ha recibido, pero aún no se ha abierto.','La foto aún no se ha recibido.','No se puede abrir la foto.','La foto se ha recibido, pero aún no es visible.']
+import {languageCatalog} from './f5-language-catalog.mjs';
+const labels=()=>{
+ const language=(window.TaleraI18n?.language||navigator.language||'en').slice(0,2);
+ const pack=languageCatalog[language]||languageCatalog.en;
+ return (key,params={})=>{
+  const value=pack[key]??languageCatalog.en[key];
+  if(typeof value!=='string')throw Error('TALERA_MISSING_LANGUAGE_KEY: '+key);
+  return value.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(whole,name)=>Object.hasOwn(params,name)?String(params[name]):whole);
+ };
 };
-const labels=()=>words[(window.TaleraI18n?.language||navigator.language||'en').slice(0,2)]||words.en;
 const el=(tag,text)=>{const a=document.createElement(tag);if(text!==undefined)a.textContent=text;return a};
 const button=(text,action)=>{const b=el('button',text);b.type='button';b.addEventListener('click',action);return b};
 const by=id=>document.getElementById(id);
@@ -60,7 +62,7 @@ function receiverUi(){
   // priming; the unchanged existing media-surface gesture recovery can act.
   return {url,done:Promise.race([play,new Promise(resolve=>{timer=setTimeout(resolve,1500)})]).catch(()=>{}).finally(()=>clearTimeout(timer))};
  }
- const reset=(message=t[15])=>{library=null;confirmation=null;clearFrame();retireAudible();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
+ const reset=(message=t('tv.receiver.waitStatus'))=>{library=null;confirmation=null;clearFrame();retireAudible();canvas.hidden=code.hidden=confirm.hidden=stop.hidden=true;start.hidden=false;status.textContent=message};
  // Only this one currently attached presentation iframe gets the active
  // read-only projection. A standalone visit has no authorized library.
  Object.defineProperty(window,'__taleraTvTakeLibrary',{value:caller=>session?.approved&&frame?.contentWindow===caller&&library?library:null});
@@ -108,7 +110,7 @@ function receiverUi(){
     photoNotice.style.cssText='position:fixed;z-index:2;left:8%;right:8%;bottom:64px;margin:0;padding:16px;background:#102d49;color:white;border-radius:12px;text-align:center;pointer-events:none';
     stage.append(photoNotice);
    }
-   photoNotice.textContent=t[problem]+' (TV-'+(problem-15)+')';
+   photoNotice.textContent=t(({16:'tv.receiver.presentationNotOpen',17:'tv.receiver.memoryNotOpen',18:'tv.receiver.photoNotReceived',19:'tv.receiver.photoCannotOpen',20:'tv.receiver.photoNotVisible'})[problem])+' (TV-'+(problem-15)+')';
   },500);
  }
  const render=row=>{
@@ -139,20 +141,20 @@ function receiverUi(){
   }catch{}
  }
  const disconnect=()=>{epoch++;const old=session;session=null;old?.close();reset()};
- start.textContent=t[4];confirm.textContent=t[9];stop.textContent=t[6];status.textContent=t[15];
+ start.textContent=t('tv.receiver.connectButton');confirm.textContent=t('tv.receiver.confirmButton');stop.textContent=t('tv.receiver.stopButton');status.textContent=t('tv.receiver.waitStatus');
  start.addEventListener('click',async()=>{
-  disconnect();const run=epoch;start.hidden=true;status.textContent=t[4]+'…';stop.hidden=false;
+  disconnect();const run=epoch;start.hidden=true;status.textContent=t('tv.receiver.connectingStatus');stop.hidden=false;
   try{
    const next=await openTvPresentationReceiver({
-    onInvitation:x=>{if(run!==epoch){x.close();return}drawTvPairingQR(canvas,x.claim);canvas.hidden=false;status.textContent=t[15]},
-    onVerification:(value,approve)=>{if(run!==epoch)return;canvas.hidden=true;code.textContent=value;code.hidden=confirm.hidden=false;status.textContent=t[3];confirmation=approve},
-    onReady:lib=>{if(run!==epoch)return;library=lib;canvas.hidden=code.hidden=confirm.hidden=true;status.textContent=t[5]},
+    onInvitation:x=>{if(run!==epoch){x.close();return}drawTvPairingQR(canvas,x.claim);canvas.hidden=false;status.textContent=t('tv.receiver.waitStatus')},
+    onVerification:(value,approve)=>{if(run!==epoch)return;canvas.hidden=true;code.textContent=value;code.hidden=confirm.hidden=false;status.textContent=t('tv.receiver.verificationStatus');confirmation=approve},
+    onReady:lib=>{if(run!==epoch)return;library=lib;canvas.hidden=code.hidden=confirm.hidden=true;status.textContent=t('tv.receiver.connectedStatus')},
     onSelection:row=>{if(run===epoch)render(row)},onClear:()=>{if(run===epoch)clearFrame()},
     onCommand:name=>{if(run===epoch)command(name)},
-    onClosed:()=>{if(run===epoch){session=null;reset(t[8])}}
+    onClosed:()=>{if(run===epoch){session=null;reset(t('tv.receiver.connectionError'))}}
    });
    if(run!==epoch)next.close();else session=next;
-  }catch{if(run===epoch)reset(t[8])}
+  }catch{if(run===epoch)reset(t('tv.receiver.connectionError'))}
  });
  confirm.addEventListener('click',()=>{
   if(!confirmation)return;
@@ -187,8 +189,8 @@ function controllerUi(){
  const showBar=()=>{
   const t=labels();overlay?.remove();overlay=null;bar=el('div');bar.id='talera-tv-controller-bar';
   bar.style.cssText='position:fixed;z-index:2147482000;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:#102d49;color:white;border-radius:12px';
-  for(const [label,name] of [[t[10],'previous-frame'],[t[11],'next-frame'],[t[12],'pause'],[t[13],'resume']])bar.append(button(label,()=>send(name)));
-  bar.append(button(t[6],disconnect));document.body.append(bar);
+  for(const [label,name] of [[t('tv.controller.previousButton'),'previous-frame'],[t('tv.controller.nextButton'),'next-frame'],[t('tv.controller.pauseButton'),'pause'],[t('tv.controller.resumeButton'),'resume']])bar.append(button(label,()=>send(name)));
+  bar.append(button(t('tv.controller.stopButton'),disconnect));document.body.append(bar);
  };
  function open(){
   disconnect();owner=account();if(!owner||!window.TaleraLibrary)return;
@@ -196,26 +198,26 @@ function controllerUi(){
   overlay=el('section');overlay.id='talera-tv-controller';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');
   overlay.style.cssText='position:fixed;inset:0;z-index:2147482001;background:#102d49ed;color:white;display:grid;place-items:center;padding:16px';
   const panel=el('div');panel.style.cssText='width:min(100%,420px);text-align:center;max-height:90vh;overflow:auto';
-  const heading=el('h2',t[0]),hint=el('p',t[1]),address=el('p','talera.app/tv'),status=el('p',''),video=el('video');
+  const heading=el('h2',t('tv.controller.heading')),hint=el('p',t('tv.controller.instructions')),address=el('p','talera.app/tv'),status=el('p',''),video=el('video');
   status.setAttribute('role','status');video.hidden=true;video.playsInline=true;video.muted=true;video.style.cssText='width:100%;max-height:45vh;object-fit:contain';
-  const approve=button(t[9],()=>{});approve.hidden=true;
-  const scan=button(t[2],()=>scanner.start());
-  scanner=pairingScanner({video,readCode:readTvPairingPayload,translate:()=>t[8],report:message=>status.textContent=message,
+  const approve=button(t('tv.controller.confirmButton'),()=>{});approve.hidden=true;
+  const scan=button(t('tv.controller.scanButton'),()=>scanner.start());
+  scanner=pairingScanner({video,readCode:readTvPairingPayload,translate:()=>t('tv.controller.scanError'),report:message=>status.textContent=message,
    onCode:async qr=>{
-    if(run!==epoch)return;scan.hidden=true;status.textContent=t[4]+'…';
+    if(run!==epoch)return;scan.hidden=true;status.textContent=t('tv.controller.connectingStatus');
     try{
      const next=await openTvPresentationController(qr,{library:window.TaleraLibrary,isCurrent:current,
-      onVerification:(value,confirm)=>{if(run!==epoch)return;status.textContent=t[3]+' — '+value;approve.hidden=false;approve.onclick=()=>{approve.hidden=true;confirm()}},
+      onVerification:(value,confirm)=>{if(run!==epoch)return;status.textContent=t('tv.controller.verificationStatus',{code:value});approve.hidden=false;approve.onclick=()=>{approve.hidden=true;confirm()}},
       onReady:()=>{if(run!==epoch||!current())return;autoPaused=true;window.__taleraFreePauseForShare?.(true);showBar();timer=setInterval(sync,200);sync()},
       onClosed:()=>{if(run===epoch)disconnect()}
      });
      if(run!==epoch)next.close();else session=next;
-    }catch{if(run===epoch){status.textContent=t[8];scan.hidden=false}}
+    }catch{if(run===epoch){status.textContent=t('tv.controller.connectionError');scan.hidden=false}}
    }
   });
-  panel.append(heading,hint,address,status,video,scan,approve,button(t[14],disconnect));overlay.append(panel);document.body.append(overlay);
+  panel.append(heading,hint,address,status,video,scan,approve,button(t('tv.controller.closeButton'),disconnect));overlay.append(panel);document.body.append(overlay);
  }
- window.__taleraTvMenuText=()=>labels()[0];
+ window.__taleraTvMenuText=()=>labels()('tv.controller.menuHeading');
  window.__taleraTvControllerOpen=open;
  document.dispatchEvent(new Event('talera:tv-controller-ready'));
  window.addEventListener('pagehide',disconnect);

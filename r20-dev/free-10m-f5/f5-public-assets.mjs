@@ -7,11 +7,11 @@ import {createRequire} from 'node:module';
 import {PREVIEW_SIZE,PREVIEW_LIMIT,validCompactJPEG,sanitizeCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {installCharacteristicSearchHome,installCharacteristicSearchPresentation} from './f5-topic-search.mjs';
 import {localizeEmbeddedPlayer} from './f5-embed-language-build.mjs';
-import {centralizeCoreLanguage} from './f5-core-language-build.mjs';
+import {centralizeCoreLanguage,localizeLateTextPositions} from './f5-core-language-build.mjs';
 import {installMemoryLocationStore,installMemoryLocationEditor,memoryLocationSharedSource,memoryLocationCountryCodes} from './f5-memory-location-build.mjs';
 import {localizeApprovedMenu} from './f5-menu-language-build.mjs';
 import {installInternalPresentation} from './f5-internal-presentation-build.mjs';
-import {TV_MODULE_NAMES,installTvMenu} from './f5-tv-page.mjs';
+import {TV_MODULE_NAMES,installTvMenu,tvLanguageModule} from './f5-tv-page.mjs';
 import {installVoiceOrb} from './f5-voice-orb-build.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {installInternalSend} from './f5-internal-share-build.mjs';
@@ -132,7 +132,10 @@ mkdirSync(path.join(publicDir,'__talera_free','f5scripts'),{recursive:true});
 // remain behind Worker-first gate. Never inject into approved TALERA pages.
 const tvAssets=path.join(publicDir,'__talera_free','f5tv');
 mkdirSync(tvAssets,{recursive:true});
-for(const name of TV_MODULE_NAMES)copyFileSync(path.join(here,name),path.join(tvAssets,name));
+for(const name of TV_MODULE_NAMES){
+ if(name==='f5-language-catalog.mjs')writeFileSync(path.join(tvAssets,name),tvLanguageModule(),'utf8');
+ else copyFileSync(path.join(here,name),path.join(tvAssets,name));
+}
 const backupAssets=path.join(publicDir,'__talera_free','f5backup');
 mkdirSync(backupAssets,{recursive:true});
 for(const name of ['f5-portable-idb.mjs','f5-portable-archive.mjs','f5-library-persistence.mjs','f5-backup-controller.mjs','f5-transfer-controller.mjs','f5-transfer-library.mjs','f5-transfer-transport.mjs','f5-transfer-diagnostic.mjs','f5-transfer-qr.mjs','f5-transfer-scan.mjs','f5-transfer-jsqr.mjs']){
@@ -2309,6 +2312,7 @@ for(const [route,filename] of Object.entries(routes)){
  guest=localizeCore(guest,route);
  guest=improveExistingHomeSheet(guest,route);
  if(route==='/tell')guest=retireLegacyTellPrototype(installMemoryFirstEditor(guest,{authenticated:false}));
+ guest=localizeLateTextPositions(guest,route);
  const guestFile=sha(guest)+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',guestFile),guest,'utf8');
  guestPages[route]='/__talera_free/f5references/'+guestFile;
@@ -2405,6 +2409,7 @@ for(const [route,filename] of Object.entries(routes)){
  }
  if(route==='/tell')html=retireLegacyTellPrototype(html);
  if(route==='/present')html=installPresentationPhotoText(html);
+ html=localizeLateTextPositions(html,route);
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
  refs[route]='/__talera_free/f5references/'+file;

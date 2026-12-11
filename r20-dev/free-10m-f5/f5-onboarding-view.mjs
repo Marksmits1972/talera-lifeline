@@ -58,10 +58,16 @@ export function renderOnboardingStep(step,{termsRoute,privacyRoute,birthYearMax=
    action('onboarding.finish.firstMemory','first-memory',{style:'primary'})+
    action('onboarding.finish.browse','browse'):
    heading('onboarding.quality.title')+
-   '<form data-onboarding-form="quality"><label class="switch"><input type="radio" name="profile" value="maximum" checked>'+
-   text('onboarding.quality.maximum')+'</label><label class="switch"><input type="radio" name="profile" value="compact">'+
-   text('onboarding.quality.compact')+'</label><p>'+text('onboarding.quality.keepOriginals')+'</p>'+
-   '<p>'+text('onboarding.quality.tv')+'</p>'+
+   '<form data-onboarding-form="quality"><label class="switch onboarding-quality-card">'+
+   '<input type="radio" name="profile" value="maximum" aria-labelledby="onboarding-maximum-label" aria-describedby="onboarding-maximum-help" checked>'+
+   '<span><strong id="onboarding-maximum-label">'+text('onboarding.quality.maximum')+'</strong>'+
+   '<span id="onboarding-maximum-help" class="onboarding-quality-help">'+text('onboarding.quality.maximumHelp')+'</span></span></label>'+
+   '<label class="switch onboarding-quality-card">'+
+   '<input type="radio" name="profile" value="compact" aria-labelledby="onboarding-compact-label" aria-describedby="onboarding-compact-help">'+
+   '<span><strong id="onboarding-compact-label">'+text('onboarding.quality.compact')+'</strong>'+
+   '<span id="onboarding-compact-help" class="onboarding-quality-help">'+text('onboarding.quality.compactHelp')+'</span></span></label>'+
+   '<p>'+text('onboarding.quality.newOnly')+'</p>'+
+   '<p class="onboarding-compact-note" aria-live="polite">'+text('onboarding.quality.keepOriginals')+'</p>'+
    action('onboarding.save','quality',{kind:'submit',style:'primary'})+'</form>';
   break;
  default:
@@ -70,5 +76,6 @@ export function renderOnboardingStep(step,{termsRoute,privacyRoute,birthYearMax=
  const progress=onboardingDutchSource['onboarding.progress'].replace('{step}',String(step));
  return '<section aria-labelledby="talera-onboarding-title" data-onboarding-step="'+step+'">'+
   '<p data-talera-text="onboarding.progress" data-talera-params="'+escapeHtml(JSON.stringify({step}))+'">'+escapeHtml(progress)+'</p>'+
-  content+(step>1&&!finished?action('onboarding.back','back'):'')+'</section>';
+  content+(step>1&&!finished?action('onboarding.back','back'):'')+
+  (step===4&&!finished?'<p class="onboarding-quality-footnote">'+text('onboarding.quality.tv')+'</p>':'')+'</section>';
 }

@@ -140,6 +140,13 @@ async function checkDutchOnboarding(browser){
   assert.equal((await registration).status(),200);
   await step(4).locator('input[value="maximum"]').waitFor({state:'visible'});
   assert.equal(await step(4).locator('input[value="maximum"]').isChecked(),true);
+  assert.equal(await step(4).locator('.onboarding-quality-help').count(),2);
+  const compactNote=step(4).locator('.onboarding-compact-note');
+  assert.equal(await compactNote.isVisible(),false);
+  await step(4).locator('input[value="compact"]').check();
+  assert.equal(await compactNote.isVisible(),true);
+  await step(4).locator('input[value="maximum"]').check();
+  assert.equal(await compactNote.isVisible(),false);
   await step(4).locator('input[value="compact"]').check();
   await step(4).locator('button[type="submit"]').click();
   await step(4).locator('[data-onboarding-action="first-memory"]').waitFor({state:'visible'});

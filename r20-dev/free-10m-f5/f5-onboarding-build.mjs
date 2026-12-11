@@ -17,6 +17,13 @@ const onboardingAccountScope=${privateAccountScope.toString()};
 style.textContent+=
  '#talera-more-menu[data-onboarding-view] .body{padding-bottom:max(24px,env(safe-area-inset-bottom))}'+
  '#talera-more-menu[data-onboarding-view] .switch input{flex:0 0 auto}'+
+ '#talera-more-menu [data-onboarding-step="4"] h1{display:block}'+
+ '#talera-more-menu .onboarding-quality-card{align-items:flex-start;padding:12px;border:1px solid #d6e0e6;border-radius:12px;background:#fff}'+
+ '#talera-more-menu .onboarding-quality-card:has(input:checked){border-color:#315d78;background:#f4f8fa}'+
+ '#talera-more-menu .onboarding-quality-help{display:block;margin-top:3px;font-weight:400;line-height:1.45}'+
+ '#talera-more-menu .onboarding-compact-note{display:none}'+
+ '#talera-more-menu form[data-onboarding-form="quality"]:has(input[value="compact"]:checked) .onboarding-compact-note{display:block}'+
+ '#talera-more-menu .onboarding-quality-footnote{font-size:.85em;margin-top:12px}'+
  '@media(max-width:600px){#talera-more-menu[data-onboarding-view] .panel{height:100dvh;border-radius:0;padding-top:env(safe-area-inset-top)}}';
 const onboardingResume='talera-onboarding-resume-v1';
 const onboardingEntry='talera-onboarding-entry-v1';

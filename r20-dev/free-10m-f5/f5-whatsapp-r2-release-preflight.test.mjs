@@ -345,19 +345,19 @@ test('pinned release permits forward branch advances, never a rollback, divergen
  await assert.rejects(verifySelectedReleaseLineage(async()=>{throw Error('must not fetch')},{activeSha,candidateSha:activeSha,controlSha}));
 });
 test('closed prior approval with no runner can retain exact green test evidence; incomplete or executed releases cannot',async()=>{
- for(const fault of [null,'waiting','runner','steps','missing-runner','red-job','duplicate','no-explanation','previous-success']){
+ for(const fault of [null,'github-cancelled-zero','waiting','runner','steps','missing-runner','zero-with-name','red-job','duplicate','no-explanation','previous-success']){
   const fixture=githubFixture(fault==='red-job'?'red-job':null);
   const get=async(path,raw)=>{
    const response=await fixture.get(path,raw);
    if(path==='/actions/runs/123')return {...response,status:fault==='waiting'?'waiting':'completed',conclusion:fault==='previous-success'?'success':'failure'};
    if(path.includes('/jobs?')){
-    const prior={name:'Publish the verified TALERA package to the existing test link',status:'completed',conclusion:fault==='previous-success'?'success':'failure',runner_id:fault==='runner'?42:fault==='missing-runner'?undefined:null,runner_name:null,steps:fault==='steps'?[{name:'upload',conclusion:'success'}]:[]};
+    const prior={name:'Publish the verified TALERA package to the existing test link',status:'completed',conclusion:fault==='previous-success'?'success':'failure',runner_id:fault==='runner'?42:fault==='missing-runner'?undefined:['github-cancelled-zero','zero-with-name'].includes(fault)?0:null,runner_name:fault==='github-cancelled-zero'?'':fault==='zero-with-name'?'unexpected runner':null,steps:fault==='steps'?[{name:'upload',conclusion:'success'}]:[]};
     const jobs=[...response.jobs,...(fault==='no-explanation'?[]:[prior]),...(fault==='duplicate'?[prior]:[])];
     return {jobs,total_count:jobs.length};
    }
    return response;
   };
   const task=verifyGreenCandidate(get,{...candidate,selectedRelease:true});
-  if(!fault)assert.equal((await task).greenJobs,7);else await assert.rejects(task,fault);
+  if(!fault||fault==='github-cancelled-zero')assert.equal((await task).greenJobs,7);else await assert.rejects(task,fault);
  }
 });

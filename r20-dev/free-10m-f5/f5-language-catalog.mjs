@@ -2,6 +2,9 @@
 // Each interface position has its own independently editable key across the five languages.
 export const languageCatalog=Object.freeze({
  "nl": {
+  "core.tell.draftStatus.saved": "Concept bewaard op dit toestel",
+  "core.tell.draftStatus.notSaved": "Concept niet bewaard",
+  "core.tell.draftStatus.retrySaved": "Concept bewaard op dit toestel",
   "menu.tv.settingsEntry": "Presenteren",
   "core.present.photoText.edit": "Tekst bij deze foto",
   "core.present.photoText.label": "Tekst bij deze foto",
@@ -1527,6 +1530,9 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Handmatig ingevuld"
  },
  "en": {
+  "core.tell.draftStatus.saved": "Concept bewaard op dit toestel",
+  "core.tell.draftStatus.notSaved": "Concept niet bewaard",
+  "core.tell.draftStatus.retrySaved": "Concept bewaard op dit toestel",
   "menu.tv.settingsEntry": "Present",
   "core.present.photoText.edit": "Text for this photo",
   "core.present.photoText.label": "Text for this photo",
@@ -3052,6 +3058,9 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Entered manually"
  },
  "de": {
+  "core.tell.draftStatus.saved": "Concept bewaard op dit toestel",
+  "core.tell.draftStatus.notSaved": "Concept niet bewaard",
+  "core.tell.draftStatus.retrySaved": "Concept bewaard op dit toestel",
   "menu.tv.settingsEntry": "Präsentieren",
   "core.present.photoText.edit": "Text zu diesem Foto",
   "core.present.photoText.label": "Text zu diesem Foto",
@@ -4577,6 +4586,9 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Manuell eingegeben"
  },
  "fr": {
+  "core.tell.draftStatus.saved": "Concept bewaard op dit toestel",
+  "core.tell.draftStatus.notSaved": "Concept niet bewaard",
+  "core.tell.draftStatus.retrySaved": "Concept bewaard op dit toestel",
   "menu.tv.settingsEntry": "Présenter",
   "core.present.photoText.edit": "Texte de cette photo",
   "core.present.photoText.label": "Texte de cette photo",
@@ -6102,6 +6114,9 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Saisi manuellement"
  },
  "es": {
+  "core.tell.draftStatus.saved": "Concept bewaard op dit toestel",
+  "core.tell.draftStatus.notSaved": "Concept niet bewaard",
+  "core.tell.draftStatus.retrySaved": "Concept bewaard op dit toestel",
   "menu.tv.settingsEntry": "Presentar",
   "core.present.photoText.edit": "Texto de esta foto",
   "core.present.photoText.label": "Texto de esta foto",

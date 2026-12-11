@@ -351,6 +351,7 @@ export function installStorageSafeDraftWrites(html){
 const taleraPendingDraftOriginals=new Map();
 let taleraStorageRetryNeeded=false;
 const taleraDraftCopy=(key,fallback,args)=>window.TaleraI18n?.t?.(key,args)||fallback;
+function taleraDraftStatus(key,fallback){const node=$('draft');if(!node)return;const i18n=window.TaleraI18n;if(typeof i18n?.setText==='function')i18n.setText(node,key);else node.textContent=fallback}
 function taleraDraftPendingText(){
  return taleraDraftCopy('core.tell.storagePending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');
 }
@@ -372,8 +373,8 @@ function saveDraft(entries=[],onProgress){
   for(const [id,file] of pending)if(taleraPendingDraftOriginals.get(id)===file)taleraPendingDraftOriginals.delete(id);
  });
  savingOriginals=queue;
- queue.then(()=>{taleraStorageRetryNeeded=false;if($('draft'))$('draft').textContent='Concept bewaard op dit toestel'}).catch(e=>{
-  taleraStorageRetryNeeded=true;if($('draft'))$('draft').textContent='Concept niet bewaard';
+ queue.then(()=>{taleraStorageRetryNeeded=false;taleraDraftStatus('core.tell.draftStatus.saved',${JSON.stringify(languageCatalog.nl['core.tell.draftStatus.saved'])})}).catch(e=>{
+  taleraStorageRetryNeeded=true;taleraDraftStatus('core.tell.draftStatus.notSaved',${JSON.stringify(languageCatalog.nl['core.tell.draftStatus.notSaved'])});
   showError(taleraDraftErrorText(e));
  });
  return queue;
@@ -442,7 +443,7 @@ async function retryTaleraSave(){
   for(const [id,source] of missing)if(!await taleraSameDraftBytes(byId.get(id),source))throw Error(taleraDraftPendingText());
   errorMsg='';const node=$('error');
   if(node){node.hidden=false;node.textContent=taleraDraftCopy('core.tell.storageRetrySaved','Het concept en de originele bestanden zijn gecontroleerd en bewaard.');node.style.color='#205c4d'}
-  if($('draft'))$('draft').textContent='Concept bewaard op dit toestel';notifyImportStatus();
+  taleraDraftStatus('core.tell.draftStatus.retrySaved',${JSON.stringify(languageCatalog.nl['core.tell.draftStatus.retrySaved'])});notifyImportStatus();
  }catch(e){taleraStorageRetryNeeded=true;showError(taleraDraftErrorText(e))}
  finally{taleraDraftRetryActive=false;clearBusy()}
 }

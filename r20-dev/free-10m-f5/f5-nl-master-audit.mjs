@@ -45,6 +45,9 @@ function audit(files){
  const tvMenuCentral=tvPage.includes("t('menu.tv.settingsEntry')")&&!tvPage.includes('const menuLabels=');
  if(tvMenuCentral&&!Object.hasOwn(nl,tvMenuKey))errors.push('TV-menutekst ontbreekt: '+tvMenuKey);
  counts.tvMenu=tvMenuCentral?1:0;
+ const storageStatusKeys=['core.tell.draftStatus.saved','core.tell.draftStatus.notSaved','core.tell.draftStatus.retrySaved'];
+ counts.storageStatus=storageStatusKeys.filter(key=>storage.includes("taleraDraftStatus('"+key+"',")&&Object.hasOwn(nl,key)).length;
+ for(const key of storageStatusKeys)if(storage.includes("taleraDraftStatus('"+key+"',")&&!Object.hasOwn(nl,key))errors.push('Opslagstatus ontbreekt: '+key);
  const open={
    separateTvMenuDictionary:!tvMenuCentral,
    legacyTextRecognition:/sourceToKey/.test(core),

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiverPage,installTvMenu,attachTvController} from '../f5-tv-page.mjs';
+import {translate} from '../f5-language.mjs';
 const baseOriginal='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>const active={id:"m1"};let controls=[];const currentMemory=()=>active,ordinaryMemory=()=>true,ordinaryPhotoEligible=()=>true,clearOrdinaryUserPause=()=>controls.push("clear"),showPhoto=(m,i,manual)=>controls.push([m.id,i,manual]),scheduleAuto=m=>controls.push(["resume",m.id]);  function ordinarySoundHint(show){}</script><script></script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
 // Minimal exact source boundaries used by the authentic generated presenter.
 const original=baseOriginal.replace('ordinaryMemory=()=>true,','ordinaryPhotoEligibleUnused=()=>true,').replace('</body>',String.raw`<script>
@@ -155,7 +156,7 @@ test('Settings TV visibility and handoff are account-, route- and readiness-boun
    history:{state:null,replaceState(_,title,url){location.search='';calls.push(['replace',url])}},
    document:{documentElement:{dataset:{}},createElement:()=>({content:{},set innerHTML(value){this.content.firstElementChild=value}}),
     addEventListener:(name,fn)=>events.set(name,fn)},
-   TaleraI18n:{language:'nl'},TaleraLibrary:{},__taleraMoreMenu:{state:()=>({accountId:state.account?.id||null})}
+   t:key=>translate('nl',key),TaleraI18n:{language:'nl'},TaleraLibrary:{},__taleraMoreMenu:{state:()=>({accountId:state.account?.id||null})}
   });
   vm.runInContext('window=globalThis',cx);
   if(ready)cx.__taleraTvControllerOpen=()=>calls.push(['controller']);

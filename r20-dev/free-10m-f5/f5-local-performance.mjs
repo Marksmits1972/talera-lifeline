@@ -579,7 +579,7 @@ window.__taleraFreePauseForShare=active=>{
  window.__taleraSharePauseActive=Boolean(active);
  if(!active)return;
  f5ClearPreparedOrdinaryOriginal();`,'ORDINARY_ORIGINAL_SHARE_PAUSE');
- one('const blob=await presentationLibrary.blob(voice.key);','const blob=await f5ReadActiveVoice(memory,voice.key);','ACTIVE_VOICE_READ');
+ one('()=>presentationLibrary.blob(voice.key)','()=>f5ReadActiveVoice(memory,voice.key)','ACTIVE_VOICE_READ');
  one(' function activate(memory){\n   if(window.__taleraSharePauseActive)return;',String.raw` function activate(memory){
    if(f5VoiceRead&&f5VoiceRead.id!==memory?.id)f5VoiceRead=null;
    f5ClearPreparedOrdinaryOriginal(memory?.id??null);

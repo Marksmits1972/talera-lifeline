@@ -207,7 +207,7 @@ const fakeDots=Array.from({length:memory._zeroFrames.length},()=>({
   active:false,classList:{toggle(name,on){assert.equal(name,'active');this.active=on}}
 }));
 const ctx={
- window:{TaleraI18n:{setText(el,key,params){assert.equal(key,'core.media.narratorSoundHint');el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
+ window:{TaleraI18n:{setText(el,key,params){assert.ok(['core.media.narratorSoundHint','embed.present.playFailed'].includes(key));el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
  navigator:{audioSession:{type:'ambient'}},
  document:{createElement(tag){const el=new FakeElement(tag);made.push(el);return el},
   getElementById(id){return id==='memoryStoryScroll'?tapSurface:null},
@@ -407,6 +407,57 @@ current=memory.id;await motor.open(memory);
 assert.equal(orbMounts,1,'Photo/video narration must never use the voice-only visual');
 motor.stop();
 console.log('TALERA_VOICE_ONLY_EXISTING_NARRATOR_CONTRACT_PASS');
+
+// A02: held native local original read must release the UI on deadline or
+// navigation. The existing account-local canonical Blob coalescer owns I/O;
+// this test exercises the narrator waiter, not a second storage implementation.
+const readTick=()=>new Promise(r=>setImmediate(r));
+const retryHint=()=>ctx.document.body.children.find(x=>x.id==='talera-f5-narrator-sound-hint'&&!x.removed);
+{
+ current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const p=motor.open(voiceOnly);
+ await readTick();
+ const deadline=timeouts.at(-1);assert.equal(deadline.ms,30000);
+ deadline.fn();await p;
+ assert.equal(sharedOwner,null);
+ assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ tapSurface.tap();await readTick();
+ release(new FakeBlob());await readTick();
+ assert.ok(sharedOwner);assert.equal(permanentAudio.paused,false);
+ assert.equal(retryHint(),undefined);
+ motor.stop();deferredVoice=null;
+}
+{
+ current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const p=motor.open(voiceOnly);await readTick();motor.stop();await p;
+ current=memory.id;deferredVoice=null;await motor.open(memory);
+ const owner=sharedOwner;
+ release(new FakeBlob());await readTick();
+ assert.strictEqual(sharedOwner,owner,'late retired voice read cannot claim playback');
+ motor.stop();
+}
+{
+ current=voiceOnly.id;
+ let reject;deferredVoice=new Promise((_,r)=>reject=r);
+ const p=motor.open(voiceOnly);await readTick();reject(Error('synthetic read failure'));await p;
+ assert.equal(sharedOwner,null);
+ assert.equal(retryHint()?.textContent,translate('nl','embed.present.playFailed'));
+ deferredVoice=null;tapSurface.tap();await readTick();
+ assert.ok(sharedOwner);motor.stop();
+}
+{
+ ctx.window.TaleraGuestOneMemory=true;current=voiceOnly.id;
+ let release;deferredVoice=new Promise(r=>release=r);
+ const count=timeouts.length;
+ const p=motor.open(voiceOnly);await readTick();
+ assert.equal(timeouts.length,count,'guest download must not acquire local read deadline');
+ motor.stop();await p;release(new FakeBlob());await readTick();
+ assert.equal(sharedOwner,null);
+ deferredVoice=null;delete ctx.window.TaleraGuestOneMemory;
+}
+console.log('TALERA_A02_LOCAL_VOICE_READ_RECOVERY_PASS');
 
 console.log('TALERA_INDEPENDENT_NARRATOR_TEST_PASS',JSON.stringify({
  originalIdsUnchanged:true,repeatSwipesRetained:true,

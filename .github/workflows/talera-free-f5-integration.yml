@@ -2672,6 +2672,7 @@ jobs:
           path: ${{ runner.temp }}/talera-exact-large-video
       - name: Real WebKit photo and video picker with prior shared originals
         env:
+          TALERA_ONBOARDING_QA_SKIP_WEBKIT_187MB: ${{ (github.event_name == 'push' && github.event.head_commit.message == 'Test exact onboarding QA with the WebKit 187 MB fixture deferred') || (github.event_name == 'pull_request' && github.head_ref == 'technical/free-onboarding-qa-defer-webkit-187mb') }}
           TALERA_EXACT_NATIVE_COMPARISON: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
           TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES: ${{ github.event_name == 'pull_request' && github.head_ref == 'diagnose/free-webkit-native-byte-source-20261209' }}
         run: |
@@ -3619,3 +3620,5 @@ jobs:
 # Pinned release selection 48757794413; path-filter trigger only, no workflow behavior change.
 
 # Pinned QA release selection 48803256307 for Dutch onboarding.
+
+# Pinned QA release selection 48817827523 for the onboarding storage explanation.

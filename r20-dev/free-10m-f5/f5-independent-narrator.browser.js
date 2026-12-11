@@ -85,22 +85,50 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     if(s.button){s.button.remove();s.button=null}
     s.retry=null;
   }
-  function offerPlay(s,media){
-    if(!isCurrent(s)||s.swipeSuspended)return;
-    // Only a REAL iOS NotAllowedError shows this non-interactive reminder.
-    // The real tap is captured on the EXISTING presentation surface below.
+  function ensureRetryHint(s){
+    // Reuse the existing non-interactive hint and trusted tap surface.
     if(!s.button){
       const hint=document.createElement('div');
       hint.id='talera-f5-narrator-sound-hint';
-      window.TaleraI18n.setText(hint,'core.media.narratorSoundHint');
       hint.setAttribute('role','status');
       hint.style.cssText='position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 128px);transform:translateX(-50%);z-index:40;padding:9px 15px;border-radius:20px;background:rgba(7,26,61,.80);color:white;font:500 14px/1.35 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;max-width:calc(100vw - 32px);pointer-events:none;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)';
       document.body.appendChild(hint);s.button=hint;
     }
+    return s.button;
+  }
+  function offerPlay(s,media){
+    if(!isCurrent(s)||s.swipeSuspended)return;
+    window.TaleraI18n.setText(ensureRetryHint(s),'core.media.narratorSoundHint');
     s.retry=()=>{
       if(!isCurrent(s)||s.swipeSuspended||!narratorAudible.isOwner(s))return;
       s.retry=null; // consume this gesture once while play() is pending
       attemptPlay(s,media); // play() executes synchronously in the gesture
+    };
+  }
+  // A local original voice read must not own the open() waiter indefinitely.
+  // The existing canonical-original store coalesces physical reads. Release
+  // only this waiter on timeout or stop; never mutate or delete the original.
+  function readOriginalVoice(s,read,local){
+    return new Promise(resolve=>{
+      let timer=null,owner=s;
+      const finish=value=>{
+        if(!owner)return;
+        if(timer!==null)clearTimeout(timer);
+        owner.cancelVoiceRead=null;owner=null;resolve(value);
+      };
+      s.cancelVoiceRead=()=>finish(null);
+      if(local)timer=setTimeout(()=>finish(null),30000);
+      Promise.resolve().then(()=>owner?read():null).then(finish,()=>finish(null));
+    });
+  }
+  function offerReadRetry(s,memory){
+    if(!isCurrent(s)||s.swipeSuspended)return;
+    const hint=ensureRetryHint(s);
+    window.TaleraI18n.setText(hint,'embed.present.playFailed');
+    hint.style.whiteSpace='normal';
+    s.retry=()=>{
+      if(!isCurrent(s)||s.swipeSuspended)return;
+      s.retry=null;stop();void open(memory);
     };
   }
   // A cold iOS document can interrupt its very first play() while the
@@ -197,6 +225,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     generation++;
     const s=active;active=null;
     if(!s)return;
+    s.cancelVoiceRead?.();
     for(const [event,handler] of [
       ['pointerdown',s.onSwipePointerDown],['pointermove',s.onSwipePointerMove],
       ['pointerup',s.onSwipePointerEnd],['pointercancel',s.onSwipePointerEnd],
@@ -503,12 +532,14 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       try{s.voiceOrb=taleraMountVoiceOrb(layer)}
       catch(error){console.warn('TALERA voice visualization unavailable',error)}
     }
-    const blob=await store.blob(voice.key);
+    const local=!memory._taleraReceived&&!window.TaleraGuestOneMemory;
+    const blob=await readOriginalVoice(s,()=>store.blob(voice.key),local);
     if(!isCurrent(s))return;
     if(!(blob instanceof Blob)||!blob.size){
       console.warn('TALERA: oorspronkelijke stemopname ontbreekt',id);
       s.phase='missing';
       if(plan.frames.length)displayPhoto(s,plan.frames[0]);
+      if(local)offerReadRetry(s,memory);
       return;
     }
     if(s.voiceOrb)void s.voiceOrb.preparePlayback(blob);

@@ -1038,7 +1038,7 @@ function clarifyExistingReadingGrip(html){
  const grip=document.createElement('button');
  grip.type='button';grip.id='talera-f5-story-grip';
  grip.textContent='↑';
- grip.setAttribute('aria-label','Sleep omhoog of omlaag om het verhaal te lezen');
+ window.TaleraI18n.setTextAttribute(grip,'aria-label','core.present.storyGripAria');
  sheet.prepend(grip);
  let drag=null,touchDrag=null;
  const moveReading=(startY,top,y)=>{

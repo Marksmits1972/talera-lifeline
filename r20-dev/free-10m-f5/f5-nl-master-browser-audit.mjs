@@ -21,7 +21,11 @@ function dynamicLiteralCandidates(script){
  const matches=[];
  for(const [kind,pattern] of patterns)for(const m of script.matchAll(pattern)){
   const value=m.at(-1);
-  if(/\p{L}/u.test(value))matches.push({kind,text:value,line:script.slice(0,m.index).split('\n').length});
+  if(/\p{L}/u.test(value)){
+   const start=script.lastIndexOf('\n',m.index)+1;
+   const end=script.indexOf('\n',m.index+m[0].length);
+   matches.push({kind,text:value,line:script.slice(0,m.index).split('\n').length,statement:script.slice(start,end<0?undefined:end).trim().slice(0,600)});
+  }
  }
  return matches.sort((a,b)=>a.line-b.line);
 }
@@ -46,7 +50,8 @@ try{
     for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
      const [,attrs,body]=match;
      if(/\bsrc\s*=|talera-v23-i18n|onboarding|video-quality/i.test(attrs)||/\btaleraVideoQualitySection\b|\btaleraOnboarding\b/.test(body))continue;
-     for(const candidate of dynamicLiteralCandidates(body))dynamicInventory.push({scriptIndex,...candidate});
+     const scriptId=/\bid\s*=\s*['"]([^'"]+)['"]/i.exec(attrs)?.[1]??null;
+     for(const candidate of dynamicLiteralCandidates(body))dynamicInventory.push({scriptIndex,scriptId,...candidate});
     }
    }
    const html=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').replace(/<link\b[^>]*>/gi,'');
@@ -109,7 +114,25 @@ try{
      assert.ok(fault.unknown.some(x=>x.key==='audit.fixture.unregistered'),'AUDIT_MISSED_UNKNOWN_KEY '+route);
      assert.ok(fault.duplicateKeys.some(x=>x.key==='common.back'),'AUDIT_MISSED_DUPLICATE_KEY '+route);
     }finally{await page.evaluate(()=>document.getElementById('talera-audit-negative-control').remove())}
-    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory});
+    let storyGripProbe=null;
+    if(route==='/present'&&variant==='reference'){
+     const gripScript=/<script id="talera-f5-story-grip-script">([\s\S]*?)<\/script>/.exec(source)?.[1];
+     assert.ok(gripScript,'AUDIT_STORY_GRIP_SCRIPT_MISSING');
+     await page.addScriptTag({content:gripScript});
+     storyGripProbe=await page.evaluate(()=>{
+      const api=window.TaleraI18n,grip=document.getElementById('talera-f5-story-grip');
+      if(!grip)return {present:false,results:[]};
+      return {present:true,key:grip.getAttribute('data-i18n-aria-label'),results:api.supported.map(lang=>{
+       api.setLanguage(lang);
+       return {lang,actual:grip.getAttribute('aria-label'),expected:api.t('core.present.storyGripAria')};
+      })};
+     });
+     assert.equal(storyGripProbe.present,true,'AUDIT_STORY_GRIP_NOT_CREATED');
+     assert.equal(storyGripProbe.key,'core.present.storyGripAria','AUDIT_STORY_GRIP_UNBOUND');
+     assert.equal(storyGripProbe.results.length,5,'AUDIT_STORY_GRIP_LANGUAGE_COUNT');
+     for(const row of storyGripProbe.results)assert.equal(row.actual,row.expected,'AUDIT_STORY_GRIP_LANGUAGE '+row.lang);
+    }
+    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,storyGripProbe});
    }finally{await page.close()}
   }
  }

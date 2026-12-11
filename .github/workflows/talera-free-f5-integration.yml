@@ -3325,6 +3325,24 @@ jobs:
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --upload
 
+  f5_development_result:
+    name: Development checks complete (independent of release approval)
+    needs: [f5_candidate_package, f5_isolated_local, diagnose_owner_local_delete_source_20261119, f5_actual_registration_button, f5_home_sheet_gesture, f5_owner_reset_exact_home_smoke, f5_guest_actual_playback]
+    if: ${{ always() && !cancelled() && needs.f5_candidate_package.result != 'skipped' && (github.ref_name == 'feature/free-f5-library-boundary-20261117' || (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Report the seven development checks without waiting for release
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo '### Development checks (not release approval)' >> "$GITHUB_STEP_SUMMARY"
+          jq -r 'to_entries[] | "- " + .key + ": " + .value.result' <<< "$CHECK_RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          echo 'A separate release approval may remain pending. It is not a development lock.' >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$CHECK_RESULTS"
+
   f5_verified_release_package:
     name: Verify the selected green TALERA package for release
     needs: [f5_candidate_package, f5_isolated_local, diagnose_owner_local_delete_source_20261119, f5_actual_registration_button, f5_home_sheet_gesture, f5_owner_reset_exact_home_smoke, f5_guest_actual_playback]

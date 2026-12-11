@@ -1743,7 +1743,8 @@ export const languageCatalog=Object.freeze({
   "account.localMemories.localOnly": "Herinneringen staan alleen lokaal op je telefoon",
   "pwa.api.router.isolatedUnavailable": "Niet beschikbaar in deze geïsoleerde test",
   "pwa.api.router.serviceUnavailable": "F5-testservice tijdelijk onbereikbaar",
-  "core.tell.busyInitialTitle": "Foto’s klaarzetten…"
+  "core.tell.busyInitialTitle": "Foto’s klaarzetten…",
+  "pwa.api.router.defaultDenied": "Deze testomgeving is niet toegankelijk"
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3487,7 +3488,8 @@ export const languageCatalog=Object.freeze({
   "account.localMemories.localOnly": "Memories are stored only locally on your phone",
   "pwa.api.router.isolatedUnavailable": "Unavailable in this isolated test",
   "pwa.api.router.serviceUnavailable": "F5 test service temporarily unavailable",
-  "core.tell.busyInitialTitle": "Preparing photos…"
+  "core.tell.busyInitialTitle": "Preparing photos…",
+  "pwa.api.router.defaultDenied": "Deze testomgeving is niet toegankelijk"
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -5231,7 +5233,8 @@ export const languageCatalog=Object.freeze({
   "account.localMemories.localOnly": "Erinnerungen sind nur lokal auf deinem Telefon gespeichert",
   "pwa.api.router.isolatedUnavailable": "In diesem isolierten Test nicht verfügbar",
   "pwa.api.router.serviceUnavailable": "F5-Testdienst vorübergehend nicht erreichbar",
-  "core.tell.busyInitialTitle": "Fotos vorbereiten…"
+  "core.tell.busyInitialTitle": "Fotos vorbereiten…",
+  "pwa.api.router.defaultDenied": "Deze testomgeving is niet toegankelijk"
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -6975,7 +6978,8 @@ export const languageCatalog=Object.freeze({
   "account.localMemories.localOnly": "Les souvenirs sont stockés uniquement sur votre téléphone",
   "pwa.api.router.isolatedUnavailable": "Indisponible dans ce test isolé",
   "pwa.api.router.serviceUnavailable": "Service de test F5 temporairement inaccessible",
-  "core.tell.busyInitialTitle": "Préparation des photos…"
+  "core.tell.busyInitialTitle": "Préparation des photos…",
+  "pwa.api.router.defaultDenied": "Deze testomgeving is niet toegankelijk"
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8719,7 +8723,8 @@ export const languageCatalog=Object.freeze({
   "account.localMemories.localOnly": "Los recuerdos solo se guardan localmente en tu teléfono",
   "pwa.api.router.isolatedUnavailable": "No disponible en esta prueba aislada",
   "pwa.api.router.serviceUnavailable": "Servicio de pruebas F5 temporalmente inaccesible",
-  "core.tell.busyInitialTitle": "Preparando las fotos…"
+  "core.tell.busyInitialTitle": "Preparando las fotos…",
+  "pwa.api.router.defaultDenied": "Deze testomgeving is niet toegankelijk"
  }
 });
 

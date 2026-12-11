@@ -185,7 +185,9 @@ async function load(page,id,count){
 }
 // Real same-origin editor and reading sheet, with disposable synthetic stories.
 // No calls to either playback motor from the writing UI.
-async function verifyPhotoTextEntry(context){
+async function verifyPhotoTextEntry(browser,sid){
+ const context=await browser.newContext({...devices['iPhone 13'],locale:'nl-NL',extraHTTPHeaders:{'x-talera-f5-key':gate}});
+ await context.addCookies([{name:'talera_sid',value:sid,domain:'127.0.0.1',path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
  const page=await context.newPage();
  const general='Algemene herinnering. '.repeat(35).trim();
  const first='Tekst bij foto één.',second='Tekst bij foto twee.',changed='Gewijzigde tekst bij foto één.';
@@ -274,7 +276,45 @@ async function verifyPhotoTextEntry(context){
   await page.locator('.talera-photo-text-pen').first().click();
   assert.equal(await page.locator('.talera-photo-text-panel textarea').inputValue(),changed);
   console.log('TALERA_PHOTO_TEXT_BOTH_EXISTING_ENTRY_POINTS_PASS',JSON.stringify({samePhotoIds:true,sameOriginalBytes:true,mainStoryPreserved:true,photoTextFirst:true,physicalIphoneAccepted:false}));
- }finally{await page.close()}
+  // A voice recording is just another stored descriptor. It must not gate
+  // writing; retain the exact original photo, voice and cue identities.
+  await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof window.TaleraMemories?.updateCues==='function');
+  id=await page.evaluate(async general=>{
+   const c=document.createElement('canvas');c.width=c.height=64;
+   c.getContext('2d').fillStyle='#7755aa';c.getContext('2d').fillRect(0,0,64,64);
+   const photo=new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],'writing-voice-photo.png',{type:'image/png'});
+   const rate=8000,n=rate*4,buffer=new ArrayBuffer(44+n*2),v=new DataView(buffer);
+   const ascii=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
+   ascii(0,'RIFF');v.setUint32(4,36+n*2,true);ascii(8,'WAVE');ascii(12,'fmt ');
+   v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+   v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+   ascii(36,'data');v.setUint32(40,n*2,true);
+   const voice=new File([buffer],'writing-voice.wav',{type:'audio/wav'});
+   const row=await window.TaleraMemories.save({title:'',date:'1986-03-15',time:'12:00:00',text:general,narrationCues:[],narrationDurationMs:4000},[photo,voice]);
+   await window.TaleraMemories.updateCues(row.id,[{t:0,index:0,mediaId:row.items.find(i=>i.kind==='photo').key}]);
+   return row.id;
+  },general);
+  const voicedBefore=await read();
+  const cuesBefore=await page.evaluate(async id=>(await window.TaleraMemories.get(id)).narrationCues,id);
+  await load(page,id,1);
+  await page.waitForFunction(()=>{const img=document.querySelector('#photoStage .talera-independent-narrator-photo');return img&&!img.hidden&&img.complete&&img.naturalWidth});
+  await page.waitForFunction(()=>!document.documentElement.classList.contains('talera-direct-memory-entering'));
+  await grip.press('ArrowUp');
+  await grip.press('ArrowUp');
+  await pen.waitFor({state:'visible',timeout:6000});
+  await pen.click();
+  await form.locator('textarea').fill('Fototekst bij een ingesproken herinnering.');
+  await form.locator('button').first().click();
+  await form.waitFor({state:'hidden',timeout:10000});
+  const voicedAfter=await read();
+  assert.equal(voicedAfter.text,voicedBefore.text);
+  assert.deepEqual(voicedAfter.items.map(i=>i.key),voicedBefore.items.map(i=>i.key));
+  assert.deepEqual(voicedAfter.originals,voicedBefore.originals);
+  assert.equal(voicedAfter.items.find(i=>i.kind==='photo').photoText,'Fototekst bij een ingesproken herinnering.');
+  assert.deepEqual(await page.evaluate(async id=>(await window.TaleraMemories.get(id)).narrationCues,id),cuesBefore);
+  console.log('TALERA_PHOTO_TEXT_INDEPENDENT_OF_VOICE_RECORDING_PASS',JSON.stringify({originalVoiceBytes:true,cuesPreserved:true,physicalIphoneAccepted:false}));
+ }finally{await context.close()}
 }
 
 backupRegression: try{
@@ -310,7 +350,7 @@ backupRegression: try{
   page.on('pageerror',e=>errors.push(e.message));
   // Exercise the new writing-only contract in the existing Chromium/WebKit runs.
   if(!exactNativeVideoOnly&&(tvOnly||!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1')||webkitPickerOnly))
-    await verifyPhotoTextEntry(ctx);
+    await verifyPhotoTextEntry(browser,sid);
   // TV regression uses this SAME packaged origin and browser, with isolated
   // disposable browser contexts. It never deploys nor changes the owner DB.
   if(process.env.TALERA_TV_ONLY==='1'||(!webkitPickerOnly&&!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1'))){

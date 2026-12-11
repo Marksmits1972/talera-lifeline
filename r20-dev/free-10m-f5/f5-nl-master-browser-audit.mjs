@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
-import {referencePages,guestPages} from './generated/public-template-map.mjs';
+import {referencePages,guestPages,verifiedPublicScripts} from './generated/public-template-map.mjs';
+import {languageCatalog} from './f5-language-catalog.mjs';
+import {cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 const root=new URL('../free-10m-delivery/public/',import.meta.url);
 // Deliberately narrow candidate detection; not a JavaScript parser or full coverage proof.
 // Inspect the actual generated code, not the historical source replacement anchors.
@@ -58,6 +60,58 @@ function explicitKeyReferences(script,master){
  return [...script.matchAll(pattern)].map(m=>({key:m[2],known:Object.hasOwn(master,m[2]),line:script.slice(0,m.index).split('\n').length}));
 }
 assert.deepEqual(explicitKeyReferences("window.TaleraI18n.t('known.key');\nwindow.TaleraI18n?.t('new.unknown.key');\nwindow.TaleraI18n.t(variable)",{'known.key':''}).map(x=>[x.key,x.known]),[['known.key',true],['new.unknown.key',false]],'EXPLICIT_KEY_NEGATIVE_CONTROL_FAILED');
+// Inspect only the approved separately identifiable fragments of the generated
+// menu and sharing code. Never scan or alter the embedded onboarding or dirty
+// video-quality implementation. Fail closed if a protected boundary drifts.
+function exactFragment(shipped,fragment,name){
+ assert.equal(shipped.split(fragment).length,2,'AUDIT_FRAGMENT_SOURCE_DRIFT '+name);
+ return fragment;
+}
+function fragmentKeyReferences(body,{namespace,alias,mapName},master){
+ const keys=new Set();
+ const pattern=new RegExp("(['\"])((?:"+namespace+")\\.[\\w.]+)\\1","g");
+ for(const m of body.matchAll(pattern))keys.add(m[2]);
+ const unknownAliases=[];
+ if(alias){
+  let map=null;
+  if(mapName){
+   const match=new RegExp("\\b"+mapName+"=Object\\.freeze\\(\\{([^}]+)\\}\\)").exec(body);
+   assert.ok(match,'AUDIT_ALIAS_MAP_MISSING '+mapName);
+   map=Object.fromEntries([...match[1].matchAll(/([\w]+):(['"])([\w.]+)\2/g)].map(m=>[m[1],m[3]]));
+  }
+  for(const m of body.matchAll(new RegExp("\\b"+alias+"\\(\\s*(['\"])([\\w]+)\\1","g"))){
+   if(map&&!Object.hasOwn(map,m[2]))unknownAliases.push(m[2]);
+   else keys.add(map?map[m[2]]:namespace+'.'+m[2]);
+  }
+ }
+ return {keys:[...keys].sort(),unknown:[...keys].filter(k=>!Object.hasOwn(master,k)),unknownAliases};
+}
+const aliasFixture="const testMap=Object.freeze({ok:'menu.people.title'});tr('ok');tr('missing');t('menu.people.unregistered');";
+assert.deepEqual(fragmentKeyReferences(aliasFixture,{namespace:'menu.people',alias:'tr',mapName:'testMap'},{'menu.people.title':''}).unknownAliases,['missing']);
+assert.deepEqual(fragmentKeyReferences(aliasFixture,{namespace:'menu.people',alias:'tr',mapName:'testMap'},{'menu.people.title':''}).unknown,['menu.people.unregistered']);
+assert.deepEqual(fragmentKeyReferences("it('fresh')",{namespace:'menu.internal',alias:'it'},{}).unknown,['menu.internal.fresh']);
+const generatedScript=route=>{
+ const target=verifiedPublicScripts[route];
+ assert.ok(target,'AUDIT_GENERATED_SCRIPT_MISSING '+route);
+ return readFileSync(new URL(target.slice(1),root),'utf8');
+};
+const externalInventory=[];
+for(const [file,route,config,adapt] of [
+ ['f5-my-people-view.js','/__clean/menu-integration.mjs',{namespace:'menu.people',alias:'tr',mapName:'peopleKeys'},x=>x],
+ ['f5-internal-inbox-view.js','/__clean/menu-integration.mjs',{namespace:'menu.internal',alias:'inboxText',mapName:'inboxLabels'},cancelDepartingInboxReads],
+ ['f5-internal-send-view.js','/__clean/ui-integration.mjs',{namespace:'menu.internal',alias:'it'},x=>x]
+]){
+ const fragment=adapt(readFileSync(new URL(file,import.meta.url),'utf8'));
+ const actual=exactFragment(generatedScript(route),fragment,file);
+ const refs=fragmentKeyReferences(actual,config,languageCatalog.nl);
+ externalInventory.push({file,route,keys:refs.keys.length,unknown:refs.unknown,unknownAliases:refs.unknownAliases,literalCandidates:dynamicLiteralCandidates(actual,languageCatalog.nl)});
+}
+const tvBody=readFileSync(new URL('__talera_free/f5tv/f5-tv-ui.mjs',root),'utf8');
+const tvMasterSource=readFileSync(new URL('__talera_free/f5tv/f5-language-catalog.mjs',root),'utf8');
+const tvPacks=JSON.parse(/^export const languageCatalog=Object\.freeze\((.+)\);$/m.exec(tvMasterSource)?.[1]||'null');
+assert.ok(tvPacks?.nl,'AUDIT_TV_DUTCH_PACK_MISSING');
+const tvRefs=fragmentKeyReferences(tvBody,{namespace:'tv'},tvPacks.nl);
+externalInventory.push({file:'f5-tv-ui.mjs',keys:tvRefs.keys.length,unknown:tvRefs.unknown,unknownAliases:tvRefs.unknownAliases,literalCandidates:dynamicLiteralCandidates(tvBody,tvPacks.nl)});
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -166,5 +220,5 @@ try{
   }
  }
 }finally{await browser.close()}
-console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,results},null,2));
-if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length||row.strictUnknownExplicitReferences.length))process.exitCode=1;
+console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,externalInventory,results},null,2));
+if(process.argv.includes('--strict')&&(externalInventory.some(row=>row.unknown.length||row.unknownAliases.length)||results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length||row.strictUnknownExplicitReferences.length)))process.exitCode=1;

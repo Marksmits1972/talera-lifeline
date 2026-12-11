@@ -765,6 +765,11 @@ export function applyContextualCore(html,route){
 // Independently localized positions in the final generated route, after all layout transformations.
 const lateTextPositions={
  "/mijn-leven": [
+  ["script:talera-v22-home-js","el.setAttribute('aria-label','Bekijk deze herinnering')","el.setAttribute('data-i18n-aria-label','core.home.cardViewAria');window.TaleraI18n?.setTextAttribute(el,'aria-label','core.home.cardViewAria')","core.home.cardViewAria","Bekijk deze herinnering","home.viewMemory"],
+  ["script:talera-v7-published-js","del.setAttribute('aria-label','Herinnering verwijderen')","del.setAttribute('data-i18n-aria-label','core.home.deleteMemoryAria');window.TaleraI18n?.setTextAttribute(del,'aria-label','core.home.deleteMemoryAria')","core.home.deleteMemoryAria","Herinnering verwijderen","present.deleteMemory"],
+  ["script:talera-v7-published-js","del.title='Herinnering verwijderen'","del.setAttribute('data-i18n-title','core.home.deleteMemoryTitle');window.TaleraI18n?.setTextAttribute(del,'title','core.home.deleteMemoryTitle')","core.home.deleteMemoryTitle","Herinnering verwijderen","present.deleteMemory"],
+  ["script:talera-v7-published-js","overlay.setAttribute('aria-label','Herinnering verwijderen')","overlay.setAttribute('data-i18n-aria-label','core.home.deleteDialogAria');window.TaleraI18n?.setTextAttribute(overlay,'aria-label','core.home.deleteDialogAria')","core.home.deleteDialogAria","Herinnering verwijderen","present.deleteMemory"],
+  ["script:talera-v5-pencil-script","pencil.title='Herinnering bewerken'","pencil.setAttribute('data-i18n-title','core.home.activeEditTitle');window.TaleraI18n?.setTextAttribute(pencil,'title','core.home.activeEditTitle')","core.home.activeEditTitle","Herinnering bewerken","tell.editMemory"],
   [
    "html",
    "bold.textContent='Jouw verhaal begint hier.'",
@@ -804,6 +809,12 @@ const lateTextPositions={
   ]
  ],
  "/present": [
+  ["script:talera-v22-present-js","a.setAttribute('aria-label','Terug naar Mijn leven')","a.setAttribute('data-i18n-aria-label','core.present.flowHomeAria');window.TaleraI18n?.setTextAttribute(a,'aria-label','core.present.flowHomeAria')","core.present.flowHomeAria","Terug naar Mijn leven","present.backLife"],
+  ["script:talera-v22-present-js","back.setAttribute('aria-label','Terug naar Mijn leven')","back.setAttribute('data-i18n-aria-label','core.present.flowBackAria');window.TaleraI18n?.setTextAttribute(back,'aria-label','core.present.flowBackAria')","core.present.flowBackAria","Terug naar Mijn leven","present.backLife"],
+  ["script:talera-v22-present-js","pencil.title='Herinnering bewerken'","pencil.setAttribute('data-i18n-title','core.present.articleEditTitle');window.TaleraI18n?.setTextAttribute(pencil,'title','core.present.articleEditTitle')","core.present.articleEditTitle","Herinnering bewerken","tell.editMemory"],
+  ["script:talera-v22-present-js","pencil.setAttribute('aria-label','Bewerk deze herinnering')","pencil.setAttribute('data-i18n-aria-label','core.present.articleEditAria');window.TaleraI18n?.setTextAttribute(pencil,'aria-label','core.present.articleEditAria')","core.present.articleEditAria","Bewerk deze herinnering","present.editMemory"],
+  ["script:talera-v30-present-js","edit.setAttribute('aria-label','Herinnering bewerken')","edit.setAttribute('data-i18n-aria-label','core.present.overlayEditAria');window.TaleraI18n?.setTextAttribute(edit,'aria-label','core.present.overlayEditAria')","core.present.overlayEditAria","Herinnering bewerken","tell.editMemory"],
+  ["script:talera-v5-pencil-script","pencil.title='Herinnering bewerken'","pencil.setAttribute('data-i18n-title','core.present.activeEditTitle');window.TaleraI18n?.setTextAttribute(pencil,'title','core.present.activeEditTitle')","core.present.activeEditTitle","Herinnering bewerken","tell.editMemory"],
   [
    "html",
    "liveBadge.textContent='mijn herinnering'",
@@ -953,6 +964,13 @@ export function localizeLateTextPositions(html,route){
  };
  for(const [scope,before,after,key] of lateTextPositions[route]||[]){
   if(scope==='html')html=apply(html,before,after,key);
+  else if(scope.startsWith('script:')){
+   const id=scope.slice(7);
+   assert.match(id,/^[a-z0-9-]+$/);
+   const pattern=new RegExp('<script id="'+id+'">([\\s\\S]*?)<\\/script>','g');
+   assert.equal([...html.matchAll(pattern)].length,1,'TALERA_LATE_SCRIPT_DRIFT '+route+' '+id);
+   html=html.replace(pattern,(_,source)=>'<script id="'+id+'">'+apply(source,before,after,key)+'</script>');
+  }
   else if(scope==='version'){
    const pattern=/<script id="talera-version-check-v9">([\s\S]*?)<\/script>/g;
    assert.equal([...html.matchAll(pattern)].length,1,'TALERA_VERSION_SCRIPT_DRIFT '+route);

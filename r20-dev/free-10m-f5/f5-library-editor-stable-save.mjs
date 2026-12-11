@@ -355,8 +355,11 @@ function taleraDraftStatus(key,fallback){const node=$('draft');if(!node)return;c
 function taleraDraftPendingText(){
  return taleraDraftCopy('core.tell.storagePending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');
 }
-function taleraDraftErrorText(error){
- return error?.name==='QuotaExceededError'?taleraDraftCopy('core.tell.storageFull','Niet genoeg opslagruimte. Laat TALERA open en probeer opnieuw.'):taleraDraftPendingText();
+function taleraDraftErrorText(error,context='save'){
+ const full=error?.name==='QuotaExceededError';
+ if(context==='import')return full?taleraDraftCopy('core.tell.storageImportFull','Niet genoeg opslagruimte. Laat TALERA open en probeer opnieuw.'):taleraDraftCopy('core.tell.storageImportPending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');
+ if(context==='retry')return full?taleraDraftCopy('core.tell.storageRetryFull','Niet genoeg opslagruimte. Laat TALERA open en probeer opnieuw.'):taleraDraftCopy('core.tell.storageRetryPending','Het concept is nog niet bewaard. Laat dit scherm open en probeer opnieuw.');
+ return full?taleraDraftCopy('core.tell.storageFull','Niet genoeg opslagruimte. Laat TALERA open en probeer opnieuw.'):taleraDraftPendingText();
 }
 function saveDraft(entries=[],onProgress){
  if(!Array.isArray(entries))entries=[];
@@ -390,14 +393,14 @@ function saveDraft(entries=[],onProgress){
   ()=> 'const saved=saveDraft(entries'+(importAnchor===importLive?',taleraBatchCopied':'')+');');
  exact("if(groups.length&&/niet veilig opgeslagen|kon niet worden bewaard|Opslaan mislukt|Opslaan nog niet gelukt|Opslagfout|Nog niet geplaatst|Concept niet bewaard/i.test(s))",
  "if(groups.length&&(taleraStorageRetryNeeded||/niet veilig opgeslagen|kon niet worden bewaard|Opslaan mislukt|Opslaan nog niet gelukt|Opslagfout|Nog niet geplaatst|Concept niet bewaard/i.test(s)))",'RETRY_VISIBILITY');
- exact("button.textContent='Opnieuw opslaan';button.style.cssText=","button.textContent=taleraDraftCopy('menu.internal.retry','Opnieuw proberen');button.style.cssText=",'RETRY_TEXT');
+ exact("button.textContent='Opnieuw opslaan';button.style.cssText=","button.textContent=taleraDraftCopy('core.tell.storageRetryButton','Opnieuw proberen');button.style.cssText=",'RETRY_TEXT');
  // Preserve the in-memory unsaved selection, so the existing retry can use
  // the exact same originals rather than asking the user to select them again.
  exact("        target.media=prior;\n        showError('De toegevoegde beelden zijn nog niet veilig bewaard: '+e.message);",
  "        showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message);",'APPEND_RETRY');
  const importFailure="showError('De originelen of het concept zijn nog niet veilig opgeslagen: '+e.message)";
  if(html.split(importFailure).length!==3)throw Error('TALERA_DRAFT_STORAGE_IMPORT_FAILURE_COUNT');
- html=html.replaceAll(importFailure,()=> 'showError(taleraDraftErrorText(e))');
+ html=html.replaceAll(importFailure,()=> "showError(taleraDraftErrorText(e,'import'))");
  // The original retry assumed every IndexedDB record had .blob, which is
  // no longer true of the existing binary compatibility adapter. Use the
  // already account-scoped library contract and check exact bytes.
@@ -444,7 +447,7 @@ async function retryTaleraSave(){
   errorMsg='';const node=$('error');
   if(node){node.hidden=false;node.textContent=taleraDraftCopy('core.tell.storageRetrySaved','Het concept en de originele bestanden zijn gecontroleerd en bewaard.');node.style.color='#205c4d'}
   taleraDraftStatus('core.tell.draftStatus.retrySaved',${JSON.stringify(languageCatalog.nl['core.tell.draftStatus.retrySaved'])});notifyImportStatus();
- }catch(e){taleraStorageRetryNeeded=true;showError(taleraDraftErrorText(e))}
+ }catch(e){taleraStorageRetryNeeded=true;showError(taleraDraftErrorText(e,'retry'))}
  finally{taleraDraftRetryActive=false;clearBusy()}
 }
 `;
@@ -492,7 +495,7 @@ async function retryTaleraSave(){
             }else{feedback(String(e?.message||e))}
           }finally{
             s.saving=false;
-            window.TaleraI18n.setText(start,s.pendingVoiceRetry?'menu.internal.retry':'core.tell.recordStart3');
+            window.TaleraI18n.setText(start,s.pendingVoiceRetry?'core.tell.storageVoiceRetryButton':'core.tell.recordStart3');
             start.disabled=false;ensureVoiceOrb(!g.voice);if(g.voice)previewTick();syncRecorderActions();
             const returnToEditor=exitAfterSave&&saved;exitAfterSave=false;if(returnToEditor)finish();
           }

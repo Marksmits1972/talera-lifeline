@@ -101,7 +101,7 @@ export async function verifyDraftRecoverySources(html,{recorder=false}={}){
   deleteFiles:async keys=>removed.push(...keys)});
  runInContext(html.slice(rStart,rEnd),voiceContext);
  await voiceContext.r.onstop();
- assert.equal(voiceContext.start.textContent,'menu.internal.retry');
+ assert.equal(voiceContext.start.textContent,'core.tell.storageVoiceRetryButton');
  assert.equal(typeof session.pendingVoiceRetry,'function');
  assert.deepEqual(removed,[],'Previous voice must survive the failed save');
  const captured=tried[0][0][1];

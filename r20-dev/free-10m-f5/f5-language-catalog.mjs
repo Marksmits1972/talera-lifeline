@@ -2,6 +2,12 @@
 // Each interface position has its own independently editable key across the five languages.
 export const languageCatalog=Object.freeze({
  "nl": {
+  "core.tell.storageRetryButton": "Opnieuw proberen",
+  "core.tell.storageVoiceRetryButton": "Opnieuw proberen",
+  "core.tell.storageImportPending": "Het concept is nog niet bewaard. Laat TALERA open en probeer opnieuw.",
+  "core.tell.storageImportFull": "Niet genoeg opslagruimte. De nieuwe wijzigingen zijn nog niet volledig bewaard. Maak ruimte vrij en probeer opnieuw.",
+  "core.tell.storageRetryPending": "Het concept is nog niet bewaard. Laat TALERA open en probeer opnieuw.",
+  "core.tell.storageRetryFull": "Niet genoeg opslagruimte. De nieuwe wijzigingen zijn nog niet volledig bewaard. Maak ruimte vrij en probeer opnieuw.",
   "core.tell.photoText.inputAria": "Tekst bij deze foto",
   "core.tell.photoText.saveErrorDialog": "Tekst nog niet bewaard. Probeer opnieuw.",
   "core.tell.memoryFirst.withPhotosInputAria": "Met foto’s",
@@ -1586,6 +1592,12 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Handmatig ingevuld"
  },
  "en": {
+  "core.tell.storageRetryButton": "Try again",
+  "core.tell.storageVoiceRetryButton": "Try again",
+  "core.tell.storageImportPending": "The draft has not been saved yet. Keep TALERA open and try again.",
+  "core.tell.storageImportFull": "Not enough storage. Your new changes have not been fully saved. Free some space and try again.",
+  "core.tell.storageRetryPending": "The draft has not been saved yet. Keep TALERA open and try again.",
+  "core.tell.storageRetryFull": "Not enough storage. Your new changes have not been fully saved. Free some space and try again.",
   "core.tell.photoText.inputAria": "Text for this photo",
   "core.tell.photoText.saveErrorDialog": "Text not saved yet. Try again.",
   "core.tell.memoryFirst.withPhotosInputAria": "With photos",
@@ -3170,6 +3182,12 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Entered manually"
  },
  "de": {
+  "core.tell.storageRetryButton": "Erneut versuchen",
+  "core.tell.storageVoiceRetryButton": "Erneut versuchen",
+  "core.tell.storageImportPending": "Der Entwurf ist noch nicht gespeichert. Lass TALERA geöffnet und versuche es erneut.",
+  "core.tell.storageImportFull": "Nicht genügend Speicherplatz. Deine neuen Änderungen wurden noch nicht vollständig gespeichert. Gib Speicher frei und versuche es erneut.",
+  "core.tell.storageRetryPending": "Der Entwurf ist noch nicht gespeichert. Lass TALERA geöffnet und versuche es erneut.",
+  "core.tell.storageRetryFull": "Nicht genügend Speicherplatz. Deine neuen Änderungen wurden noch nicht vollständig gespeichert. Gib Speicher frei und versuche es erneut.",
   "core.tell.photoText.inputAria": "Text zu diesem Foto",
   "core.tell.photoText.saveErrorDialog": "Text noch nicht gespeichert. Erneut versuchen.",
   "core.tell.memoryFirst.withPhotosInputAria": "Mit Fotos",
@@ -4754,6 +4772,12 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Manuell eingegeben"
  },
  "fr": {
+  "core.tell.storageRetryButton": "Réessayer",
+  "core.tell.storageVoiceRetryButton": "Réessayer",
+  "core.tell.storageImportPending": "Le brouillon n’est pas encore enregistré. Laisse TALERA ouvert et réessaie.",
+  "core.tell.storageImportFull": "Espace de stockage insuffisant. Tes nouvelles modifications ne sont pas encore entièrement enregistrées. Libère de l’espace et réessaie.",
+  "core.tell.storageRetryPending": "Le brouillon n’est pas encore enregistré. Laisse TALERA ouvert et réessaie.",
+  "core.tell.storageRetryFull": "Espace de stockage insuffisant. Tes nouvelles modifications ne sont pas encore entièrement enregistrées. Libère de l’espace et réessaie.",
   "core.tell.photoText.inputAria": "Texte de cette photo",
   "core.tell.photoText.saveErrorDialog": "Texte non enregistré. Réessayez.",
   "core.tell.memoryFirst.withPhotosInputAria": "Avec des photos",
@@ -6338,6 +6362,12 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Saisi manuellement"
  },
  "es": {
+  "core.tell.storageRetryButton": "Reintentar",
+  "core.tell.storageVoiceRetryButton": "Reintentar",
+  "core.tell.storageImportPending": "El borrador aún no se ha guardado. Mantén TALERA abierto y vuelve a intentarlo.",
+  "core.tell.storageImportFull": "No hay suficiente espacio. Tus cambios nuevos aún no se han guardado por completo. Libera espacio y vuelve a intentarlo.",
+  "core.tell.storageRetryPending": "El borrador aún no se ha guardado. Mantén TALERA abierto y vuelve a intentarlo.",
+  "core.tell.storageRetryFull": "No hay suficiente espacio. Tus cambios nuevos aún no se han guardado por completo. Libera espacio y vuelve a intentarlo.",
   "core.tell.photoText.inputAria": "Texto de esta foto",
   "core.tell.photoText.saveErrorDialog": "El texto aún no se ha guardado. Inténtalo de nuevo.",
   "core.tell.memoryFirst.withPhotosInputAria": "Con fotos",

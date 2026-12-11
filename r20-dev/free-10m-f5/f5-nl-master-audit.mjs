@@ -68,6 +68,9 @@ function audit(files){
    if(!Object.hasOwn(nl,key))errors.push('Editor-sleutel ontbreekt: '+key);
    if(!editor.includes(key)&&!editor.includes("'"+key.split('.').at(-1)+"'"))errors.push('Editorpositie ontbreekt: '+key);
  }
+ const storageContextKeys=["core.tell.storageRetryButton","core.tell.storageVoiceRetryButton","core.tell.storageImportPending","core.tell.storageImportFull","core.tell.storageRetryPending","core.tell.storageRetryFull"];
+ counts.storageIndependentContexts=storageContextKeys.length;
+ for(const key of storageContextKeys)if(!Object.hasOwn(nl,key)||!storage.includes(key))errors.push('Opslagcontext ontbreekt: '+key);
  const open={
    legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),

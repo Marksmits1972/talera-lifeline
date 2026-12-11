@@ -21,7 +21,7 @@ import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {assetizeHtml} from '../free-10m-delivery/rewrite.mjs';
 import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';
-import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets} from './generated/public-template-map.mjs';
+import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets,guestPresentScriptHashes} from './generated/public-template-map.mjs';
 import {privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
 import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
 import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
@@ -1388,7 +1388,7 @@ async function publicPage(request,env){
   headers.set('cache-control','private, no-store');
   headers.set('x-talera-free-f5','anonymous-snapshot-only');
   let scriptPolicy=pathname==='/tell'?ANONYMOUS_TELL_SCRIPT_SRC:null;
-  if(pathname==='/present')scriptPolicy=ANONYMOUS_PRESENT_SCRIPT_SRC;
+  if(pathname==='/present')scriptPolicy=[...new Set([...ANONYMOUS_PRESENT_SCRIPT_SRC.split(' ').filter(Boolean),...guestPresentScriptHashes])].join(' ');
   if(homeScreen){
     scriptPolicy=opensHomeMenu
       ? ANONYMOUS_HOME_SCRIPT_SRC+' '+HOME_MENU_SCRIPT

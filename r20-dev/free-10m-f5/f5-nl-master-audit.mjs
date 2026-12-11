@@ -11,6 +11,8 @@ function audit(files){
  const nl=extract(catalog,"Object.freeze(",");").nl;
  if(!nl)throw Error("Nederlandse bronbibliotheek ontbreekt");
  const positions=extract(core,"const positions=","const dynamicPositions=");
+ const legacyKeys=extract(core,"const originalKeys=","const legacySourceGroups=");
+ const legacyGroups=extract(core,"const legacySourceGroups=",";\n// Immutable matching metadata");
  const dynamic=extract(core,"const dynamicPositions=","const sourceHash=");
  const menuEdits=extract(menu,"const edits=","export function localizeApprovedMenu");
  const embeds=extract(embed,"const markup=","const messages=");
@@ -52,7 +54,16 @@ function audit(files){
  counts.tvCatalogKeys=tvKeys.length;
  for(const key of tvKeys)if(!Object.hasOwn(nl,key))errors.push('TV-sleutel ontbreekt: '+key);
  for(const key of Object.keys(nl).filter(k=>k.startsWith('tv.')))if(!tvKeys.includes(key))errors.push('TV-sleutel zonder verwijzing: '+key);
+ const legacyKeySet=new Set(legacyKeys);
+ const legacyMappedKeys=legacyGroups.flatMap(([,keys])=>keys);
+ if(legacyMappedKeys.length!==legacyKeys.length||new Set(legacyMappedKeys).size!==legacyKeys.length||legacyMappedKeys.some(key=>!legacyKeySet.has(key)||!Object.hasOwn(nl,key)))errors.push('Onvolledige oude bronherkenning');
+ const legacyAmbiguous=legacyGroups.filter(([,keys])=>keys.length>1).map(([source,keys])=>({source,keys,legacyChoice:keys[0]}));
+ counts.legacySourceKeys=legacyKeys.length;
+ counts.legacySourceGroups=legacyGroups.length;
+ counts.legacyAmbiguousGroups=legacyAmbiguous.length;
+ counts.legacyCatalogTextChanges=legacyGroups.reduce((sum,[source,keys])=>sum+keys.filter(key=>nl[key]!==source).length,0);
  const open={
+   legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),
    tvSharedIndexedContexts:/\bt\[\d+\]/.test(tv),
    separateTvMenuDictionary:!tvMenuCentral,
@@ -60,7 +71,7 @@ function audit(files){
    separateTvDictionary:/const words=\{/.test(tv),
    literalStorageAssignments:storage.split("\n").filter(l=>/textContent='Concept (?:bewaard|niet bewaard)/.test(l)&&!l.startsWith(" const previous=")).length
  };
- return {counts,errors,open,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
+ return {counts,errors,open,legacyAmbiguous,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
 }
 const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs"];
 const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));

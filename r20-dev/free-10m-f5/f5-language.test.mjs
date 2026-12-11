@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 import {languageCatalog} from './f5-language-catalog.mjs';
+import {legacySourceEntries} from './f5-core-language-build.mjs';
 import {chooseLanguage,translate,languageBootstrap} from './f5-language.mjs';
 import {localBackupPage} from './f5-local-backup-page.mjs';
 import {passwordResetPage} from './f5-password-reset-page.mjs';
@@ -16,6 +17,17 @@ import {rewriteWelcomeLink} from './f5-domain-links.mjs';
 import {installMyPeopleMenu} from './f5-my-people-menu.mjs';
 import {keepOnlyFunctionalFreeMenu,removeInactiveDisplayMenu,removeInactiveAccessibilityMenu,connectExistingStorageBackup,secureAccountMenuTransitions,cancelDepartingInboxReads} from './f5-account-switch-guard.mjs';
 const langs=['nl','en','de','fr','es'];
+test('legacy source recognition is not derived from editable Dutch translation text',()=>{
+ const source=new Map(legacySourceEntries());
+ assert.equal(source.get('Terug'),'common.back');
+ assert.equal(source.get('Pauze'),'tell.pause');
+ const old=languageCatalog.nl['common.back'];
+ try{
+  languageCatalog.nl['common.back']='Een gewijzigde Nederlandse knoptekst';
+  assert.equal(new Map(legacySourceEntries()).get('Terug'),'common.back');
+  assert.equal(new Map(legacySourceEntries()).has('Een gewijzigde Nederlandse knoptekst'),false);
+ }finally{languageCatalog.nl['common.back']=old}
+});
 const fields=x=>[...String(x).matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)].map(m=>m[1]).sort();
 test('five complete central dictionaries preserve placeholders and independent contexts',()=>{
  const keys=Object.keys(languageCatalog.nl).sort();

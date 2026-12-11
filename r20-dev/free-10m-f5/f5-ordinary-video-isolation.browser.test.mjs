@@ -237,11 +237,11 @@ try{
   assert.equal(audible.muted,true,'Original picture must remain muted with shared sound enabled');
   assert.equal(audible.defaultMuted,true,'Original picture must keep default mute');
   const sharedStatus=await page.evaluate(()=>{
-    const a=window.__taleraF5SharedAudible?.get?.();
+    const a=document.getElementById('talera-f5-present-audio');
     return {muted:a?.muted,playing:!!a&&!a.paused,
       src:a?.currentSrc?.startsWith('blob:'),id:a?.id};
   });
-  assert.equal(sharedStatus.id,'talera-f5-shared-audio');
+  assert.equal(sharedStatus.id,'talera-f5-present-audio');
   assert.equal(sharedStatus.muted,false,'The persistent sound element must remain audible');
   assert.equal(sharedStatus.playing,true,'Settings ON must play the source audio separately');
   assert.equal(sharedStatus.src,true,'Shared audio must load original media bytes');
@@ -266,8 +266,8 @@ try{
     window.__taleraDenyNextAudible=true;
     HTMLMediaElement.prototype.play=function(...args){
       if(this.classList?.contains('talera-v61-inline-video') ||
-         this.id==='talera-f5-shared-audio'){
-        const sound=this.id==='talera-f5-shared-audio';
+         this.id==='talera-f5-present-audio'){
+        const sound=this.id==='talera-f5-present-audio';
         window.__taleraAutoPlayAttempts.push({
           kind:sound?'audio':'picture',muted:this.muted,source:this.getAttribute('src'),
           frame:window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex
@@ -467,7 +467,7 @@ try{
 
   // The previous Back test deliberately navigates to /mijn-leven.
   // Audio exists only in /present; it MUST NOT linger on the Home page.
-  assert.equal(await page.locator('#talera-f5-shared-audio').count(),0,
+  assert.equal(await page.locator('#talera-f5-present-audio').count(),0,
     'No presentation audio player may leak into the main My Life page');
   assert.deepEqual(errors,[],'No presentation JS errors');
 }finally{

@@ -99,13 +99,13 @@ export function renderTvPresentationFrame(original){
  const narratorStop="    if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);\n    if(s.audio){\n      s.audio.onplay=s.audio.onpause=s.audio.onended=null;";
  const narratorAttach='layer.appendChild(audio);s.audio=audio;';
  const narratorDetach='if(s.audio.parentElement!==document.body)document.body.appendChild(s.audio);';
- const frameCurrent='(!window.__taleraTvFrameAuthorized||!!window.parent.__taleraTvTakeAudible?.(window))';
+ const frameCurrent='(!window.__taleraTvFrameAuthorized||!!window.parent.__taleraTvTakeLibrary?.(window))';
  for(const boundary of [audibleNode,audibleClear,audibleOwner,ordinaryCurrent,narratorCurrent,narratorStop,narratorAttach,narratorDetach])
-  if(original.split(boundary).length!==2)throw Error('TV_SHARED_AUDIBLE_SOURCE_DRIFT');
+  if(original.split(boundary).length!==2)throw Error('TV_MOTOR_AUDIO_SOURCE_DRIFT');
  const borrowedNode=String.raw`    const node=()=>{
       if(window.__taleraTvFrameAuthorized){
-        media=window.parent.__taleraTvTakeAudible?.(window);
-        if(!media)throw Error('TV_SHARED_AUDIBLE_UNAVAILABLE');
+        media=window.parent.__taleraTvTakeAudible?.(window,id);
+        if(!media)throw Error('TV_MOTOR_AUDIO_UNAVAILABLE');
         return media;
       }
       if(!media){`;

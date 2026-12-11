@@ -56,6 +56,42 @@ assert.ok(page.includes('function taleraInlineOrdinaryStep(s,index)'),
 assert.ok(!/taleraInline|__taleraV31SelectPhoto|scheduleAuto|showPhoto\(/.test(source),
   'Narrator must not execute ordinary presentation timers, event hooks or controls');
 assert.ok(source.includes('mediaId:frames[index].key'),'Narrator cues must use original media IDs');
+const audioFactoryStart=page.indexOf('  const taleraCreateMotorAudio=id=>{');
+const audioFactoryEnd=page.indexOf('  // Ordinary memory engine.',audioFactoryStart);
+assert.ok(audioFactoryStart>=0&&audioFactoryEnd>audioFactoryStart);
+const audioContext={
+  window:{},
+  document:{
+    body:{appendChild(){}},
+    createElement:()=>({
+      style:{}, paused:true, pause(){this.paused=true}, load(){},
+      removeAttribute(name){delete this[name]}
+    })
+  }
+};
+const outputs=vm.runInNewContext(page.slice(audioFactoryStart,audioFactoryEnd)+
+  "({present:ordinaryAudible,narrator:window.__taleraCreateMotorAudio('talera-f5-narrator-audio')})",audioContext);
+const presentOwner={},narratorOwner={};
+const presentAudio=outputs.present.claim(presentOwner,'blob:present');
+const narratorAudio=outputs.narrator.claim(narratorOwner,'blob:narrator');
+assert.notEqual(presentAudio,narratorAudio);
+assert.equal(outputs.present.get(),presentAudio);
+assert.equal(outputs.narrator.get(),narratorAudio);
+assert.equal(presentAudio.id,'talera-f5-present-audio');
+assert.equal(narratorAudio.id,'talera-f5-narrator-audio');
+narratorAudio.paused=false;
+outputs.present.release(presentOwner);
+assert.equal(presentAudio.src,undefined);
+assert.equal(narratorAudio.src,'blob:narrator');
+assert.equal(narratorAudio.paused,false);
+assert.equal(outputs.narrator.isOwner(narratorOwner),true);
+assert.equal(outputs.present.claim(presentOwner,'blob:present-next'),presentAudio);
+presentAudio.paused=false;
+outputs.narrator.release(narratorOwner);
+assert.equal(narratorAudio.src,undefined);
+assert.equal(presentAudio.src,'blob:present-next');
+assert.equal(presentAudio.paused,false);
+
 const sandbox={};
 vm.runInNewContext(source+
   '\nthis.plan=taleraIndependentNarrationPlan;this.create=taleraCreateIndependentNarrator;',sandbox);
@@ -171,7 +207,7 @@ const fakeDots=Array.from({length:memory._zeroFrames.length},()=>({
   active:false,classList:{toggle(name,on){assert.equal(name,'active');this.active=on}}
 }));
 const ctx={
- window:{TaleraI18n:{setText(el,key,params){assert.equal(key,'core.media.narratorSoundHint');el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraF5SharedAudible:sharedAudible}, // Audio element shared, motor still independent.
+ window:{TaleraI18n:{setText(el,key,params){assert.equal(key,'core.media.narratorSoundHint');el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
  navigator:{audioSession:{type:'ambient'}},
  document:{createElement(tag){const el=new FakeElement(tag);made.push(el);return el},
   getElementById(id){return id==='memoryStoryScroll'?tapSurface:null},
@@ -383,7 +419,7 @@ console.log('TALERA_INDEPENDENT_NARRATOR_TEST_PASS',JSON.stringify({
  orangeDotsFollowAllCues:true,
  nativeAudioSessionPlayback:true,nativeSessionRestored:true,
  originalAudioIndependentOfPresenter:true,iOSListenGestureRecoverable:true,
- sharedAudioNodeSingle:true,temporarySoundHintNoButton:true,
+ narratorAudioNodeSingle:true,temporarySoundHintNoButton:true,
  isolatedCleanup:true,
  actualIphoneAccepted:false,productionChanged:false
 }));

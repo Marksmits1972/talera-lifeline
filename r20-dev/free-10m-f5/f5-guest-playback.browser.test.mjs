@@ -175,19 +175,19 @@ try{
     assert.equal(await page.locator('#taleraNativeInvite').isHidden(),true);
     console.log('TALERA_GUEST_ACTUAL_ORDINARY_PLAYBACK_PASS',engineName,JSON.stringify({firstAdvanceMs:first,photos:2,originalEngine:true,acceptedOnIphone:false}));
    }else{
-    await page.waitForFunction(()=>{const a=document.getElementById('talera-f5-shared-audio'),p=document.querySelector('.talera-independent-narrator-photo');return a&&p?.complete&&p.naturalWidth>0},null,{timeout:12000});
-    if(await page.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused))await page.touchscreen.tap(x,y);
-    await page.waitForFunction(()=>document.getElementById('talera-f5-shared-audio')?.currentTime>.12,null,{timeout:8000});
-    const before=await page.evaluate(()=>{const a=document.getElementById('talera-f5-shared-audio');window.__voiceIdentity=a;return a.currentTime});
+    await page.waitForFunction(()=>{const a=document.getElementById('talera-f5-narrator-audio'),p=document.querySelector('.talera-independent-narrator-photo');return a&&p?.complete&&p.naturalWidth>0},null,{timeout:12000});
+    if(await page.evaluate(()=>document.getElementById('talera-f5-narrator-audio').paused))await page.touchscreen.tap(x,y);
+    await page.waitForFunction(()=>document.getElementById('talera-f5-narrator-audio')?.currentTime>.12,null,{timeout:8000});
+    const before=await page.evaluate(()=>{const a=document.getElementById('talera-f5-narrator-audio');window.__voiceIdentity=a;return a.currentTime});
     await hidden(true);await page.waitForTimeout(150);
-    assert.equal(await page.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused),true);
+    assert.equal(await page.evaluate(()=>document.getElementById('talera-f5-narrator-audio').paused),true);
     await hidden(false);
     // Actual engine is permitted to need the approved native one-tap hint
     // when WebKit refuses resuming audio after document visibility changes.
     await page.waitForTimeout(250);
-    if(await page.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused))await page.touchscreen.tap(x,y);
-    await page.waitForFunction(t=>{const a=document.getElementById('talera-f5-shared-audio');return a===window.__voiceIdentity&&a.currentTime>t+.08},before,{timeout:8000});
-    await page.waitForFunction(()=>{const m=window.__taleraTimelineRuntime.currentMemory(),a=document.getElementById('talera-f5-shared-audio'),p=document.querySelector('.talera-independent-narrator-photo');return a.currentTime>=2.6&&p?.currentSrc===m._zeroFrames[1].url&&!p.hidden},null,{timeout:8000});
+    if(await page.evaluate(()=>document.getElementById('talera-f5-narrator-audio').paused))await page.touchscreen.tap(x,y);
+    await page.waitForFunction(t=>{const a=document.getElementById('talera-f5-narrator-audio');return a===window.__voiceIdentity&&a.currentTime>t+.08},before,{timeout:8000});
+    await page.waitForFunction(()=>{const m=window.__taleraTimelineRuntime.currentMemory(),a=document.getElementById('talera-f5-narrator-audio'),p=document.querySelector('.talera-independent-narrator-photo');return a.currentTime>=2.6&&p?.currentSrc===m._zeroFrames[1].url&&!p.hidden},null,{timeout:8000});
     assert.equal(await page.evaluate(()=>!!window.__taleraSharePauseActive),false);
     assert.equal(await page.locator('#taleraNativeInvite').isHidden(),true);
     console.log('TALERA_GUEST_ACTUAL_NARRATED_PLAYBACK_PASS',engineName,JSON.stringify({nativeAudio:true,originalTimedCue:true,acceptedOnIphone:false}));

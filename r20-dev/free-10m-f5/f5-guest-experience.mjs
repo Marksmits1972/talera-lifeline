@@ -452,8 +452,6 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   " window.__taleraSharePauseActive=true;",
   " for(const media of document.querySelectorAll('audio,video'))",
   "  try{media.pause()}catch{}",
-  " const audio=document.getElementById('talera-f5-shared-audio');",
-  " if(audio)try{audio.pause()}catch{}",
   "};",
   "window.addEventListener('pagehide',stopGuestMedia,{once:true});",
   // A transient iPhone background is not the end of the share. Let the
@@ -645,7 +643,7 @@ export function renderOriginalTaleraShare(original,share,pagePath,tokenHex,openG
   // a narration waiting for the browser's normal one-tap audio permission.
   "const playbackBusy=()=>{const m=window.__taleraTimelineRuntime?.currentMemory?.();",
   " if(!m||m._photoLoading||!coverReady&&entryCover)return true;",
-  " if(m._zeroItems?.some(item=>item.kind==='audio')){const audio=$('talera-f5-shared-audio');if(!audio||!audio.ended)return true;}",
+  " if(m._zeroItems?.some(item=>item.kind==='audio')){const audio=$('talera-f5-narrator-audio');if(!audio||!audio.ended)return true;}",
   " return (m.photos?.length||0)>1;};",
   "function checkPromo(){syncNodes();if(!overlay)return;",
   " if(!promoDue||promoSeen()||activeMedia()||unfinished.size||playbackBusy()||raised()||typing()||!overlay.hidden)return;",

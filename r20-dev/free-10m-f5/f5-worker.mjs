@@ -14,9 +14,10 @@ import {passwordResetPage} from './f5-password-reset-page.mjs';
 import {GUEST_HOURS,GUEST_DURATION_HOURS,PREVIEW_LIMIT,validCompactJPEG} from '../free-10m-social-do/guest-preview-policy.mjs';
 import {handleSocialRequest} from '../free-10m-social-do/social-worker.mjs';
 import {
-  readSessionCookie,sessionCookie,shaHex,json,sameOrigin,body,readBoundedBytes,readBoundedText
+  readSessionCookie,sessionCookie,shaHex,json,sameOrigin,body,readBoundedBytes,readBoundedText,
+  validatedBirthYear,
 } from '../free-10m-auth-pilot/auth-util.mjs';
-import {validatedBirthYear,validatedDate} from '../free-10m-delivery/free-account-router.mjs';
+import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {assetizeHtml} from '../free-10m-delivery/rewrite.mjs';
 import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';

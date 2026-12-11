@@ -13,12 +13,6 @@ export function validatedDate(input){
     input>new Date().toISOString().slice(0,10))throw Error('INVALID_BIRTH_DATE');
  return input;
 }
-export function validatedBirthYear(input){
- const year=typeof input==='string'&&/^\d{4}$/.test(input)?Number(input):input;
- if(!Number.isInteger(year)||year<1900||year>new Date().getUTCFullYear())
-  throw Error('INVALID_BIRTH_YEAR');
- return year;
-}
 const PREFIX='talera-free-account-v1:';
 export function accountHome(env,accountId){
  const id=validatedAccountId(accountId);

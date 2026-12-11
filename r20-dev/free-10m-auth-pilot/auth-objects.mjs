@@ -2,8 +2,8 @@
 // lives in its own independently addressable SQLite-backed object.
 // All methods are called via internal bindings ONLY, not public HTTP endpoints.
 import {DurableObject} from 'cloudflare:workers';
-import {validAccountId,validEmail,validHandle,validDisplay,passwordHash,safeEqualHex} from './auth-util.mjs';
-import {validatedBirthYear,validatedDate} from '../free-10m-delivery/free-account-router.mjs';
+import {validAccountId,validEmail,validHandle,validDisplay,passwordHash,safeEqualHex,validatedBirthYear} from './auth-util.mjs';
+import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 
 import {storedTransferSignal,expireTransferSignaling} from '../free-10m-f5/f5-transfer-signal.mjs';
 import {storedTvPairing,expireTvPairing} from '../free-10m-f5/f5-tv-pairing.mjs';

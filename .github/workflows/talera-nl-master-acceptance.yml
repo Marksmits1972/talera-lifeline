@@ -36,11 +36,26 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/f5-topic-search.test.mjs r20-dev/free-10m-f5/tests/f5-tv-page.test.mjs
       - name: Install Chromium for isolated acceptance tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          set -euo pipefail
+          # Ubuntu hosted runners already have the browser runtime libraries.
+          # Use the same pinned Playwright Chromium, not an apt mirror or an
+          # unverified browser download. This step never changes product code.
+          npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64 @ffprobe-installer/linux-x64
+          npx --no-install playwright install chromium
+          mkdir -p "$RUNNER_TEMP/talera-nl-test-bin"
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            test -x "$PWD/node_modules/@ffmpeg-installer/linux-x64/ffmpeg"
+            ln -s "$PWD/node_modules/@ffmpeg-installer/linux-x64/ffmpeg" "$RUNNER_TEMP/talera-nl-test-bin/ffmpeg"
+          fi
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            test -x "$PWD/node_modules/@ffprobe-installer/linux-x64/ffprobe"
+            ln -s "$PWD/node_modules/@ffprobe-installer/linux-x64/ffprobe" "$RUNNER_TEMP/talera-nl-test-bin/ffprobe"
+          fi
+          export PATH="$RUNNER_TEMP/talera-nl-test-bin:$PATH"
+          echo "$RUNNER_TEMP/talera-nl-test-bin" >> "$GITHUB_PATH"
+          ffmpeg -version
           ffprobe -version
-          npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
-          npx playwright install --with-deps chromium
+          node --input-type=module -e 'import {chromium} from "playwright"; const b=await chromium.launch({headless:true}); await b.close();'
       - name: Test the actual generated explicit-only runtime
         run: node r20-dev/free-10m-f5/f5-nl-personal-isolation.browser.test.mjs
       - name: Verify independently editable Dutch positions and unchanged personal text

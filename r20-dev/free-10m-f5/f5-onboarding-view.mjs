@@ -58,8 +58,8 @@ export function renderOnboardingStep(step,{termsRoute,privacyRoute,birthYearMax=
    action('onboarding.finish.firstMemory','first-memory',{style:'primary'})+
    action('onboarding.finish.browse','browse'):
    heading('onboarding.quality.title')+
-   '<form data-onboarding-form="quality"><label><input type="radio" name="profile" value="maximum" checked>'+
-   text('onboarding.quality.maximum')+'</label><label><input type="radio" name="profile" value="compact">'+
+   '<form data-onboarding-form="quality"><label class="switch"><input type="radio" name="profile" value="maximum" checked>'+
+   text('onboarding.quality.maximum')+'</label><label class="switch"><input type="radio" name="profile" value="compact">'+
    text('onboarding.quality.compact')+'</label><p>'+text('onboarding.quality.keepOriginals')+'</p>'+
    '<p>'+text('onboarding.quality.tv')+'</p>'+
    action('onboarding.save','quality',{kind:'submit',style:'primary'})+'</form>';

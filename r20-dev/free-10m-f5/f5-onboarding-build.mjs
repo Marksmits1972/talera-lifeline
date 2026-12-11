@@ -4,14 +4,20 @@ import {privateAccountScope} from './f5-local-scope.mjs';
 import {onboardingDutchSource} from './f5-language-catalog.mjs';
 
 export function installDutchOnboarding(source){
- const marker='void checkSession();';
- assert.equal(source.split(marker).length,2,'ONBOARDING_MENU_SOURCE_DRIFT');
+ const startup=source.match(/^.*void checkSession\(\);$/gm);
+ assert.equal(startup?.length,1,'ONBOARDING_MENU_SOURCE_DRIFT');
  const view=JSON.stringify([null,...[1,2,3,4].map(step=>renderOnboardingStep(step)),renderOnboardingStep(4,{finished:true})]);
  const notices=JSON.stringify(onboardingDutchSource);
- return source.replace(marker,()=>`const onboardingViews=${view};
+ const renderMarker='function render(){';
+ assert.equal(source.split(renderMarker).length,2,'ONBOARDING_RENDER_SOURCE_DRIFT');
+ return source.replace(startup[0],()=>`const onboardingViews=${view};
 const onboardingCopy=${notices};
 const onboardingAccountScope=${privateAccountScope.toString()};
 `+String.raw`
+style.textContent+=
+ '#talera-more-menu[data-onboarding-view] .body{padding-bottom:max(24px,env(safe-area-inset-bottom))}'+
+ '#talera-more-menu[data-onboarding-view] .switch input{flex:0 0 auto}'+
+ '@media(max-width:600px){#talera-more-menu[data-onboarding-view] .panel{height:100dvh;border-radius:0;padding-top:env(safe-area-inset-top)}}';
 const onboardingResume='talera-onboarding-resume-v1';
 const onboardingDutch=()=>String(window.TaleraI18n?.language||'').split('-')[0]==='nl';
 let onboardingStep=1,onboardingName='',onboardingAccount=null,onboardingFinished=false,onboardingBusy=false;
@@ -53,6 +59,13 @@ shell.addEventListener('click',event=>{
  const intent=button.dataset.onboardingAction;
  if(onboardingBusy&&(intent||button.dataset.action)){
   event.stopImmediatePropagation();event.preventDefault();return;
+ }
+ if(button.dataset.action==='back'&&onboardingStep>1&&onboardingStep<4){
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  if(onboardingStep===3)onboardingAccount=null;
+  showOnboarding(onboardingStep-1);
+  return;
  }
  if(button.dataset.action==='close'||button.dataset.action==='back')clearOnboardingInput();
  if(!intent||button.type==='submit')return;
@@ -123,6 +136,11 @@ shell.addEventListener('submit',async event=>{
   showOnboarding(4);
  }
 },true);
+document.addEventListener('talera:languagechange',()=>{
+ if(onboardingDutch()||state.view!=='onboarding'||onboardingBusy)return;
+ clearOnboardingInput();
+ close();
+});
 document.addEventListener('talera:auth-ready',event=>{
  if(!event.detail?.authenticated||!onboardingDutch()||location.pathname!=='/mijn-leven')return;
  try{
@@ -130,7 +148,8 @@ document.addEventListener('talera:auth-ready',event=>{
    showOnboarding(4);
  }catch{}
 });
-void checkSession();`).replace(" case 'register':",` case 'onboarding':
+`+startup[0]).replace(" case 'register':",` case 'onboarding':
   html=onboardingViews[onboardingFinished?5:onboardingStep];break;
- case 'register':`);
+ case 'register':`).replace(renderMarker,renderMarker+`
+ shell.toggleAttribute('data-onboarding-view',state.view==='onboarding');`);
 }

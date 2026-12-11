@@ -738,6 +738,10 @@ export function centralizeCoreLanguage(html,route){
 
  // Fixed position tags are inserted only into markup, never inline JS, user data, or media state.
  next=explicitOnlyRuntime(next);
+ // Parameters are an explicit per-element binding. No recognition of personal
+ // title text, no lookup by displayed wording, no additional storage or request.
+ replace("const translation=key?localized(key):null;","const translation=key?localized(key,ariaBindingParams(el,key)):null;");
+ replace("function renderAttrs(el){","function ariaBindingParams(el,key){\n if(el.getAttribute('data-i18n-aria-label')!==key)return {};\n try{const binding=JSON.parse(el.getAttribute('data-talera-aria-params')||'null');return binding?.key===key&&binding.params&&typeof binding.params==='object'?binding.params:{}}catch{return {}}\n}\nfunction renderAttrs(el){");
  let output=html.replace(pattern,()=>'<script id="talera-v23-i18n">'+next+'</script>');
  const chunks=output.split(/(<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>)/gi);
  for(const [kind,tag,text,sourceKey,key] of positions[route]||[]){
@@ -765,6 +769,8 @@ export function applyContextualCore(html,route){
 // Independently localized positions in the final generated route, after all layout transformations.
 const lateTextPositions={
  "/mijn-leven": [
+  ["script:talera-flow-v16","a.setAttribute('aria-label','Bekijk '+o.title)","(a.setAttribute('data-talera-aria-params',JSON.stringify({key:'core.home.flowCardTitleAria',params:{title:String(o.title)}})),a.setAttribute('data-i18n-aria-label','core.home.flowCardTitleAria'),a.setAttribute('aria-label',window.TaleraI18n?.t?window.TaleraI18n.t('core.home.flowCardTitleAria',{title:String(o.title)}):__TALERA_NL_FALLBACK__.replaceAll('{title}',()=>String(o.title))))","core.home.flowCardTitleAria","Bekijk {title}"],
+  ["script:talera-v18-phases-js","button.setAttribute('aria-label','Bekijk herinneringen uit de jaren '+decade)","(button.setAttribute('data-talera-aria-params',JSON.stringify({key:'core.home.decadeButtonAria',params:{year:String(decade)}})),button.setAttribute('data-i18n-aria-label','core.home.decadeButtonAria'),button.setAttribute('aria-label',window.TaleraI18n?.t?window.TaleraI18n.t('core.home.decadeButtonAria',{year:String(decade)}):__TALERA_NL_FALLBACK__.replaceAll('{year}',()=>String(decade))))","core.home.decadeButtonAria","Bekijk herinneringen uit de jaren {year}"],
   ["script:talera-v5-pencil-script","pencil.setAttribute('aria-label','Actieve herinnering bewerken')","(window.TaleraI18n?.setTextAttribute?window.TaleraI18n.setTextAttribute(pencil,'aria-label','core.home.activeEditAria'):(pencil.setAttribute('data-i18n-aria-label','core.home.activeEditAria'),pencil.setAttribute('aria-label',__TALERA_NL_FALLBACK__)))","core.home.activeEditAria","Actieve herinnering bewerken"],
   ["script:talera-v22-home-js","el.setAttribute('aria-label','Bekijk deze herinnering')","(window.TaleraI18n?.setTextAttribute?window.TaleraI18n.setTextAttribute(el,'aria-label','core.home.cardViewAria'):(el.setAttribute('data-i18n-aria-label','core.home.cardViewAria'),el.setAttribute('aria-label',__TALERA_NL_FALLBACK__)))","core.home.cardViewAria","Bekijk deze herinnering","home.viewMemory"],
   ["script:talera-v7-published-js","del.setAttribute('aria-label','Herinnering verwijderen')","(window.TaleraI18n?.setTextAttribute?window.TaleraI18n.setTextAttribute(del,'aria-label','core.home.deleteMemoryAria'):(del.setAttribute('data-i18n-aria-label','core.home.deleteMemoryAria'),del.setAttribute('aria-label',__TALERA_NL_FALLBACK__)))","core.home.deleteMemoryAria","Herinnering verwijderen","present.deleteMemory"],

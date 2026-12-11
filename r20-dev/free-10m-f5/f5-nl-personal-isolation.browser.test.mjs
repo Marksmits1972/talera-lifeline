@@ -46,6 +46,30 @@ try{
      for(const row of disabled)assert.deepEqual(row,{lang:row.lang,text:'',aria:'',value:'',whitespace:'',foreignOnly:'audit.fixture.foreignOnly',personal:'Terug'},route+' '+variant+' disabled master');
     }finally{await disabledPage.close()}
     await page.addScriptTag({content:strictEngine});
+    if(route==='/mijn-leven'){
+     // Use actual generated binding expressions, not a parallel translation implementation.
+     const cases=[['talera-flow-v16','a','core.home.flowCardTitleAria',{title:'Terug {year} <persoonlijk>'}],['talera-v18-phases-js','button','core.home.decadeButtonAria',{year:1990}]];
+     for(const [id,variable,key,params] of cases){
+      const script=new RegExp('<script id="'+id+'">([\\s\\S]*?)<\\/script>').exec(source)?.[1];
+      assert.ok(script,'PARAMETERIZED_SOURCE_MISSING '+id);
+      const line=script.split('\n').find(l=>l.includes("data-talera-aria-params")&&l.includes(key));
+      assert.ok(line,'PARAMETERIZED_BINDING_MISSING '+key);
+      const start=line.indexOf('('+variable+".setAttribute('data-talera-aria-params'");
+      const end=line.indexOf(';',start);
+      assert.ok(start>=0&&end>start,'PARAMETERIZED_EXPRESSION_MISSING '+key);
+      const expression=line.slice(start,end);
+      const values=await page.evaluate(({variable,expression,key,params})=>{
+       const el=document.createElement('button');document.body.append(el);
+       const fn=new Function(variable,'o','decade',expression);
+       fn(el,{title:params.title},params.year);
+       const api=window.TaleraI18n;
+       const results=api.supported.map(lang=>{api.setLanguage(lang);return {lang,actual:el.getAttribute('aria-label'),expected:api.t(key,params)}});
+       el.remove();return results;
+      },{variable,expression,key,params});
+      for(const row of values)assert.equal(row.actual,row.expected,'PARAMETERIZED_LANGUAGE '+key+' '+row.lang);
+      assert.equal(values.length,5);
+     }
+    }
     const checked=await page.evaluate(()=>{
      const api=window.TaleraI18n,el=id=>document.getElementById(id);
      const read=()=>({personal:el('personal').textContent,other:el('other').textContent,date:el('date').textContent,image:el('image').alt,input:el('input').value,preview:el('preview').textContent,button:el('button').textContent,aria:el('button').getAttribute('aria-label'),bound:el('bound').textContent});

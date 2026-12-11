@@ -23,7 +23,7 @@ function fallbackBindings(script,master){
   return {start:m.index,end:m.index+m[0].length,key,attr,text,valid};
  });
 }
-const strictDynamicScripts=new Set(['talera-v22-home-js','talera-v7-published-js','talera-v5-pencil-script','talera-v15-appbar-script','talera-v22-present-js','talera-memory-presentation-controls-controller']);
+const strictDynamicScripts=new Set(['talera-v22-home-js','talera-v7-published-js','talera-v5-pencil-script','talera-v15-appbar-script','talera-v22-present-js','talera-memory-presentation-controls-controller','talera-flow-v16','talera-v18-phases-js']);
 function dynamicLiteralCandidates(script,master={}){
  const fallbacks=fallbackBindings(script,master);
  const patterns=[

@@ -716,6 +716,14 @@ jobs:
             echo "$RUNNER_TEMP/talera-f5-test-bin" >> "$GITHUB_PATH"
             "$RUNNER_TEMP/talera-f5-test-bin/ffmpeg" -version | head -n 1
           fi
+      - name: Permanent Dutch master language audit on the same immutable F5 candidate
+        if: ${{ (github.ref_name == 'feature/free-f5-library-boundary-20261117' || (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117')) && github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
+        run: |
+          set -euo pipefail
+          node r20-dev/free-10m-f5/f5-nl-master-audit.mjs
+          node r20-dev/free-10m-f5/f5-nl-personal-isolation.browser.test.mjs
+          node r20-dev/free-10m-f5/f5-nl-position-independence.browser.test.mjs
+          node r20-dev/free-10m-f5/f5-nl-master-browser-audit.mjs --strict
       - name: Verify private contacts, temporary package and actual same-app Chromium send/receive
         if: ${{ (github.ref_name == 'feature/free-f5-library-boundary-20261117' || (github.event_name == 'pull_request' && github.base_ref == 'feature/free-f5-library-boundary-20261117')) && github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
         timeout-minutes: 4

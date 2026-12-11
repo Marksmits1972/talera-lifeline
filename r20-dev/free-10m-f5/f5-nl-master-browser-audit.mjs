@@ -51,6 +51,13 @@ assert.deepEqual(dynamicLiteralCandidates(bindingProbe,{'test.key':'Voorbeeld'})
 assert.equal(dynamicLiteralCandidates(bindingProbe,{'test.key':'Gewijzigd'})[0].classification,'invalid-master-fallback');
 assert.equal(dynamicLiteralCandidates(bindingProbe,{})[0].classification,'invalid-master-fallback');
 assert.equal(fallbackBindings(bindingProbe.replace('"Voorbeeld"','""'),{'test.key':'   '})[0].valid,true);
+// Check explicit literal key references independently of the visible DOM.
+// Dynamic expressions and indirect calls are outside this narrow check.
+function explicitKeyReferences(script,master){
+ const pattern=/\bwindow\.TaleraI18n(?:\?\.|\.)t\(\s*(['"])([\w.]+)\1/g;
+ return [...script.matchAll(pattern)].map(m=>({key:m[2],known:Object.hasOwn(master,m[2]),line:script.slice(0,m.index).split('\n').length}));
+}
+assert.deepEqual(explicitKeyReferences("window.TaleraI18n.t('known.key');\nwindow.TaleraI18n?.t('new.unknown.key');\nwindow.TaleraI18n.t(variable)",{'known.key':''}).map(x=>[x.key,x.known]),[['known.key',true],['new.unknown.key',false]],'EXPLICIT_KEY_NEGATIVE_CONTROL_FAILED');
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -65,12 +72,13 @@ try{
    const master=JSON.parse(packMatch[1]).nl;
    assert.ok(master&&typeof master==='object','AUDIT_DUTCH_PACK_MISSING '+route);
    const masterKeys=Object.keys(master);
-   const dynamicInventory=[],invalidFallbacks=[];
+   const dynamicInventory=[],invalidFallbacks=[],explicitReferences=[];
    if(route!=='/tell'){
     for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
      const [,attrs,body]=match;
      if(/\bsrc\s*=|talera-v23-i18n|onboarding|video-quality/i.test(attrs)||/\btaleraVideoQualitySection\b|\btaleraOnboarding\b/.test(body))continue;
      const scriptId=/\bid\s*=\s*['"]([^'"]+)['"]/i.exec(attrs)?.[1]??null;
+     for(const reference of explicitKeyReferences(body,master))explicitReferences.push({scriptIndex,scriptId,...reference});
      for(const binding of fallbackBindings(body,master))if(!binding.valid)invalidFallbacks.push({scriptIndex,scriptId,...binding});
      for(const candidate of dynamicLiteralCandidates(body,master))dynamicInventory.push({scriptIndex,scriptId,...candidate});
     }
@@ -153,10 +161,10 @@ try{
      assert.equal(storyGripProbe.results.length,5,'AUDIT_STORY_GRIP_LANGUAGE_COUNT');
      for(const row of storyGripProbe.results)assert.equal(row.actual,row.expected,'AUDIT_STORY_GRIP_LANGUAGE '+row.lang);
     }
-    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,invalidFallbacks,strictDynamicFindings:dynamicInventory.filter(x=>strictDynamicScripts.has(x.scriptId)&&x.classification!=='bound-master-fallback'),storyGripProbe});
+    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,invalidFallbacks,explicitReferenceCount:explicitReferences.length,unknownExplicitReferences:explicitReferences.filter(x=>!x.known),strictUnknownExplicitReferences:explicitReferences.filter(x=>!x.known&&strictDynamicScripts.has(x.scriptId)),strictDynamicFindings:dynamicInventory.filter(x=>strictDynamicScripts.has(x.scriptId)&&x.classification!=='bound-master-fallback'),storyGripProbe});
    }finally{await page.close()}
   }
  }
 }finally{await browser.close()}
 console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,results},null,2));
-if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length))process.exitCode=1;
+if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length||row.strictUnknownExplicitReferences.length))process.exitCode=1;

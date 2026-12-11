@@ -393,7 +393,17 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    throw error;
   }
   assert.equal(await narrated.evaluate(()=>document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio').length),0,'No second audio element in the frame');
-  assert.notEqual(await tv.evaluate(()=>window.__taleraTvTestAudible.currentSrc),oldAudibleSource,'Previous memory audio source was replaced');
+  const audioHandoff=await tv.evaluate(()=>({
+   separatePlayers:window.__taleraTvTestAudible!==window.__taleraTvTestNarratorAudio,
+   oldPaused:window.__taleraTvTestAudible.paused,
+   oldSource:window.__taleraTvTestAudible.getAttribute('src'),
+   narratorSource:window.__taleraTvTestNarratorAudio.currentSrc
+  }));
+  assert.equal(audioHandoff.separatePlayers,true,'Presentation and narration have separate audio elements');
+  assert.equal(audioHandoff.oldPaused,true,'Previous player stopped on memory handoff');
+  assert.equal(audioHandoff.oldSource,null,'Previous player source attribute was cleared');
+  assert.match(audioHandoff.narratorSource,/^blob:/,'Narrator plays a native Blob URL on its own element');
+  assert.notEqual(audioHandoff.narratorSource,oldAudibleSource,'Narrator uses a different audio source');
   assert.equal(await tv.evaluate(url=>window.__taleraTvTestRevoked.has(url),oldAudibleSource),true,'Previous native audio Blob URL was explicitly revoked');
   assert.equal(await narrated.evaluate(async()=>{
    const a=window.parent.document.getElementById('talera-f5-narrator-audio');

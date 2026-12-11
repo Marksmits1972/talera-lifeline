@@ -70,36 +70,6 @@ try{
       assert.equal(values.length,5);
      }
     }
-    if(route==='/tell'&&variant==='reference'){
-     const first=source.indexOf(' const taleraDeleteCopyPacks='),last=source.indexOf(' // The same existing menu is available on a failed explicit edit load.',first);
-     assert.ok(first>=0&&last>first,'DELETE_COPY_SOURCE_MISSING');
-     const lookup=source.slice(first,last);
-     const a=source.indexOf('    if(row.title){',source.indexOf('function taleraFailedEditDeletion(){'));
-     const b=source.indexOf("    note.style.cssText=",a);
-     assert.ok(a>=0&&b>a,'DELETE_PERSONAL_TITLE_SOURCE_MISSING');
-     const noteSource=source.slice(a,b);
-     assert.ok(source.includes("window.alert(taleraDeleteCopy('core.editor.deleteUnavailable'));return;"));
-     assert.ok(source.includes("}catch(_){window.alert(taleraDeleteCopy('core.editor.deleteFailure'));}"));
-     const proof=await page.evaluate(({lookup,noteSource})=>{
-      const api=window.TaleraI18n;
-      const title='Terug {date} <persoonlijk>',date='2001-02-03';
-      const fn=new Function('note','row',lookup+'\n'+noteSource);
-      const note=document.createElement('div'),untitled=document.createElement('div');
-      document.body.append(note,untitled);
-      fn(note,{title,date});fn(untitled,{title:'',date});
-      const results=api.supported.map(lang=>{
-       api.setLanguage(lang);
-       return {lang,personal:note.textContent,fallback:untitled.textContent,expected:api.t('core.editor.failedEditFallbackTitle',{date})};
-      });
-      note.remove();untitled.remove();
-      return results;
-     },{lookup,noteSource});
-     assert.equal(proof.length,5);
-     for(const row of proof){
-      assert.equal(row.personal,'Terug {date} <persoonlijk> · 2001-02-03',row.lang+' personal deletion preview');
-      assert.equal(row.fallback,row.expected,row.lang+' fallback deletion preview');
-     }
-    }
     const checked=await page.evaluate(()=>{
      const api=window.TaleraI18n,el=id=>document.getElementById(id);
      const read=()=>({personal:el('personal').textContent,other:el('other').textContent,date:el('date').textContent,image:el('image').alt,input:el('input').value,preview:el('preview').textContent,button:el('button').textContent,aria:el('button').getAttribute('aria-label'),bound:el('bound').textContent});

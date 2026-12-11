@@ -14,8 +14,6 @@ jobs:
     if: github.ref_name == 'test/nl-master-qa-integration-20261211'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      TALERA_NL_ACCEPTANCE_EXPLICIT_ONLY: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -47,9 +45,14 @@ jobs:
         run: node r20-dev/free-10m-f5/f5-nl-personal-isolation.browser.test.mjs
       - name: Verify independently editable Dutch positions and unchanged personal text
         run: node r20-dev/free-10m-f5/f5-nl-position-independence.browser.test.mjs
+      - name: Audit generated screens for unregistered text and duplicate location codes
+        if: success() || failure()
+        run: node r20-dev/free-10m-f5/f5-nl-master-browser-audit.mjs --strict
       - name: Test existing local library editor with synthetic data
+        if: success() || failure()
         run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs
       - name: Verify actual Worker account boundary and production CSP in local Chromium
+        if: success() || failure()
         run: node r20-dev/free-10m-f5/f5-browser-account-isolation.mjs
       - name: Verify latest separated audio motors and TV connection in local Chromium
         if: success() || failure()

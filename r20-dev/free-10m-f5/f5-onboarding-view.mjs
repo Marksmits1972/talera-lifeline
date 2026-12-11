@@ -9,7 +9,7 @@ function text(key){
 }
 
 function heading(key){
- return '<h1 id="talera-onboarding-title">'+text(key)+'</h1>';
+ return '<h1 id="talera-onboarding-title" tabindex="-1">'+text(key)+'</h1>';
 }
 
 function field(key,attributes){

@@ -1,3 +1,4 @@
+import {installDutchOnboarding} from './f5-onboarding-build.mjs';
 import {optimizeExistingLocalReads,optimizeExistingHome,optimizeExistingPresentation} from './f5-local-performance.mjs';
 import {improveExistingHomeSheet} from './f5-home-sheet-gesture.mjs';
 import {installLibraryVideoPosters} from './f5-library-video-posters.mjs';
@@ -2487,6 +2488,7 @@ for(const name of paths){
    shipped=cancelDepartingInboxReads(shipped);
    shipped=installVideoQualityMenu(shipped);
    shipped=installTvMenu(shipped);
+   shipped=installDutchOnboarding(shipped);
  }
  // Canonicalize the existing branded guest link only, without modifying
  // the return fragment, guest authorization, or original source pin.

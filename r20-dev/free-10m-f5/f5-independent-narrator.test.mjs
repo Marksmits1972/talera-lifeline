@@ -113,6 +113,9 @@ class FakeElement{
   this.hidden=false;this.paused=true;this.currentTime=0;this.readyState=4;this.duration=90;
   this.blockOnce=tag==='audio'&&blockNextVoice;
   if(this.blockOnce)blockNextVoice=false}
+ get currentSrc(){return this.src}
+ get complete(){return Boolean(this.src)}
+ get naturalWidth(){return this.tag==='img'&&this.src?1:0}
  appendChild(node){this.children.push(node);node.parentElement=this;return node}
  remove(){this.removed=true;if(this.parentElement)
   this.parentElement.children=this.parentElement.children.filter(x=>x!==this)}

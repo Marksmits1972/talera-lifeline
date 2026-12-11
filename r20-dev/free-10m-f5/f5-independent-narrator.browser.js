@@ -293,8 +293,13 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     const token=++s.frameSerial;
     void urlFor(s,frame).then(url=>{
       if(!isCurrent(s)||token!==s.frameSerial||s.photo.hidden||!url)return;
+      const visible=()=>{
+        if(isCurrent(s)&&token===s.frameSerial&&!s.photo.hidden&&s.photo.currentSrc===url)
+          setPhotoTextFrame(s,frame.key);
+      };
+      s.photo.onload=visible;
       s.photo.src=url;
-      setPhotoTextFrame(s,frame.key);
+      if(s.photo.complete&&s.photo.naturalWidth)visible();
     }).catch(error=>console.warn('TALERA vertelfoto niet bereikbaar',error));
   }
   function syncSilentVideo(s,cue,frame,audioMs){

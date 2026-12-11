@@ -17,15 +17,15 @@ const excerpt=(a,b)=>{const i=sw.indexOf(a),j=sw.indexOf(b,i);assert.ok(i>=0&&j>
  const e=api.prepare();assert.equal(calls,3);resolvers[2]();await e;
 }
 {
- const code=excerpt('async function warmAssets(response,stamp){','let preparationTask=');
+ const code=excerpt('function requiredAssets(html,path){','let preparationTask=');
  let calls=0,peak=0,inflight=0;let locked=false;
- const api=new Function('assets','self','staticRoute','let epoch=0;'+code+'return {warmAssets,lock:()=>epoch++}')(
+ const api=new Function('assets','self','staticRoute','caches','let epoch=0;const STATIC="test";'+code+'return {warmAssets,lock:()=>epoch++}')(
   async request=>{calls++;peak=Math.max(peak,++inflight);await new Promise(r=>setTimeout(r,5));inflight--},
-  {location:{origin:'https://example.invalid'}},()=>true);
+  {location:{origin:'https://example.invalid'}},()=>true,{open:async()=>({match:async()=>undefined})});
  const response=new Response(Array.from({length:12},(_,i)=>'<script src="/code-'+i+'.js"></script>').join(''));
- await api.warmAssets(response,0);
+ await api.warmAssets(response,'/mijn-leven',0);
  assert.equal(calls,12);assert.equal(peak,3);
- const p=api.warmAssets(response,0);await new Promise(r=>setTimeout(r,1));api.lock();await p;
+ const p=api.warmAssets(response,'/mijn-leven',0);await new Promise(r=>setTimeout(r,1));api.lock();await p;
  assert.equal(calls,15,'only already-started batch can complete after invalidation');
 }
 {
@@ -39,6 +39,8 @@ const excerpt=(a,b)=>{const i=sw.indexOf(a),j=sw.indexOf(b,i);assert.ok(i>=0&&j>
   fetch:async req=>{network++;return new Response('original code',{headers:{'cache-control':'public, max-age=31536000, immutable'}})},
   caches:{open:async()=>({match:async req=>cache.get(req.url)?.clone(),put:async(req,r)=>cache.set(req.url,r)})}
  };
+ scope.boundedFetch=scope.fetch;
+ scope.temporaryFailure=()=>false;
  const assets=new Function('scope','with(scope){'+code+';return assets}')(scope);
  const req=new Request('https://example.invalid'+p);
  await assets(req);await assets(req);assert.equal(network,1,'warm public hash must not refetch');

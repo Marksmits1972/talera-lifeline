@@ -7,6 +7,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'r20-dev/free-10m-f5/**'
+      - 'r20-dev/free-10m-delivery/**'
       - 'r20-dev/free-10m-auth-pilot/**'
       - 'r20-dev/free-10m-social-do/**'
       - '.github/workflows/talera-free-f5-integration.yml'
@@ -3351,6 +3352,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           F5_TESTED_RUN_ID: ${{ github.run_id }}
+          F5_EXPECTED_ARCHIVE_SHA256: ${{ needs.f5_candidate_package.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
           [[ "$F5_TESTED_RUN_ID" =~ ^[1-9][0-9]*$ ]]
@@ -3358,16 +3360,36 @@ jobs:
           export F5_TESTED_SOURCE_SHA="$(gh api "$endpoint" --jq .head_sha)"
           test "$F5_TESTED_SOURCE_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$F5_TESTED_SOURCE_SHA"
-          IFS=$'\t' read -r F5_TESTED_ARTIFACT_ID digest < <(
-            gh api "$endpoint/artifacts?name=talera-free-f5-candidate-package&per_page=100" --jq '.artifacts[] | [.id,.digest] | @tsv'
-          )
-          F5_TESTED_ZIP_SHA256="${digest#sha256:}"
-          [[ "$F5_TESTED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$F5_TESTED_ZIP_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          export F5_TESTED_ARTIFACT_ID F5_TESTED_ZIP_SHA256
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip" > "$RUNNER_TEMP/talera.zip"
+          [[ "$F5_EXPECTED_ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          if ! artifact_record="$(gh api "$endpoint/artifacts?name=talera-free-f5-candidate-package&per_page=100" | jq -er \
+            --arg source "$F5_TESTED_SOURCE_SHA" --arg run "$F5_TESTED_RUN_ID" '
+              if .total_count != 1 or (.artifacts | length) != 1
+              then error("Expected exactly one candidate artifact for this run")
+              else .artifacts[0] end
+              | if .expired != false then error("Candidate artifact has expired or has no expiry status") else . end
+              | if .name != "talera-free-f5-candidate-package"
+                   or .workflow_run.head_sha != $source or (.workflow_run.id | tostring) != $run
+                   or ((.id | tostring) | test("^[1-9][0-9]*$") | not)
+                   or ((.digest // "") | test("^sha256:[a-f0-9]{64}$") | not)
+                then error("Candidate artifact metadata does not match the exact run and source")
+                else [.id,.digest] | @tsv end')"; then
+            echo "::error::Could not select the exact TALERA artifact. Check the artifact in this run before retrying."
+            exit 1
+          fi
+          IFS=$'\t' read -r F5_TESTED_ARTIFACT_ID digest <<< "$artifact_record"
+          export F5_TESTED_ARTIFACT_ID
+          export F5_TESTED_ZIP_SHA256="${digest#sha256:}"
+          zip_endpoint="/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip"
+          gh api "$zip_endpoint" > "$RUNNER_TEMP/talera.zip" ||
+            { sleep 2; gh api "$zip_endpoint" > "$RUNNER_TEMP/talera.zip"; } ||
+            { echo "::error::Download of the exact TALERA artifact failed twice."; exit 1; }
           echo "$F5_TESTED_ZIP_SHA256  $RUNNER_TEMP/talera.zip" | sha256sum -c -
           test "$(unzip -p "$RUNNER_TEMP/talera.zip" source.sha)" = "$F5_TESTED_SOURCE_SHA"
           export F5_TESTED_ARCHIVE_SHA256="$(unzip -p "$RUNNER_TEMP/talera.zip" candidate.tar.gz | sha256sum | cut -d' ' -f1)"
+          if [[ "$F5_TESTED_ARCHIVE_SHA256" != "$F5_EXPECTED_ARCHIVE_SHA256" ]]; then
+            echo "::error::Candidate archive SHA-256 differs from the original build output."
+            exit 1
+          fi
           node r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs --verify-current-release-candidate
           {
             echo "source=$F5_TESTED_SOURCE_SHA"

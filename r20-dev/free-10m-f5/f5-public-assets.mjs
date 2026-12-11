@@ -3169,10 +3169,21 @@ for(const name of supportNames){
 for(const mandatory of ['/sw.js','/manifest.webmanifest'])
  assert.ok(support[mandatory],'Missing mandatory original PWA resource '+mandatory);
 writeFileSync(path.join(generated,'f5-edit-return-browser.mjs'),'// Generated with the same TALERA build.\nexport const editReturnBrowserSources=Object.freeze('+JSON.stringify(buildEditReturnBrowserSources())+');\n');
+// Generate CSP fingerprints only from the build's pinned, public guest template.
+// No request, session, user HTML or runtime DOM may feed this manifest.
+const guestPresentPath=guestPages['/present'];
+assert.match(guestPresentPath,/^\/__talera_free\/f5references\/[a-f0-9]{64}\.html$/);
+const guestPresentBytes=readFileSync(path.join(publicDir,guestPresentPath.slice(1)),'utf8');
+assert.equal(sha(guestPresentBytes),path.basename(guestPresentPath,'.html'),'GUEST_PRESENT_CSP_TEMPLATE_DIGEST');
+const guestPresentHashes=[...new Set([...guestPresentBytes.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+ .filter(([,attrs,body])=>!/(?:^|\s)src\s*=/i.test(attrs)&&body.trim())
+ .map(([,attrs,body])=>"'sha256-"+createHash('sha256').update(body.replace(/\r\n?/g,'\n')).digest('base64')+"'"))];
+assert.ok(guestPresentHashes.length>0&&guestPresentHashes.length<100,'GUEST_PRESENT_CSP_SCRIPT_COUNT');
 writeFileSync(path.join(generated,'public-template-map.mjs'),
   '// Generated only from current approved anonymous public TALERA source.\n'+
   'export const referencePages = Object.freeze('+JSON.stringify(refs,null,2)+');\n'+
  'export const guestPages = Object.freeze('+JSON.stringify(guestPages,null,2)+');\n'+
+ 'export const guestPresentScriptHashes = Object.freeze('+JSON.stringify(guestPresentHashes)+');\n'+
   'export const verifiedPublicScripts = Object.freeze('+JSON.stringify(scripts,null,2)+');\n'+
   'export const verifiedPublicSupport = Object.freeze('+JSON.stringify(support,null,2)+');\n'+
  'export const languageAssets = Object.freeze('+JSON.stringify([...languageAssets])+');\n');

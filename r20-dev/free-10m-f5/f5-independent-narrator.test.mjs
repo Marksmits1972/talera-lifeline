@@ -113,6 +113,9 @@ class FakeElement{
   this.hidden=false;this.paused=true;this.currentTime=0;this.readyState=4;this.duration=90;
   this.blockOnce=tag==='audio'&&blockNextVoice;
   if(this.blockOnce)blockNextVoice=false}
+ get currentSrc(){return this.src}
+ get complete(){return Boolean(this.src)}
+ get naturalWidth(){return this.tag==='img'&&this.src?1:0}
  appendChild(node){this.children.push(node);node.parentElement=this;return node}
  remove(){this.removed=true;if(this.parentElement)
   this.parentElement.children=this.parentElement.children.filter(x=>x!==this)}
@@ -182,7 +185,9 @@ const ctx={
     if(!documentListeners.has(name))documentListeners.set(name,new Set());
     documentListeners.get(name).add(fn);
   },
-  removeEventListener(name,fn){documentListeners.get(name)?.delete(fn)}},
+  removeEventListener(name,fn){documentListeners.get(name)?.delete(fn)},
+  dispatchEvent(event){dispatch(event.type,event)}},
+ CustomEvent:class {constructor(type){this.type=type}},
  Blob:FakeBlob,console,
  URL:{createObjectURL:()=>{const x='blob:independent-voice';return x},
   revokeObjectURL(x){revoked.push(x)}},
@@ -215,12 +220,23 @@ assert.equal(fakeDots[0].classList.active,true,'First orange dot must be active 
 assert.ok(bodyClasses.has('talera-v61-narration-visual'));
 assert.ok(made.some(x=>x.tag==='img'&&x.src==='blob:photo-A'),
   'Narration must render media-ID A at t=0 without the presenter');
+const photoText=ctx.window.__taleraNarratorPhotoText;
+assert.equal(photoText.currentPhoto(memory.id),'photo-A');
+assert.equal(photoText.begin(memory.id,'photo-B'),false,'Reject a stale or unrelated photo');
+assert.equal(photoText.begin(memory.id,'photo-A'),true);
+assert.equal(audio.paused,true,'Editing the visible photo holds the original voice');
+audio.currentTime=12.1;audio.ontimeupdate();
+assert.equal(photoText.currentPhoto(memory.id),'photo-A','Keep the edit pinned to its photo');
+audio.currentTime=0;
+photoText.end(memory.id);
+assert.equal(audio.paused,false,'Resume the same original voice after editing');
 audio.currentTime=12.1;audio.ontimeupdate();
 await Promise.resolve();await Promise.resolve();
 const silentVideo=made.find(x=>x.tag==='video');
 assert.ok(silentVideo&&silentVideo.muted&&silentVideo.controls===false,
   'Narrated preview must be silent');
 assert.ok(fetchedMedia.includes('video-C'));
+assert.equal(photoText.currentPhoto(memory.id),null,'Never expose the photo editor on a narrated video');
 assert.equal(fakeDots[2].classList.active,true,'Orange video dot must follow voice cue');
 // Narrator video compositor must stop immediately at horizontal swipe intent,
 // independently of the existing photo-wheel gesture implementation.

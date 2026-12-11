@@ -33,7 +33,31 @@ try{
        }
       }
      }
-     return {count:bindings.length,unknown:bindings.filter(b=>!b.known)};
+     // Inspect literal text independently of the runtime and of known Dutch words.
+     const unbound=[],ignored=[];
+     const locate=el=>{const parts=[];while(el&&el!==document.body){parts.unshift(el.id?'#'+el.id:el.tagName.toLowerCase()+':nth-child('+([...el.parentElement.children].indexOf(el)+1)+')');if(el.id)break;el=el.parentElement}return parts.join(' > ')};
+     const inspect=(el,kind,value,key)=>{
+      const text=value.trim();
+      if(!/\p{L}/u.test(text))return;
+      if(text==='TALERA'&&kind==='text'){ignored.push({location:locate(el),kind,text,reason:'brand'});return}
+      if(!key)unbound.push({location:locate(el),kind,text});
+     };
+     const excluded=el=>el.closest('script,style,svg,noscript,template');
+     const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+     for(let node;node=walker.nextNode();){
+      const el=node.parentElement;
+      if(!el||excluded(el))continue;
+      inspect(el,'text',node.nodeValue,el.getAttribute('data-i18n'));
+     }
+     for(const el of document.body.querySelectorAll('[aria-label],[placeholder],[title],[alt]')){
+      if(excluded(el))continue;
+      for(const kind of ['aria-label','placeholder','title','alt']){
+       if(el.hasAttribute(kind))inspect(el,kind,el.getAttribute(kind),el.getAttribute('data-i18n-'+kind));
+      }
+     }
+     const byKey=new Map();
+     for(const binding of bindings){const list=byKey.get(binding.key)||[];list.push(binding);byKey.set(binding.key,list)}
+     return {count:bindings.length,unknown:bindings.filter(b=>!b.known),unbound,ignored,duplicateKeys:[...byKey].filter(([,list])=>list.length>1).map(([key,list])=>({key,count:list.length}))};
     });
     results.push({route,variant,...inventory});
    }finally{await page.close()}
@@ -41,4 +65,4 @@ try{
  }
 }finally{await browser.close()}
 console.log(JSON.stringify({scope:'Isolated static DOM and explicit location bindings; no dynamic app functionality',results},null,2));
-if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length))process.exitCode=1;
+if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length))process.exitCode=1;

@@ -1785,7 +1785,15 @@ export const languageCatalog=Object.freeze({
   "onboarding.birth.back": "Terug",
   "onboarding.quality.back": "Terug",
   "onboarding.account.next": "Verder",
-  "onboarding.birth.next": "Verder"
+  "onboarding.birth.next": "Verder",
+  "menu.storage.quality.heading": "Opslagkwaliteit",
+  "menu.storage.quality.maximum": "Maximale beeldbeleving",
+  "menu.storage.quality.compact": "Slimme opslag",
+  "menu.storage.quality.help": "Een back-up bevat de opgeslagen kwaliteit. Bewaar je oorspronkelijke bestanden buiten TALERA als je later de oorspronkelijke kwaliteit wilt herstellen.",
+  "menu.storage.quality.aria": "Opslagkwaliteit",
+  "menu.storage.quality.confirm": "Een back-up bevat de opgeslagen kwaliteit. Bewaar je oorspronkelijke bestanden buiten TALERA als je later de oorspronkelijke kwaliteit wilt herstellen.",
+  "core.tell.recorderErrorPreviousRetained": "Opnemen mislukt. De vorige opname is behouden.",
+  "core.tell.recorderEmptyPreviousRetained": "Geen opname ontvangen. De vorige opname blijft bestaan."
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3571,7 +3579,15 @@ export const languageCatalog=Object.freeze({
   "onboarding.birth.back": "Terug",
   "onboarding.quality.back": "Terug",
   "onboarding.account.next": "Verder",
-  "onboarding.birth.next": "Verder"
+  "onboarding.birth.next": "Verder",
+  "menu.storage.quality.heading": "Storage quality",
+  "menu.storage.quality.maximum": "Maximum image quality",
+  "menu.storage.quality.compact": "Smart storage",
+  "menu.storage.quality.help": "A backup contains the quality you stored. Keep your original files outside TALERA if you want to restore the original quality later.",
+  "menu.storage.quality.aria": "Storage quality",
+  "menu.storage.quality.confirm": "A backup contains the quality you stored. Keep your original files outside TALERA if you want to restore the original quality later.",
+  "core.tell.recorderErrorPreviousRetained": "Opnemen mislukt. De vorige opname is behouden.",
+  "core.tell.recorderEmptyPreviousRetained": "Geen opname ontvangen. De vorige opname blijft bestaan."
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -5357,7 +5373,15 @@ export const languageCatalog=Object.freeze({
   "onboarding.birth.back": "Terug",
   "onboarding.quality.back": "Terug",
   "onboarding.account.next": "Verder",
-  "onboarding.birth.next": "Verder"
+  "onboarding.birth.next": "Verder",
+  "menu.storage.quality.heading": "Speicherqualität",
+  "menu.storage.quality.maximum": "Maximale Bildqualität",
+  "menu.storage.quality.compact": "Intelligenter Speicher",
+  "menu.storage.quality.help": "Die Sicherung enthält die gespeicherte Qualität. Bewahre deine Originaldateien außerhalb von TALERA auf, wenn du später die Originalqualität wiederherstellen möchtest.",
+  "menu.storage.quality.aria": "Speicherqualität",
+  "menu.storage.quality.confirm": "Die Sicherung enthält die gespeicherte Qualität. Bewahre deine Originaldateien außerhalb von TALERA auf, wenn du später die Originalqualität wiederherstellen möchtest.",
+  "core.tell.recorderErrorPreviousRetained": "Opnemen mislukt. De vorige opname is behouden.",
+  "core.tell.recorderEmptyPreviousRetained": "Geen opname ontvangen. De vorige opname blijft bestaan."
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -7143,7 +7167,15 @@ export const languageCatalog=Object.freeze({
   "onboarding.birth.back": "Terug",
   "onboarding.quality.back": "Terug",
   "onboarding.account.next": "Verder",
-  "onboarding.birth.next": "Verder"
+  "onboarding.birth.next": "Verder",
+  "menu.storage.quality.heading": "Qualité de stockage",
+  "menu.storage.quality.maximum": "Qualité d’image maximale",
+  "menu.storage.quality.compact": "Stockage intelligent",
+  "menu.storage.quality.help": "La sauvegarde contient la qualité enregistrée. Conserve les fichiers d’origine en dehors de TALERA pour pouvoir retrouver leur qualité d’origine plus tard.",
+  "menu.storage.quality.aria": "Qualité de stockage",
+  "menu.storage.quality.confirm": "La sauvegarde contient la qualité enregistrée. Conserve les fichiers d’origine en dehors de TALERA pour pouvoir retrouver leur qualité d’origine plus tard.",
+  "core.tell.recorderErrorPreviousRetained": "Opnemen mislukt. De vorige opname is behouden.",
+  "core.tell.recorderEmptyPreviousRetained": "Geen opname ontvangen. De vorige opname blijft bestaan."
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8929,7 +8961,15 @@ export const languageCatalog=Object.freeze({
   "onboarding.birth.back": "Terug",
   "onboarding.quality.back": "Terug",
   "onboarding.account.next": "Verder",
-  "onboarding.birth.next": "Verder"
+  "onboarding.birth.next": "Verder",
+  "menu.storage.quality.heading": "Calidad de almacenamiento",
+  "menu.storage.quality.maximum": "Máxima calidad de imagen",
+  "menu.storage.quality.compact": "Almacenamiento inteligente",
+  "menu.storage.quality.help": "La copia de seguridad conserva la calidad guardada. Guarda los archivos originales fuera de TALERA si quieres recuperar su calidad original más adelante.",
+  "menu.storage.quality.aria": "Calidad de almacenamiento",
+  "menu.storage.quality.confirm": "La copia de seguridad conserva la calidad guardada. Guarda los archivos originales fuera de TALERA si quieres recuperar su calidad original más adelante.",
+  "core.tell.recorderErrorPreviousRetained": "Opnemen mislukt. De vorige opname is behouden.",
+  "core.tell.recorderEmptyPreviousRetained": "Geen opname ontvangen. De vorige opname blijft bestaan."
  }
 });
 

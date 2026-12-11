@@ -1049,38 +1049,38 @@ async function publicWhatsAppMemory(request,env){
  const decoded=short?expandWhatsAppToken(short[1]):null;
  const m=legacy||(decoded?[short[0],decoded,short[2]]:null);
  if(!m||!(request.method==='GET'||request.method==='HEAD'||request.method==='POST'&&m[2]==='claim'))
-  return deny(404,'Link niet gevonden');
+  return deny(404,translate('nl','guest.api.whatsapp.routeMissing'));
  const located=await guestShareLookup(env,m[1]);
- if(!located)return deny(404,'Deze deellink is verlopen of ingetrokken');
+ if(!located)return deny(404,translate('nl','guest.api.whatsapp.lookupExpired'));
  const {home,hash}=located,sessionHash=await guestBrowserHash(request,hash);
  const gate=await home.browserGate(hash,sessionHash,false);
- if(!gate.active)return deny(404,'Deze deellink is verlopen of ingetrokken');
+ if(!gate.active)return deny(404,translate('nl','guest.api.whatsapp.gateExpired'));
  if(m[2]==='preview'){
-  if(!gate.protected||!gate.ready||!gate.hasPreview||!['GET','HEAD'].includes(request.method))return deny(404,'Niet gevonden');
+  if(!gate.protected||!gate.ready||!gate.hasPreview||!['GET','HEAD'].includes(request.method))return deny(404,translate('nl','guest.api.whatsapp.previewGateMissing'));
   const media=await home.browserPreview(hash);
-  if(!media)return deny(404,'Niet gevonden');
+  if(!media)return deny(404,translate('nl','guest.api.whatsapp.previewMediaMissing'));
   return new Response(request.method==='HEAD'?null:media.bytes,{headers:{
    'content-type':media.mime,'content-length':String(media.bytes.byteLength),'cache-control':'private, no-store',
    'referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
  }
  if(m[2]==='claim'){
   if(!gate.protected||request.method!=='POST'||!sameOrigin(request)||
-     request.headers.get('content-type')!=='application/json'||!sessionHash)return deny(403,'Geen toegang');
-  if(Number(request.headers.get('content-length')||0)>16)return deny(413,'Aanvraag te groot');
+     request.headers.get('content-type')!=='application/json'||!sessionHash)return deny(403,translate('nl','guest.api.whatsapp.claimAccess'));
+  if(Number(request.headers.get('content-length')||0)>16)return deny(413,translate('nl','guest.api.whatsapp.claimHeaderSize'));
   let raw;try{raw=await readBoundedText(request,16)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Aanvraag te groot');throw e}
-  if(raw!=='{}')return deny(400,'Ongeldige aanvraag');
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','guest.api.whatsapp.claimBodySize'));throw e}
+  if(raw!=='{}')return deny(400,translate('nl','guest.api.whatsapp.claimJson'));
   const claimed=await home.browserGate(hash,sessionHash,true);
   return json({ok:claimed.allowed===true},claimed.allowed?200:409);
  }
  if(request.method==='HEAD'&&!m[2])return new Response(null,{status:200,headers:{'cache-control':'private, no-store'}});
  if(gate.protected&&!gate.allowed){
-  if(m[2])return deny(404,'Geen toegang');
+  if(m[2])return deny(404,translate('nl','guest.api.whatsapp.mediaAccess'));
   return guestClaimPage(request,hash,gate,u.pathname);
  }
  if(m[2]&&/^poster\/\d{1,2}$/.test(m[2])){
   const stored=await home.sharedPoster(hash,Number(m[2].slice(7)),sessionHash);
-  if(!stored)return deny(404,'Deze miniatuur is niet beschikbaar');
+  if(!stored)return deny(404,translate('nl','guest.api.whatsapp.posterMissing'));
   return new Response(request.method==='HEAD'?null:stored.bytes,{
    status:200,headers:{
     'content-type':stored.mime,
@@ -1095,7 +1095,7 @@ async function publicWhatsAppMemory(request,env){
  if(m[2]&&/^media\/\d{1,2}\/\d{1,2}$/.test(m[2])){
   const [_,asset,part]=m[2].split('/');
   const stored=await home.sharedPart(hash,Number(asset),Number(part),sessionHash);
-  if(!stored)return deny(404,'Dit deelbestand is niet beschikbaar');
+  if(!stored)return deny(404,translate('nl','guest.api.whatsapp.partMissing'));
   return new Response(request.method==='HEAD'?null:stored.bytes,{
    status:200,headers:{
     'content-type':stored.mime,'content-length':String(stored.bytes.byteLength),
@@ -1106,7 +1106,7 @@ async function publicWhatsAppMemory(request,env){
  }
  if(m[2]){
   const media=await home.sharedMedia(hash,m[2],sessionHash);
-  if(!media)return deny(404,'Foto of media niet gevonden');
+  if(!media)return deny(404,translate('nl','guest.api.whatsapp.mediaMissing'));
   const length=media.bytes.byteLength;
   const isStream=m[2]==='video'||m[2]==='audio';
   const headers=new Headers({
@@ -1153,7 +1153,7 @@ async function publicWhatsAppMemory(request,env){
   return new Response(request.method==='HEAD'?null:media.bytes,{status:200,headers});
  }
  const content=await home.shareContent(hash,sessionHash);
- if(!content)return deny(404,'Deze deellink is verlopen of ingetrokken');
+ if(!content)return deny(404,translate('nl','guest.api.whatsapp.contentExpired'));
  const title=safeShareHtml(content.title),story=safeShareHtml(content.storyText);
  const date=safeShareHtml(content.eventDate);
  const photo=content.hasPhoto?'<img src="'+u.pathname+'/photo" alt="Foto bij deze herinnering">':'';
@@ -1172,9 +1172,9 @@ async function publicWhatsAppMemory(request,env){
  // Never modify its timeline, story lift gesture, original player or narrator.
  // Only this one /s/<capability> response receives an anonymous read adapter.
  const asset=referencePages['/present'];
- if(!asset||!env.ASSETS)return deny(503,'Originele TALERA-presentatie ontbreekt');
+ if(!asset||!env.ASSETS)return deny(503,translate('nl','guest.api.whatsapp.presentationMissing'));
  const original=await env.ASSETS.fetch(new Request(new URL(asset,u.origin)));
- if(!original.ok)return deny(503,'Originele TALERA-presentatie niet bereikbaar');
+ if(!original.ok)return deny(503,translate('nl','guest.api.whatsapp.presentationUnavailable'));
  const guestSource=(await original.text()).replace(/<script id="talera-present-photo-text-script">[\s\S]*?<\/script>/,'');
  const guest=renderOriginalTaleraShare(guestSource,content,u.pathname,m[1],previewMeta);
  const prepared=await assetizeHtml(guest,new Set([...approvedAssets,...languageAssets]));

@@ -115,6 +115,7 @@ test('characteristics: native-control event contract, refresh and language chang
   api.showEmpty();
   assert.equal(document.getElementById('talera-characteristic-empty').firstElementChild.textContent,'AUDIT-PRESENTATION-ONLY');
   assert.equal(status.textContent,'Geen herinneringen met deze combinatie.');
+  document.removeEventListener('talera:languagechange',api.showEmpty);
   document.getElementById('talera-characteristic-empty').remove();
   delete overrides['core.topicSearch.emptyPresentation'];submit.emit('click');assert.deepEqual(nav,[]);
   select('Werk',false);assert.equal(submit.disabled,false);

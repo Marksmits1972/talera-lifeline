@@ -1613,7 +1613,14 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.applyOne": "Toepassen op 1 foto",
   "core.editor.location.applyMany": "Toepassen op {count} foto’s",
   "core.editor.location.photoAutoStatus": "Automatisch herkend",
-  "core.editor.location.photoManualStatus": "Handmatig ingevuld"
+  "core.editor.location.photoManualStatus": "Handmatig ingevuld",
+  "account.register.birthInputConflict": "Kies één soort geboortegegeven",
+  "account.register.birthInputInvalid": "Vul geldige geboortegegevens in",
+  "account.register.birthSavePending": "Testaccount gemaakt; geboortegegevens nog niet opgeslagen",
+  "account.profile.birthInputInvalid": "Ongeldige geboortegegevens",
+  "account.profile.birthInputConflict": "Kies één soort geboortegegeven",
+  "account.profile.birthYearInvalid": "Ongeldig geboortejaar",
+  "account.profile.birthYearConflict": "Dit jaar wijkt af van je opgeslagen geboortedatum"
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3227,7 +3234,14 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.applyOne": "Apply to 1 photo",
   "core.editor.location.applyMany": "Apply to {count} photos",
   "core.editor.location.photoAutoStatus": "Automatically identified",
-  "core.editor.location.photoManualStatus": "Entered manually"
+  "core.editor.location.photoManualStatus": "Entered manually",
+  "account.register.birthInputConflict": "Choose one type of birth information",
+  "account.register.birthInputInvalid": "Enter valid birth information",
+  "account.register.birthSavePending": "Test account created; birth information not yet saved",
+  "account.profile.birthInputInvalid": "Invalid birth information",
+  "account.profile.birthInputConflict": "Choose one type of birth information",
+  "account.profile.birthYearInvalid": "Invalid birth year",
+  "account.profile.birthYearConflict": "This year differs from your saved date of birth"
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -4841,7 +4855,14 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.applyOne": "Auf 1 Foto anwenden",
   "core.editor.location.applyMany": "Auf {count} Fotos anwenden",
   "core.editor.location.photoAutoStatus": "Automatisch erkannt",
-  "core.editor.location.photoManualStatus": "Manuell eingegeben"
+  "core.editor.location.photoManualStatus": "Manuell eingegeben",
+  "account.register.birthInputConflict": "Wähle eine Art von Geburtsangabe",
+  "account.register.birthInputInvalid": "Gib gültige Geburtsangaben ein",
+  "account.register.birthSavePending": "Testkonto erstellt; Geburtsangaben noch nicht gespeichert",
+  "account.profile.birthInputInvalid": "Ungültige Geburtsangaben",
+  "account.profile.birthInputConflict": "Wähle eine Art von Geburtsangabe",
+  "account.profile.birthYearInvalid": "Ungültiges Geburtsjahr",
+  "account.profile.birthYearConflict": "Dieses Jahr weicht von deinem gespeicherten Geburtsdatum ab"
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -6455,7 +6476,14 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.applyOne": "Appliquer à 1 photo",
   "core.editor.location.applyMany": "Appliquer à {count} photos",
   "core.editor.location.photoAutoStatus": "Reconnu automatiquement",
-  "core.editor.location.photoManualStatus": "Saisi manuellement"
+  "core.editor.location.photoManualStatus": "Saisi manuellement",
+  "account.register.birthInputConflict": "Choisissez un seul type de donnée de naissance",
+  "account.register.birthInputInvalid": "Saisissez des données de naissance valides",
+  "account.register.birthSavePending": "Compte de test créé ; données de naissance pas encore enregistrées",
+  "account.profile.birthInputInvalid": "Données de naissance invalides",
+  "account.profile.birthInputConflict": "Choisissez un seul type de donnée de naissance",
+  "account.profile.birthYearInvalid": "Année de naissance invalide",
+  "account.profile.birthYearConflict": "Cette année diffère de votre date de naissance enregistrée"
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8069,6 +8097,13 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.applyOne": "Aplicar a 1 foto",
   "core.editor.location.applyMany": "Aplicar a {count} fotos",
   "core.editor.location.photoAutoStatus": "Reconocida automáticamente",
-  "core.editor.location.photoManualStatus": "Introducida manualmente"
+  "core.editor.location.photoManualStatus": "Introducida manualmente",
+  "account.register.birthInputConflict": "Elige un solo tipo de dato de nacimiento",
+  "account.register.birthInputInvalid": "Introduce datos de nacimiento válidos",
+  "account.register.birthSavePending": "Cuenta de prueba creada; datos de nacimiento aún sin guardar",
+  "account.profile.birthInputInvalid": "Datos de nacimiento no válidos",
+  "account.profile.birthInputConflict": "Elige un solo tipo de dato de nacimiento",
+  "account.profile.birthYearInvalid": "Año de nacimiento no válido",
+  "account.profile.birthYearConflict": "Este año difiere de tu fecha de nacimiento guardada"
  }
 });

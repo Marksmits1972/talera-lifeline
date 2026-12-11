@@ -11,7 +11,21 @@ import {referencePages,guestPages} from './generated/public-template-map.mjs';
 const root=new URL('../free-10m-delivery/public/',import.meta.url);
 // Deliberately narrow candidate detection; not a JavaScript parser or full coverage proof.
 // Inspect the actual generated code, not the historical source replacement anchors.
-function dynamicLiteralCandidates(script){
+// Validated generated early-start fallback is an explicit position, not an
+// independent text source. Check the same element, attribute, key and Dutch
+// master bytes before classifying it. Do not waive unrelated literals nearby.
+function fallbackBindings(script,master){
+ const pattern=/\(window\.TaleraI18n\?\.setTextAttribute\?window\.TaleraI18n\.setTextAttribute\((?<el>[A-Za-z_$][\w$]*),'(?<attr>aria-label|placeholder|title|alt)','(?<key>[\w.]+)'\):\(\k<el>\.setAttribute\('data-i18n-\k<attr>','\k<key>'\),\k<el>\.setAttribute\('\k<attr>',(?<value>"(?:\\.|[^"\\])*")\)\)\)/g;
+ return [...script.matchAll(pattern)].map(m=>{
+  const {key,attr,value}=m.groups;
+  const text=JSON.parse(value),source=master[key];
+  const valid=typeof source==='string'&&text===(source.trim()?source:'');
+  return {start:m.index,end:m.index+m[0].length,key,attr,text,valid};
+ });
+}
+const strictDynamicScripts=new Set(['talera-v22-home-js','talera-v7-published-js','talera-v5-pencil-script','talera-v15-appbar-script','talera-v22-present-js','talera-memory-presentation-controls-controller']);
+function dynamicLiteralCandidates(script,master={}){
+ const fallbacks=fallbackBindings(script,master);
  const patterns=[
   ['text assignment',/\.\s*(?:textContent|innerText|placeholder|title|alt)\s*=(?!=)\s*(['"])((?:\\.|(?!\1)[^\\\r\n])*)\1/g],
   ['attribute assignment',/\.setAttribute\(\s*(['"])(?:aria-label|placeholder|title|alt)\1\s*,\s*(['"])((?:\\.|(?!\2)[^\\\r\n])*)\2/g],
@@ -24,13 +38,19 @@ function dynamicLiteralCandidates(script){
   if(/\p{L}/u.test(value)){
    const start=script.lastIndexOf('\n',m.index)+1;
    const end=script.indexOf('\n',m.index+m[0].length);
-   matches.push({kind,text:value,line:script.slice(0,m.index).split('\n').length,statement:script.slice(start,end<0?undefined:end).trim().slice(0,600)});
+   const fallback=fallbacks.find(f=>m.index>=f.start&&m.index+m[0].length<=f.end);
+   matches.push({kind,text:value,line:script.slice(0,m.index).split('\n').length,statement:script.slice(start,end<0?undefined:end).trim().slice(0,600),classification:fallback?(fallback.valid?'bound-master-fallback':'invalid-master-fallback'):'review',...(fallback?{key:fallback.key}:{})});
   }
  }
  return matches.sort((a,b)=>a.line-b.line);
 }
 const probe=dynamicLiteralCandidates("element.textContent='Een volledig nieuwe melding';\ninput.setAttribute('aria-label','Nieuw toegankelijk label');\nshowError('Onbekende nieuwe fout');\nconfirm('Nieuwe bevestiging');\nelement.textContent=api.t('common.back');");
 assert.deepEqual(probe.map(x=>x.kind),['text assignment','attribute assignment','message','dialog'],'DYNAMIC_LITERAL_NEGATIVE_CONTROL_FAILED');
+const bindingProbe="(window.TaleraI18n?.setTextAttribute?window.TaleraI18n.setTextAttribute(el,'title','test.key'):(el.setAttribute('data-i18n-title','test.key'),el.setAttribute('title',\"Voorbeeld\")));\nel.title='Nieuwe tekst';";
+assert.deepEqual(dynamicLiteralCandidates(bindingProbe,{'test.key':'Voorbeeld'}).map(x=>x.classification),['bound-master-fallback','review'],'FALLBACK_CLASSIFICATION');
+assert.equal(dynamicLiteralCandidates(bindingProbe,{'test.key':'Gewijzigd'})[0].classification,'invalid-master-fallback');
+assert.equal(dynamicLiteralCandidates(bindingProbe,{})[0].classification,'invalid-master-fallback');
+assert.equal(fallbackBindings(bindingProbe.replace('"Voorbeeld"','""'),{'test.key':'   '})[0].valid,true);
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -45,13 +65,14 @@ try{
    const master=JSON.parse(packMatch[1]).nl;
    assert.ok(master&&typeof master==='object','AUDIT_DUTCH_PACK_MISSING '+route);
    const masterKeys=Object.keys(master);
-   const dynamicInventory=[];
+   const dynamicInventory=[],invalidFallbacks=[];
    if(route!=='/tell'){
     for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
      const [,attrs,body]=match;
      if(/\bsrc\s*=|talera-v23-i18n|onboarding|video-quality/i.test(attrs)||/\btaleraVideoQualitySection\b|\btaleraOnboarding\b/.test(body))continue;
      const scriptId=/\bid\s*=\s*['"]([^'"]+)['"]/i.exec(attrs)?.[1]??null;
-     for(const candidate of dynamicLiteralCandidates(body))dynamicInventory.push({scriptIndex,scriptId,...candidate});
+     for(const binding of fallbackBindings(body,master))if(!binding.valid)invalidFallbacks.push({scriptIndex,scriptId,...binding});
+     for(const candidate of dynamicLiteralCandidates(body,master))dynamicInventory.push({scriptIndex,scriptId,...candidate});
     }
    }
    const html=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').replace(/<link\b[^>]*>/gi,'');
@@ -132,10 +153,10 @@ try{
      assert.equal(storyGripProbe.results.length,5,'AUDIT_STORY_GRIP_LANGUAGE_COUNT');
      for(const row of storyGripProbe.results)assert.equal(row.actual,row.expected,'AUDIT_STORY_GRIP_LANGUAGE '+row.lang);
     }
-    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,storyGripProbe});
+    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,invalidFallbacks,strictDynamicFindings:dynamicInventory.filter(x=>strictDynamicScripts.has(x.scriptId)&&x.classification!=='bound-master-fallback'),storyGripProbe});
    }finally{await page.close()}
   }
  }
 }finally{await browser.close()}
 console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,results},null,2));
-if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length))process.exitCode=1;
+if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length))process.exitCode=1;

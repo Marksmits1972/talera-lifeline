@@ -1,7 +1,7 @@
 // TALERA — read-only Nederlandse master audit. Geen wijzigingen in app of vertalingen.
 import {readFileSync} from 'node:fs';
 function audit(files){
- const [catalog,core,menu,embed,tv,storage]=files;
+ const [catalog,core,menu,embed,tv,storage,tvPage]=files;
  const extract=(source,a,b)=>{
    const start=source.indexOf(a)+a.length;
    const end=source.indexOf(b,start);
@@ -41,14 +41,19 @@ function audit(files){
      counts.dynamicReferences++;if(!Object.hasOwn(nl,match[1]))errors.push("Dynamische sleutel ontbreekt: "+route+" → "+match[1]);
    }
  }
+ const tvMenuKey='menu.tv.settingsEntry';
+ const tvMenuCentral=tvPage.includes("t('menu.tv.settingsEntry')")&&!tvPage.includes('const menuLabels=');
+ if(tvMenuCentral&&!Object.hasOwn(nl,tvMenuKey))errors.push('TV-menutekst ontbreekt: '+tvMenuKey);
+ counts.tvMenu=tvMenuCentral?1:0;
  const open={
+   separateTvMenuDictionary:!tvMenuCentral,
    legacyTextRecognition:/sourceToKey/.test(core),
    separateTvDictionary:/const words=\{/.test(tv),
    literalStorageAssignments:storage.split("\n").filter(l=>/textContent='Concept (?:bewaard|niet bewaard)/.test(l)&&!l.startsWith(" const previous=")).length
  };
  return {counts,errors,open,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
 }
-const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs"];
+const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs","f5-tv-page.mjs"];
 const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));
 console.log(JSON.stringify(result,null,2));
 if(result.errors.length)process.exitCode=1;

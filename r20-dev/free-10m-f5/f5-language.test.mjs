@@ -116,6 +116,8 @@ test('specific menu texts are compiled from the exact original, never from perso
  new vm.Script(output);
  assert.throws(()=>localizeApprovedMenu(approved+' '),/TALERA_MENU_LANGUAGE_SOURCE_DRIFT/);
  assert.ok(output.includes('dataset.taleraExplicitLanguage'));
+ assert.ok(output.includes("t('menu.tv.settingsEntry')"));
+ assert.ok(!output.includes('const menuLabels='));
  assert.ok(!output.includes("label.textContent.trim()==="));
  assert.ok(output.includes("date.toLocaleDateString(window.TaleraI18n.locale)"));
  assert.ok(output.includes('menu.password.login.show')&&output.includes('menu.password.registration.show')&&output.includes('menu.password.repeat.show'));

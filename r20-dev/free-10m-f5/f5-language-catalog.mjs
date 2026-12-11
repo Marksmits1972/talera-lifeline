@@ -2,6 +2,10 @@
 // Each interface position has its own independently editable key across the five languages.
 export const languageCatalog=Object.freeze({
  "nl": {
+  "core.home.mineNavText": "Mijn leven",
+  "core.home.sharedNavText": "Gedeeld",
+  "core.home.notificationsNavText": "Meldingen",
+  "core.home.desktopPresentationLink": "Presentatie",
   "tv.receiver.verificationStatus": "Vergelijk de code op beide schermen en bevestig",
   "tv.receiver.connectButton": "Verbinden",
   "tv.receiver.stopButton": "Stoppen",
@@ -1558,6 +1562,10 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Handmatig ingevuld"
  },
  "en": {
+  "core.home.mineNavText": "My life",
+  "core.home.sharedNavText": "Shared",
+  "core.home.notificationsNavText": "Notifications",
+  "core.home.desktopPresentationLink": "Presentation",
   "tv.receiver.verificationStatus": "Compare the code on both screens and confirm",
   "tv.receiver.connectButton": "Connect",
   "tv.receiver.stopButton": "Stop",
@@ -3114,6 +3122,10 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Entered manually"
  },
  "de": {
+  "core.home.mineNavText": "Mein Leben",
+  "core.home.sharedNavText": "Geteilt",
+  "core.home.notificationsNavText": "Mitteilungen",
+  "core.home.desktopPresentationLink": "Präsentation",
   "tv.receiver.verificationStatus": "Code auf beiden Bildschirmen vergleichen und bestätigen",
   "tv.receiver.connectButton": "Verbinden",
   "tv.receiver.stopButton": "Beenden",
@@ -4670,6 +4682,10 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Manuell eingegeben"
  },
  "fr": {
+  "core.home.mineNavText": "Ma vie",
+  "core.home.sharedNavText": "Partagé",
+  "core.home.notificationsNavText": "Notifications",
+  "core.home.desktopPresentationLink": "Présentation",
   "tv.receiver.verificationStatus": "Comparer le code sur les deux écrans et confirmer",
   "tv.receiver.connectButton": "Connecter",
   "tv.receiver.stopButton": "Arrêter",
@@ -6226,6 +6242,10 @@ export const languageCatalog=Object.freeze({
   "core.editor.location.photoManualStatus": "Saisi manuellement"
  },
  "es": {
+  "core.home.mineNavText": "Mi vida",
+  "core.home.sharedNavText": "Compartido",
+  "core.home.notificationsNavText": "Notificaciones",
+  "core.home.desktopPresentationLink": "Presentación",
   "tv.receiver.verificationStatus": "Compara el código en ambas pantallas y confirma",
   "tv.receiver.connectButton": "Conectar",
   "tv.receiver.stopButton": "Detener",

@@ -173,6 +173,17 @@ test('whole contextual phrases, singular and plural stay independently editable 
   assert.ok(!/\(en\)|\(s\)/.test(translate(lang,key,params)));
  }
 });
+test('Home navigation and desktop presentation use independent position keys',()=>{
+ const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
+ for(const [id,key] of [['navMine','core.home.mineNavText'],['navShared','core.home.sharedNavText'],['navNotifications','core.home.notificationsNavText'],['talera-desktop-present-link','core.home.desktopPresentationLink']]){
+  const tag=new RegExp('<a\\b[^>]*id="'+id+'"[^>]*>').exec(home)?.[0];
+  assert.ok(tag?.includes('data-i18n="'+key+'"'),id);
+  assert.ok(languageCatalog.nl[key],key);
+ }
+ const present=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/present'],'utf8');
+ assert.ok(present.includes('data-i18n="core.present.presentationTab"'));
+ assert.ok(!present.includes('data-i18n="core.home.desktopPresentationLink"'));
+});
 test('same core translated element preserves whole phrase, parameters and live language switch',()=>{
  const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
  const src=/<script id="talera-v23-i18n">([\s\S]*?)<\/script>/.exec(home)[1];

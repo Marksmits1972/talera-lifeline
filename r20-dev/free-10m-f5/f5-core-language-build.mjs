@@ -9,6 +9,9 @@ const legacySourceGroups=[["Terug",["common.back","present.back"]],["Sluiten",["
 export function legacySourceEntries(){return legacySourceGroups.map(([source,keys])=>[source,keys[0]])}
 const positions={
  "/mijn-leven": [
+  ["text","<a href=\"/\" id=\"navMine\" aria-current=\"page\" data-i18n=\"home.myLife\"><svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"7\" r=\"3.2\"/><path d=\"M5.5 20c0-4 2.5-6 6.5-6s6.5 2 6.5 6\"/></svg>","Mijn leven","home.myLife","core.home.mineNavText"],
+  ["text","<a href=\"/gedeeld\" id=\"navShared\" data-i18n=\"home.shared\"><svg viewBox=\"0 0 24 24\"><path d=\"M20.8 5.4c-2.2-2.1-5.8-1.5-8.8 1.9-3-3.4-6.6-4-8.8-1.9-2.1 2.1-1.7 5.8.7 8.3L12 21l8.1-7.3c2.4-2.5 2.8-6.2.7-8.3Z\"/></svg>","Gedeeld","home.shared","core.home.sharedNavText"],
+  ["text","<a href=\"/meldingen\" id=\"navNotifications\" data-i18n=\"home.notifications\"><svg viewBox=\"0 0 24 24\"><path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4\"/></svg>","Meldingen","home.notifications","core.home.notificationsNavText"],
   [
    "aria-label",
    "<section class=\"hero\" aria-label=\"Je leven in beeld\" data-i18n-aria-label=\"home.galleryTitle\">",

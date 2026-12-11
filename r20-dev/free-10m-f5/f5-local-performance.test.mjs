@@ -94,7 +94,7 @@ assert.ok(!home.includes('const prepared=await Promise.all(own.map(async m=>{'))
 assert.ok(home.includes('const showCount=own.length;')&&home.includes('const candidates=memories.filter(m=>m.image||m.key);'));
 const boot=slice(present,'   const center=selected?.ms??runtime.currentMemory()?.ms??Date.now();','   if(selected){');
 const start=boot.indexOf('   runtime.registerMemories(memories);');assert.ok(start>=0);
-const before=boot.replace(/   const primary=selected\|\|near\[0\];[\s\S]*?   runtime.registerMemories\(memories\);/,'   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));\n   runtime.registerMemories(memories);');
+const before=boot.replace('   runtime.registerMemories(memories);','   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));\n   runtime.registerMemories(memories);');
 assert.notEqual(before,boot);
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 const selected={id:'pwa:selected',ms:100,tags:[]},memories=[selected,{id:'pwa:slow',ms:99,tags:[]}];
@@ -105,8 +105,22 @@ async function measure(code){
  return {ms:Math.round(performance.now()-t),calls:state.calls.length,registered:state.registered};
 }
 const baseline=await measure(before),candidate=await measure(boot);
-assert.equal(baseline.calls,2);assert.equal(candidate.calls,1);assert.equal(candidate.registered,1);
-assert.ok(candidate.ms+50<baseline.ms,'Slow unrelated read must not control registration');
+assert.equal(baseline.calls,2);assert.equal(candidate.calls,0);assert.equal(candidate.registered,1);
+assert.ok(candidate.ms+50<baseline.ms,'No media read may control metadata registration');
+// A selected cover that never settles must not prevent metadata registration.
+{
+ let registered=0,coverReads=0;
+ const run=new AsyncFunction('selected','runtime','memories','warmFirstPhoto','location','URLSearchParams','f5PresentationClosed',boot);
+ const runtime={currentMemory:()=>selected,registerMemories:rows=>{assert.strictEqual(rows,memories);registered++}};
+ const hold=()=>{coverReads++;return new Promise(()=>{})};
+ const active=run(selected,runtime,memories,hold,{search:''},URLSearchParams,false);
+ assert.equal(registered,1,'Metadata registration must not await the selected cover');
+ assert.equal(coverReads,0,'Active hydration, not boot registration, owns cover reads');
+ await active;
+ await run(selected,runtime,memories,hold,{search:''},URLSearchParams,true);
+ assert.equal(registered,1,'Closed presentation must not register memories');
+ assert.equal(coverReads,0);
+}
 console.log('TALERA_PERFORMANCE_CONTROLLED_SOURCE_TEST',JSON.stringify({baseline,candidate,duplicateCoverReads:1,lateUrlRevoked:true,coalescedDisplayReads:true,bootCatalogScans:1,postBootFresh:true,syntheticDelayOnly:true}));
 
 const topic=slice(home,'let rows=[],urls=[],active=null,lastFocused=null,homeTopicClosed=false;','const close=()=>');

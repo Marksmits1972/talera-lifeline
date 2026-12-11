@@ -153,7 +153,7 @@ for(const content of shippedScripts){
 assert.ok(compiled>3,'Shipped presentation script must parse');
 // Execute the REAL shipped boot fragment, not an invented presentation.
 // Fresh local videos without a cached still MUST NOT block first registration.
-// The five selected-neighbour photo/cached-still reads remain bounded.
+// Register the verified catalog independently of selected and neighbouring covers.
 assert.ok(shipped.includes('async function warmFirstPhoto(memory,decodeMissingVideo=true)')&&
   shipped.includes('else if(decodeMissingVideo){'),
   'Missing conditional new-video poster decoder');
@@ -181,29 +181,27 @@ async function verifyFirstOpen(primaryKind){
     assert.equal(decodeMissingVideo,false,
       'First-session boot must never request an uncached video decode');
     covers++;
-    if(m===neighbour)return new Promise(()=>{});
-    if(m._zeroItems[0].kind==='video'&&decodeMissingVideo!==false){
-      decoderAttempts++;return new Promise(()=>{});
-    }
-    return Promise.resolve();
+    if(m._zeroItems[0].kind==='video'&&decodeMissingVideo!==false)decoderAttempts++;
+    // Both selected and neighbouring cover reads may never complete.
+    return new Promise(()=>{});
   };
   let timer;
   try{
    await Promise.race([
     runFirstBoot(primary,runtime,[primary,neighbour],warm,{search:''},URLSearchParams,false),
     new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(
-      'FIRST_PWA_BOOT_STALLED_WAITING_FOR_UNRELATED_THUMBNAIL:'+primaryKind)),650)})
+      'FIRST_PWA_BOOT_STALLED_WAITING_FOR_ANY_THUMBNAIL:'+primaryKind)),650)})
    ]);
   }finally{clearTimeout(timer)}
   assert.equal(registered,1,'Initial timeline must register exactly once');
-  assert.equal(covers,1,'Only selected cover is read before registration');
+  assert.equal(covers,0,'No cover I/O may block timeline registration');
   assert.equal(decoderAttempts,0,'No cold video decoder may block first launch');
 }
 await verifyFirstOpen('photo');
 await verifyFirstOpen('video');
 console.log('TALERA_FIRST_PWA_BOOT_NOT_BLOCKED_BY_NEIGHBOUR_PASS',
-  JSON.stringify({firstPhotoPreserved:true,firstVideoUncachedNotBlocking:true,
-    selectedChecks:1,neighboursDeferred:true,originalPosterOnDemand:true,
+  JSON.stringify({catalogRegisteredWithoutCover:true,firstVideoUncachedNotBlocking:true,
+    selectedChecks:0,neighboursDeferred:true,originalPosterOnDemand:true,
     firstSessionAcceptedOnActualIphone:false}));
 console.log('TALERA_F5_FIRST_SWIPE_BOUNDED_PREWARM',JSON.stringify({
  success:true,syntheticOnly:true,accountPrivate:true,

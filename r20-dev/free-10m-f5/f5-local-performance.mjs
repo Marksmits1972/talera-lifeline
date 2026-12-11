@@ -557,7 +557,7 @@ export function optimizeExistingPresentation(html){
  one('         if(url)urls.push(url);\n         frames.push',String.raw`         if(!f5CurrentHydration(memory)){f5DiscardHydration(memory,urls,url);return}
          if(url)urls.push(url);
          frames.push`,'HYDRATE_ABORT');
- // Register after the selected first image, never after unrelated memories.
+ // Register verified metadata before image reads, even the selected cover.
  // Draw selected immediately before waiting for full hydration; existing
  // activate() still gates player start on complete ordered frames/cues.
  one("       urls.forEach(url=>URL.revokeObjectURL(url));\n       memory._photoLoading=false;",String.raw`       f5DiscardHydration(memory,urls);
@@ -565,10 +565,9 @@ export function optimizeExistingPresentation(html){
        f5ClearPreparedOrdinaryOriginal();
        memory._photoLoading=false;`,'HYDRATE_ERROR');
  one('   // Prepare all five REAL nearby photos and already-cached video stills.','   // Read the selected cover only; the wheel schedules adjacent covers later.','BOOT_COMMENT');
- one('   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));',String.raw`   const primary=selected||near[0];
-   if(primary)await warmFirstPhoto(primary,false);
-   if(f5PresentationClosed)return;
-`,'SELECTED_FIRST');
+ one('   await Promise.all(near.map(m=>warmFirstPhoto(m,false)));',String.raw`   if(f5PresentationClosed)return;
+   // Register verified metadata before any cover I/O. Active hydration
+   // below owns the first read; a slow image never gates registration.`,'SELECTED_FIRST');
  one('     await hydrate(selected);\n     runtime.setCenter(selected.ms);\n     runtime.writeMemory(selected);\n     runtime.draw();\n     activate(selected);',String.raw`     runtime.setCenter(selected.ms);
      runtime.writeMemory(selected);
      runtime.draw();

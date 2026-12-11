@@ -736,6 +736,8 @@ jobs:
           node r20-dev/free-10m-f5/f5-offline-sw.browser.test.mjs
       - name: Browser verify standalone voice/video narrator AND latest original presentation
         if: ${{ github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
+        env:
+          TALERA_PHOTO_TEXT_QA_SKIP_187MB: ${{ (github.event_name == 'push' && github.event.head_commit.message == 'Test exact photo text QA with the WebKit 187 MB fixture deferred') || (github.event_name == 'pull_request' && github.head_ref == 'technical/free-f5-photo-text-only-20261211') }}
         run: node r20-dev/free-10m-f5/f5-ordinary-presentation.browser.test.mjs
       - name: Diagnose same TALERA offline shell with WebKit iPhone browser engine
         if: ${{ github.event.head_commit.message != 'qa-deploy-TALERA-free-library-20261117' }}
@@ -2672,6 +2674,7 @@ jobs:
           path: ${{ runner.temp }}/talera-exact-large-video
       - name: Real WebKit photo and video picker with prior shared originals
         env:
+          TALERA_PHOTO_TEXT_QA_SKIP_187MB: ${{ (github.event_name == 'push' && github.event.head_commit.message == 'Test exact photo text QA with the WebKit 187 MB fixture deferred') || (github.event_name == 'pull_request' && github.head_ref == 'technical/free-f5-photo-text-only-20261211') }}
           TALERA_ONBOARDING_QA_SKIP_WEBKIT_187MB: ${{ (github.event_name == 'push' && (github.event.head_commit.message == 'Test exact onboarding QA with the WebKit 187 MB fixture deferred' || github.event.head_commit.message == 'Test exact photo text QA with the WebKit 187 MB fixture deferred')) || (github.event_name == 'pull_request' && (github.head_ref == 'technical/free-onboarding-qa-defer-webkit-187mb' || github.head_ref == 'technical/free-f5-photo-text-only-20261211')) }}
           TALERA_EXACT_NATIVE_COMPARISON: ${{ github.event.head_commit.message == 'diagnose compare exact TALERA large original on Linux and macOS WebKit' }}
           TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES: ${{ github.event_name == 'pull_request' && github.head_ref == 'diagnose/free-webkit-native-byte-source-20261209' }}

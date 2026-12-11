@@ -75,6 +75,8 @@ const presentOwner={},narratorOwner={};
 const presentAudio=outputs.present.claim(presentOwner,'blob:present');
 const narratorAudio=outputs.narrator.claim(narratorOwner,'blob:narrator');
 assert.notEqual(presentAudio,narratorAudio);
+assert.equal(outputs.present.get(),presentAudio);
+assert.equal(outputs.narrator.get(),narratorAudio);
 assert.equal(presentAudio.id,'talera-f5-present-audio');
 assert.equal(narratorAudio.id,'talera-f5-narrator-audio');
 narratorAudio.paused=false;

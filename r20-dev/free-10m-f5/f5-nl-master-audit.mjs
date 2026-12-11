@@ -1,0 +1,55 @@
+// TALERA — read-only Nederlandse master audit. Geen wijzigingen in app of vertalingen.
+import {readFileSync} from 'node:fs';
+function audit(files){
+ const [catalog,core,menu,embed,tv,storage]=files;
+ const extract=(source,a,b)=>{
+   const start=source.indexOf(a)+a.length;
+   const end=source.indexOf(b,start);
+   if(start<a.length||end<0)throw Error("Audit source marker changed: "+a);
+   return JSON.parse(source.slice(start,end).trim().replace(/;$/,""));
+ };
+ const nl=extract(catalog,"Object.freeze(",");").nl;
+ if(!nl)throw Error("Nederlandse bronbibliotheek ontbreekt");
+ const positions=extract(core,"const positions=","const dynamicPositions=");
+ const dynamic=extract(core,"const dynamicPositions=","const sourceHash=");
+ const menuEdits=extract(menu,"const edits=","export function localizeApprovedMenu");
+ const embeds=extract(embed,"const markup=","const messages=");
+ const errors=[], fixedKeys=new Set(), menuKeys=new Set();
+ const counts={catalogKeys:Object.keys(nl).length,blankKeys:0,fixed:0,menu:0,embedded:0,dynamic:0,dynamicReferences:0};
+ for(const [key,value] of Object.entries(nl))if(typeof value!=="string"||!value.trim()){counts.blankKeys++;errors.push("Lege tekst: "+key);}
+ const check=(key,expected,location)=>{if(!Object.hasOwn(nl,key))errors.push("Ontbreekt: "+location+" → "+key);else if(nl[key]!==expected)errors.push("Tekstverschil: "+location+" → "+key);};
+ const unique=(set,key,location)=>{if(set.has(key))errors.push("Gedeelde positiecode: "+location+" → "+key);set.add(key);};
+ for(const [route,rows] of Object.entries(positions))for(const [kind,tag,txt,old,key] of rows){
+   counts.fixed++;unique(fixedKeys,key,route);
+   const expected=kind==="text"?txt:tag.match(new RegExp("\\b"+kind+'="([^"]*)"'))?.[1];
+   if(expected===undefined)errors.push("Onbekende bronpositie: "+route+" → "+key);else check(key,expected,route);
+ }
+ for(const [a,b,before,after] of menuEdits){
+   if(!/^(?:t\("[^"]+"\)|'\+esc\(t\("[^"]+"\)\)\+'|'\+t\("[^"]+"\)\+'|"\+esc\(t\("[^"]+"\)\)\+")$/.test(after))continue;
+   const key=after.match(/\bt\("([^"]+)"\)/)[1];
+   counts.menu++;unique(menuKeys,key,"menu");
+   check(key,before.replace(/^(['"])([\s\S]*)\1$/,"$2"),"menu offset "+a);
+ }
+ for(const mode of ["record","present"])for(const [before,key,kind] of embeds){
+   counts.embedded++;const full="embed."+mode+"."+key;
+   const expected=kind==="aria-label"?before.match(/aria-label="([^"]*)"/)?.[1]:before.replace(/<[^>]*>/g,"");
+   check(full,expected,"embed "+mode);
+ }
+ for(const [route,rows] of Object.entries(dynamic))for(const [before,after] of rows){
+   counts.dynamic++;
+   for(const match of after.matchAll(/['"]((?:core|menu|common|home|tell|present|share|tag|writer)\.[\w.]+)['"]/g)){
+     counts.dynamicReferences++;if(!Object.hasOwn(nl,match[1]))errors.push("Dynamische sleutel ontbreekt: "+route+" → "+match[1]);
+   }
+ }
+ const open={
+   legacyTextRecognition:/sourceToKey/.test(core),
+   separateTvDictionary:/const words=\{/.test(tv),
+   literalStorageAssignments:storage.split("\n").filter(l=>/textContent='Concept (?:bewaard|niet bewaard)/.test(l)&&!l.startsWith(" const previous=")).length
+ };
+ return {counts,errors,open,coverage:"Statische broncontrole van geregistreerde posities; geen volledige DOM-, route- of functionele dekking."};
+}
+const paths=["f5-language-catalog.mjs","f5-core-language-build.mjs","f5-menu-language-build.mjs","f5-embed-language-build.mjs","f5-tv-ui.mjs","f5-library-editor-stable-save.mjs"];
+const result=audit(paths.map(name=>readFileSync(new URL(name,import.meta.url),'utf8')));
+console.log(JSON.stringify(result,null,2));
+if(result.errors.length)process.exitCode=1;
+if(process.argv.includes('--strict')&&Object.values(result.open).some(Boolean))process.exitCode=1;

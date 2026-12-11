@@ -28,7 +28,7 @@ function legalLink(key,route){
 
 export function renderOnboardingStep(step,{termsRoute,privacyRoute,birthYearMax=new Date().getUTCFullYear(),finished=false}={}){
  let content;
- const next=intent=>action('onboarding.next',intent,{kind:'submit',style:'primary'});
+ const next=intent=>action('onboarding.'+intent+'.next',intent,{kind:'submit',style:'primary'});
  switch(step){
  case 1:
   content=heading('onboarding.welcome.title')+'<p>'+text('onboarding.welcome.intro')+'</p>'+
@@ -67,8 +67,10 @@ export function renderOnboardingStep(step,{termsRoute,privacyRoute,birthYearMax=
  default:
   throw Error('INVALID_ONBOARDING_STEP');
  }
- const progress=onboardingDutchSource['onboarding.progress'].replace('{step}',String(step));
+ const context=finished?'finish':['','welcome','account','birth','quality'][step];
+ const progressKey='onboarding.'+context+'.progress';
+ const progress=onboardingDutchSource[progressKey].replace('{step}',String(step));
  return '<section aria-labelledby="talera-onboarding-title" data-onboarding-step="'+step+'">'+
-  '<p data-talera-text="onboarding.progress" data-talera-params="'+escapeHtml(JSON.stringify({step}))+'">'+escapeHtml(progress)+'</p>'+
-  content+(step>1&&!finished?action('onboarding.back','back'):'')+'</section>';
+  '<p data-talera-text="'+progressKey+'" data-talera-params="'+escapeHtml(JSON.stringify({step}))+'">'+escapeHtml(progress)+'</p>'+
+  content+(step>1&&!finished?action('onboarding.'+context+'.back','back'):'')+'</section>';
 }

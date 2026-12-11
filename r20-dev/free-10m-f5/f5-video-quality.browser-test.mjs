@@ -892,14 +892,14 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
   console.log('TALERA_187500000_ACTUAL_PRODUCT_VIDEO_DIAGNOSTIC',JSON.stringify({webkit,productDecoded,productError,nativeTrace}));
   if(withAudio&&productDecoded){
    await page.waitForFunction(()=>{
-    const sound=document.getElementById('talera-f5-shared-audio');
+    const sound=document.getElementById('talera-f5-present-audio');
     const video=document.querySelector('video.talera-v61-inline-video');
     return sound?.error||sound?.currentTime>.25||document.getElementById('talera-f5-ordinary-sound-hint')||
       (video&&!video.muted&&!video.paused&&!sound?.getAttribute('src'));
    },null,{timeout:8000}).catch(()=>{});
    const audioState=await page.evaluate(()=>{
     const video=document.querySelector('video.talera-v61-inline-video');
-    const sound=document.getElementById('talera-f5-shared-audio');
+    const sound=document.getElementById('talera-f5-present-audio');
     return {enabled:window.__taleraAudioControls?.isEnabled?.()??null,
      hint:!!document.getElementById('talera-f5-ordinary-sound-hint'),
      sameSource:!!video?.currentSrc&&(video.currentSrc===sound?.currentSrc||video.currentSrc===sound?.getAttribute('src')),
@@ -914,14 +914,14 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    if(audioState.sameSource){
     // Exercise recovery even if native audio happens to load on this run.
     await page.evaluate(()=>{
-     const audio=document.getElementById('talera-f5-shared-audio');
+     const audio=document.getElementById('talera-f5-present-audio');
      Object.defineProperty(audio,'error',{configurable:true,value:{code:4}});
      try{audio.dispatchEvent(new Event('error'))}finally{delete audio.error}
     });
    }
    await page.waitForFunction(()=>{
     const video=document.querySelector('video.talera-v61-inline-video');
-    const audio=document.getElementById('talera-f5-shared-audio');
+    const audio=document.getElementById('talera-f5-present-audio');
     return !!document.getElementById('talera-f5-ordinary-sound-hint')||
       (video&&!video.muted&&!video.paused&&audio?.paused&&!audio.getAttribute('src'));
    },null,{timeout:10000});
@@ -930,7 +930,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    console.log('TALERA_NATIVE_AUDIO_ACTIVATION_PATH',JSON.stringify({genuinePolicyHint}));
    await page.waitForFunction(({time,src})=>{
     const video=document.querySelector('video.talera-v61-inline-video');
-    const audio=document.getElementById('talera-f5-shared-audio');
+    const audio=document.getElementById('talera-f5-present-audio');
     return video?.currentSrc===src&&!video.muted&&!video.paused&&video.currentTime>time+.2&&audio?.paused&&!audio.getAttribute('src');
    },before,{timeout:10000});
    assert.equal(await page.locator('#talera-f5-ordinary-sound-hint').count(),0);

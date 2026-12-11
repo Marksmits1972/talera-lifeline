@@ -1117,15 +1117,15 @@ async function testTimelineLoupe(){
   await travelTo(mixed.id);
   assert.equal((await state()).id,mixed.id,'Loupe must pass narrated memory ID to original engine');
   await lp.locator('.talera-independent-narrator-layer audio').waitFor({state:'attached',timeout:10000});
-  await lp.evaluate(()=>{window.__loupeNarratorAudio=window.__taleraF5SharedAudible.get()});
+  await lp.evaluate(()=>{window.__loupeNarratorAudio=document.getElementById('talera-f5-narrator-audio')});
   console.log('TALERA_LOUPE_MIXED_PHASE narrated-selection-ready');
   await travelTo(expected[3].id);
   assert.equal((await state()).id,expected[3].id,'Loupe must return to ordinary memory');
   await lp.locator('.talera-independent-narrator-layer').waitFor({state:'detached',timeout:10000});
   const soundHandoff=await lp.evaluate(()=>{
-   const audio=window.__taleraF5SharedAudible.get();
+   const audio=document.getElementById('talera-f5-narrator-audio');
    return {sameNode:audio===window.__loupeNarratorAudio,paused:audio.paused,
-    sourceCleared:!audio.hasAttribute('src'),singleNode:document.querySelectorAll('#talera-f5-shared-audio').length===1,
+    sourceCleared:!audio.hasAttribute('src'),singleNode:document.querySelectorAll('#talera-f5-narrator-audio').length===1,
     narratorClassCleared:!document.body.classList.contains('talera-v61-narration-visual')};
   });
   assert.ok(Object.values(soundHandoff).every(Boolean),'Existing shared audio must remain but the previous voice must stop: '+JSON.stringify(soundHandoff));
@@ -2890,10 +2890,9 @@ async function testTimelineLoupe(){
   assert.equal(new Set(narrated.keys).size,4);
   await load(page,narrated.id,4);
   await page.evaluate(()=>{
-    const shared=window.__taleraF5SharedAudible?.get?.();
-    if(!shared||shared.id!=='talera-f5-shared-audio')
-      throw Error('Shared audio element missing for narrated memory');
-    window.__taleraAudioNodeBeforeNarrationSwipe=shared;
+    const audio=document.getElementById('talera-f5-narrator-audio');
+    if(!audio)throw Error('Narrator audio element missing for narrated memory');
+    window.__taleraAudioNodeBeforeNarrationSwipe=audio;
   });
   await page.locator('.talera-independent-narrator-layer audio')
     .waitFor({state:'attached',timeout:15000});
@@ -3520,7 +3519,7 @@ async function testTimelineLoupe(){
   // document, across actual touch swipes (not across reloads).
   await page.evaluate(()=>{
     window.__taleraAudioNodeBeforeNarrationSwipe=
-      window.__taleraF5SharedAudible.get();
+      document.getElementById('talera-f5-narrator-audio');
   });
   await page.waitForFunction(()=>{
     const audio=document.querySelector('.talera-independent-narrator-layer audio');
@@ -3609,7 +3608,7 @@ async function testTimelineLoupe(){
     '.talera-independent-narrator-layer'),null,{timeout:6000});
   const afterNarratedSwipe=await page.evaluate(()=>({
     leftVoicePaused:window.__taleraSwipeVoiceToStop?.paused,
-    leftVoiceSrc:window.__taleraSwipeVoiceToStop?.src,
+    leftVoiceSourceCleared:!window.__taleraSwipeVoiceToStop?.hasAttribute('src'),
     hasNarratorClass:document.body.classList.contains('talera-v61-narration-visual'),
     newMemory:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId,
     memoryHasVoice:!!window.__taleraTimelineRuntime?.currentMemory?.()
@@ -3617,23 +3616,25 @@ async function testTimelineLoupe(){
     narratorLayers:document.querySelectorAll('.talera-independent-narrator-layer').length,
     danglingListen:document.querySelectorAll('button.talera-v61-audio-permission-hint').length,
     settingsEnabled:window.__taleraAudioControls?.isEnabled?.(),
-    audioPreserved:window.__taleraF5SharedAudible.get()===
+    audioPreserved:document.getElementById('talera-f5-narrator-audio')===
       window.__taleraAudioNodeBeforeNarrationSwipe,
-    soundNodeCount:document.querySelectorAll('#talera-f5-shared-audio').length
+    narratorAudioCount:document.querySelectorAll('#talera-f5-narrator-audio').length
   }));
   assert.equal(afterNarratedSwipe.memoryHasVoice,false,
     'Ordinary memory must select ordinary motor after swipe');
   assert.equal(afterNarratedSwipe.narratorLayers,0,
     'Recorded-voice motor must be entirely stopped on ordinary-memory transition');
   assert.equal(afterNarratedSwipe.audioPreserved,true,
-    'Narrator-to-ordinary swipe must keep the SAME audio element');
-  assert.equal(afterNarratedSwipe.soundNodeCount,1,
-    'There must be exactly one persistent sound element on the presentation page');
+    'The stopped narrator must retain its own audio element');
+  assert.equal(afterNarratedSwipe.narratorAudioCount,1,
+    'The narrator must retain exactly one audio element');
   assert.equal(afterNarratedSwipe.danglingListen,0,
     'A narrator Listen button must never remain on an ordinary memory');
   console.log('TALERA_SWIPE_ENGINE_AUDIO_ISOLATION_PASS',JSON.stringify(afterNarratedSwipe));
   assert.equal(afterNarratedSwipe.leftVoicePaused,true,
     'Old voice keeps playing after navigating to another memory');
+  assert.equal(afterNarratedSwipe.leftVoiceSourceCleared,true,
+    'The ordinary motor must leave the narrator source cleared');
   assert.equal(afterNarratedSwipe.hasNarratorClass,false);
   assert.equal(afterNarratedSwipe.newMemory,mixed);
   // The opposite swipe returns to the narrated memory on the same timeline,
@@ -3651,9 +3652,9 @@ async function testTimelineLoupe(){
   await page.locator('.talera-independent-narrator-layer audio')
     .waitFor({state:'attached',timeout:13000});
   assert.equal(await page.locator('.talera-independent-narrator-layer').count(),1);
-  assert.equal(await page.evaluate(()=>window.__taleraF5SharedAudible.get()===
+  assert.equal(await page.evaluate(()=>document.getElementById('talera-f5-narrator-audio')===
     window.__taleraAudioNodeBeforeNarrationSwipe),true,
-    'Ordinary-to-narrator swipe must reuse the SAME audio element');
+    'Returning to a narrated memory must reuse the narrator element');
   console.log('TALERA_NARRATOR_EXISTING_WHEEL_SWIPE_BOTH_DIRECTIONS_PASS',
     JSON.stringify({wheelVisibleOnMovement:true,
       videoSuspendedOnHorizontalGesture:true,videoUnchangedAtTouch:true,
@@ -3945,7 +3946,7 @@ async function testTimelineLoupe(){
             const video=document.querySelector('video.talera-v61-inline-video');
             trace.removed++;trace.timeAtRemoval=video?.currentTime;
             trace.endedAtRemoval=video?.ended;
-            trace.hasOneSoundNode=document.querySelectorAll('#talera-f5-shared-audio').length===1;
+            trace.hasOneSoundNode=document.querySelectorAll('#talera-f5-present-audio').length===1;
           }
         }
       }
@@ -3994,7 +3995,7 @@ async function testTimelineLoupe(){
   // must stop BOTH and invalidate a pending ordinary autoplay.
   const backgroundVideo=await page.evaluate(async()=>{
     const video=document.querySelector('video.talera-v61-inline-video');
-    const audio=document.getElementById('talera-f5-shared-audio');
+    const audio=document.getElementById('talera-f5-present-audio');
     if(!video||video.paused||!audio)throw Error('Ordinary video not active before background check');
     Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
     try{

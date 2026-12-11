@@ -3470,25 +3470,25 @@ try{
        // the original second cue on the same claimed capability, including
        // a visibility interruption and resume without resetting its clock.
        await guest.waitForFunction(()=>{
-         const a=document.getElementById('talera-f5-shared-audio');
+         const a=document.getElementById('talera-f5-narrator-audio');
          const p=document.querySelector('.talera-independent-narrator-photo');
          return !!a&&p?.complete&&p.naturalWidth>0&&!document.getElementById('taleraGuestEntryCover');
        },null,{timeout:18000});
        const vstage=await guest.locator('#photoStage').boundingBox();
-       if(await guest.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused))
+       if(await guest.evaluate(()=>document.getElementById('talera-f5-narrator-audio').paused))
          await guest.touchscreen.tap(Math.round(vstage.x+vstage.width*.5),Math.round(vstage.y+vstage.height*.58));
-       await guest.waitForFunction(()=>document.getElementById('talera-f5-shared-audio')?.currentTime>.12,null,{timeout:8000});
+       await guest.waitForFunction(()=>document.getElementById('talera-f5-narrator-audio')?.currentTime>.12,null,{timeout:8000});
        const before=await guest.evaluate(()=>{
-         const a=document.getElementById('talera-f5-shared-audio');window.__taleraGuestOriginalVoice=a;
+         const a=document.getElementById('talera-f5-narrator-audio');window.__taleraGuestOriginalVoice=a;
          Object.defineProperty(document,'hidden',{value:true,configurable:true});
          document.dispatchEvent(new Event('visibilitychange'));return a.currentTime;
        });
        await guest.waitForTimeout(150);
-       assert.equal(await guest.evaluate(()=>document.getElementById('talera-f5-shared-audio').paused),true);
+       assert.equal(await guest.evaluate(()=>document.getElementById('talera-f5-narrator-audio').paused),true);
        await guest.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
-       await guest.waitForFunction(t=>{const a=document.getElementById('talera-f5-shared-audio');return a===window.__taleraGuestOriginalVoice&&a.currentTime>t+.08},before,{timeout:8000});
+       await guest.waitForFunction(t=>{const a=document.getElementById('talera-f5-narrator-audio');return a===window.__taleraGuestOriginalVoice&&a.currentTime>t+.08},before,{timeout:8000});
        await guest.waitForFunction(()=>{
-         const m=window.__taleraTimelineRuntime.currentMemory(),a=document.getElementById('talera-f5-shared-audio');
+         const m=window.__taleraTimelineRuntime.currentMemory(),a=document.getElementById('talera-f5-narrator-audio');
          const p=document.querySelector('.talera-independent-narrator-photo');
          return a.currentTime>=2.6&&p?.currentSrc===m._zeroFrames[1].url&&!p.hidden;
        },null,{timeout:8000});
@@ -3574,9 +3574,9 @@ try{
          'talera-guest-video-fallback')),false,
          'Guest photo must remain visible after the video placeholder is gone');
        // Safari moves to WhatsApp/background without always sending a full
-       // unload; stop the original narrator AND its separate shared audio.
+       // unload; stop the narrator and its own audio output.
        const stopped=await guest.evaluate(async()=>{
-         const audio=window.__taleraF5SharedAudible?.get?.();
+         const audio=document.getElementById('talera-f5-narrator-audio');
          let stops=0;
          if(audio){
            const native=audio.pause.bind(audio);

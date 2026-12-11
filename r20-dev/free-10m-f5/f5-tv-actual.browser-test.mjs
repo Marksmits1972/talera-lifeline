@@ -202,15 +202,17 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   await phone.locator('#talera-tv-controller-bar').waitFor({state:'visible',timeout:15000});
   paired=true;
   const primed=await tv.evaluate(()=>{
-   const a=document.getElementById('talera-f5-shared-audio');
-   window.__taleraTvTestAudible=a;
-   return {one:document.querySelectorAll('#talera-f5-shared-audio').length===1,paused:a?.paused,
-    sourceCleared:!a?.hasAttribute('src'),privateToFrame:window.__taleraTvTakeAudible(window)===null,
-    trustedPrime:window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-request'&&e.id===a?.id&&e.active===true),
-    primePlayed:window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-resolved'&&e.id===a?.id)};
+   const nodes=[...document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio')];
+   window.__taleraTvTestAudible=document.getElementById('talera-f5-present-audio');
+   window.__taleraTvTestNarratorAudio=document.getElementById('talera-f5-narrator-audio');
+   return {count:nodes.length,paused:nodes.every(node=>node.paused),
+    sourcesCleared:nodes.every(node=>!node.hasAttribute('src')),
+    privateToFrame:nodes.every(node=>window.__taleraTvTakeAudible(window,node.id)===null),
+    trustedPrime:nodes.every(node=>window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-request'&&e.id===node.id&&e.active===true)),
+    primePlayed:nodes.every(node=>window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-resolved'&&e.id===node.id))};
   });
-  assert.deepEqual(primed,{one:true,paused:true,sourceCleared:true,privateToFrame:true,trustedPrime:true,primePlayed:true},
-   'The existing receiver confirmation must activate the single persistent audio element without retaining the priming source');
+  assert.deepEqual(primed,{count:2,paused:true,sourcesCleared:true,privateToFrame:true,trustedPrime:true,primePlayed:true},
+   'The receiver confirmation must activate both motor audio elements and clear their priming sources');
   const target=tv.frameLocator('#talera-tv-stage iframe');
   // Check actually composited TV pixels, not merely a loaded DOM/Blob.
   // The two original synthetic photos have deliberately distinct saturated
@@ -352,7 +354,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.equal(await videoFrame.evaluate(id=>window.TaleraLibrary.get(id),fixtures.id),null);
   try{
    await videoFrame.waitForFunction(()=>{
-    const v=document.querySelector('#photoStage video.talera-v61-inline-video'),a=window.__taleraF5SharedAudible?.get();
+    const v=document.querySelector('#photoStage video.talera-v61-inline-video'),a=window.parent.document.getElementById('talera-f5-present-audio');
     return v&&a===window.parent.__taleraTvTestAudible&&a.ownerDocument===window.parent.document&&!v.paused&&!a.paused&&!a.muted&&v.currentTime>.1&&a.currentTime>.1&&Math.abs(v.currentTime-a.currentTime)<.5;
    },null,{timeout:15000});
   }catch(error){
@@ -375,8 +377,8 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.deepEqual(await narrated.evaluate(async id=>(await window.TaleraLibrary.get(id)).narrationCues,fixtures.narratedId),fixtures.cues.map(({t,index,mediaId,videoAtMs})=>({t,index,mediaId,...(videoAtMs===undefined?{}:{videoAtMs})})));
   try{
    await narrated.waitForFunction(()=>{
-    const a=window.__taleraF5SharedAudible?.get();
-    return document.querySelector('.talera-independent-narrator-layer')&&a===window.parent.__taleraTvTestAudible&&a.ownerDocument===window.parent.document&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
+    const a=window.parent.document.getElementById('talera-f5-narrator-audio');
+    return document.querySelector('.talera-independent-narrator-layer')&&a===window.parent.__taleraTvTestNarratorAudio&&window.parent.__taleraTvTestAudible.paused&&!window.parent.__taleraTvTestAudible.hasAttribute('src')&&a.ownerDocument===window.parent.document&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
    },null,{timeout:15000});
   }catch(error){
    const media=await narrated.evaluate(()=>({
@@ -390,54 +392,54 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
    console.error('TALERA_TV_NARRATED_NATIVE_MEDIA_FAILURE',JSON.stringify({media,signal,assetFailures}));
    throw error;
   }
-  assert.equal(await narrated.evaluate(()=>document.querySelectorAll('#talera-f5-shared-audio').length),0,'No second audio element in the frame');
+  assert.equal(await narrated.evaluate(()=>document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio').length),0,'No second audio element in the frame');
   assert.notEqual(await tv.evaluate(()=>window.__taleraTvTestAudible.currentSrc),oldAudibleSource,'Previous memory audio source was replaced');
   assert.equal(await tv.evaluate(url=>window.__taleraTvTestRevoked.has(url),oldAudibleSource),true,'Previous native audio Blob URL was explicitly revoked');
   assert.equal(await narrated.evaluate(async()=>{
-   const a=window.__taleraF5SharedAudible.get();
+   const a=window.parent.document.getElementById('talera-f5-narrator-audio');
    const bytes=await (await fetch(a.currentSrc)).arrayBuffer();
    return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
   }),digest(voice),'Native audible output reads the exact original voice bytes');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Pauzeren'}).click();
-  await narrated.waitForFunction(()=>window.__taleraF5SharedAudible?.get()?.paused===true);
-  const voiceAt=await narrated.evaluate(()=>window.__taleraF5SharedAudible?.get().currentTime);
+  await narrated.waitForFunction(()=>window.parent.document.getElementById('talera-f5-narrator-audio')?.paused===true);
+  const voiceAt=await narrated.evaluate(()=>window.parent.document.getElementById('talera-f5-narrator-audio').currentTime);
   await phone.waitForTimeout(350);
-  assert.ok(Math.abs(await narrated.evaluate(()=>window.__taleraF5SharedAudible?.get().currentTime)-voiceAt)<.08,'Paused voice must not progress');
+  assert.ok(Math.abs(await narrated.evaluate(()=>window.parent.document.getElementById('talera-f5-narrator-audio').currentTime)-voiceAt)<.08,'Paused voice must not progress');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Hervatten'}).click();
   await narrated.waitForFunction(at=>{
-   const a=window.__taleraF5SharedAudible?.get();
+   const a=window.parent.document.getElementById('talera-f5-narrator-audio');
    return a&&!a.paused&&!a.muted&&a.currentTime>at+.08;
   },voiceAt,{timeout:10000});
   await narrated.waitForFunction(()=>{
-   const a=window.__taleraF5SharedAudible?.get(),v=document.querySelector('video.talera-independent-narrator-video');
+   const a=window.parent.document.getElementById('talera-f5-narrator-audio'),v=document.querySelector('video.talera-independent-narrator-video');
    return a&&!a.paused&&!a.muted&&a.currentTime>=3&&v&&v.muted&&v.currentTime>.1;
   },null,{timeout:15000});
   console.log('TALERA_TV_VOICE_VIDEO_CUE_PASS');
   // After the voice ends the original independent engine must replay the
   // original video with its own sound, not mix the sound into the voice cue.
   await narrated.waitForFunction(()=>{
-   const a=window.__taleraF5SharedAudible?.get(),v=document.querySelector('video.talera-independent-original-video');
+   const a=window.parent.document.getElementById('talera-f5-narrator-audio'),v=document.querySelector('video.talera-independent-original-video');
    return a&&v&&!a.paused&&!a.muted&&!v.paused&&v.muted&&a.currentTime>.1&&v.currentTime>.1&&Math.abs(v.currentTime-a.currentTime)<.5;
   },null,{timeout:22000});
   console.log('TALERA_TV_FULL_NARRATION_CYCLE_ORIGINAL_SOUND_PASS');
   assert.ok(post.filter(p=>p.url==='/api/tv-pairing').every(p=>p.bytes<=16000));
   assert.equal(post.filter(p=>p.paired&&p.url==='/api/tv-pairing').length,0,'Presentation sends no central signalling traffic after pairing');
-  const lastAudibleSource=await tv.evaluate(()=>window.__taleraTvTestAudible.currentSrc);
+  const lastAudibleSource=await tv.evaluate(()=>window.__taleraTvTestNarratorAudio.currentSrc);
   assert.ok(lastAudibleSource.startsWith('blob:'));
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Stoppen'}).click();
   await tv.locator('#talera-tv-stage iframe').waitFor({state:'detached',timeout:20000});
   try{
-   await tv.waitForFunction(url=>{const a=window.__taleraTvTestAudible;
+   await tv.waitForFunction(url=>{const a=window.__taleraTvTestNarratorAudio;
     return a&&!a.isConnected&&a.paused&&!a.hasAttribute('src')&&
-     document.querySelectorAll('#talera-f5-shared-audio').length===0&&
+     document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio').length===0&&
      window.__taleraTvTestRevoked.has(url)&&window.__taleraTvTakeAudible(window)===null;
    },lastAudibleSource,{timeout:15000});
   }catch(error){
    console.error('TALERA_TV_DISCONNECT_AUDIO_DIAGNOSTIC',JSON.stringify(await tv.evaluate(url=>{
-    const a=window.__taleraTvTestAudible;
+    const a=window.__taleraTvTestNarratorAudio;
     return {connected:a?.isConnected,paused:a?.paused,hasSrc:a?.hasAttribute('src'),
      browserStillReportsOldCurrentSrc:a?.currentSrc===url,revoked:window.__taleraTvTestRevoked.has(url),
-     nodeCount:document.querySelectorAll('#talera-f5-shared-audio').length,bridgeClosed:window.__taleraTvTakeAudible(window)===null};
+     nodeCount:document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio').length,bridgeClosed:window.__taleraTvTakeAudible(window)===null};
    },lastAudibleSource)));
    throw error;
   }

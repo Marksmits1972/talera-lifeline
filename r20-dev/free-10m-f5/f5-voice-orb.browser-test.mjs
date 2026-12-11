@@ -142,14 +142,14 @@ export async function verifyVoiceOrb(browser,accountContext,origin,gate){
     const readback=await page.evaluate(async id=>{
       const row=await window.TaleraMemories.get(id),item=row.items[0],original=await window.TaleraMemories.blob(item.key);
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await original.arrayBuffer()))).map(x=>x.toString(16).padStart(2,'0')).join('');
-      const audio=window.__taleraF5SharedAudible.get();
+      const audio=document.getElementById('talera-f5-narrator-audio');
       return {kinds:row.items.map(x=>x.kind),key:item.key,hash,size:original.size,cues:row.narrationCues||[],
-        shared:audio===document.querySelector('.talera-independent-narrator-layer audio'),count:document.querySelectorAll('#talera-f5-shared-audio').length};
+        shared:audio===document.querySelector('.talera-independent-narrator-layer audio'),count:document.querySelectorAll('#talera-f5-narrator-audio').length};
     },id);
     assert.deepEqual(readback.kinds,['audio']);assert.deepEqual(readback.cues,[]);
     assert.equal(readback.hash,draft.hash);assert.equal(readback.size,draft.size);
     assert.ok(readback.shared);assert.equal(readback.count,1);
-    await page.evaluate(()=>window.__taleraF5SharedAudible.get().pause());
+    await page.evaluate(()=>document.getElementById('talera-f5-narrator-audio').pause());
     await page.waitForFunction(()=>document.querySelector('#photoStage .talera-voice-orb')?.dataset.level==='0.000');
     // Reflow the SAME presentation while its native audio is paused. The bar
     // must follow the actual dock even when there is no audio animation tick.

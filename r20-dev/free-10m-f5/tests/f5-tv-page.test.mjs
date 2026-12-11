@@ -6,12 +6,12 @@ import {tvModule,TV_MODULE_NAMES,TV_FRAME_CSP,renderTvPresentationFrame,tvReceiv
 const baseOriginal='<!doctype html><html><head></head><body><div id="photoStage"></div><div id="memoryStoryScroll"></div><script>window.TaleraMemories={get:originalRead,localOnly:true};window.TaleraLibrary=window.TaleraLibraryFactory.create(window.TaleraMemories);</script><script id="original-motor">/* preserved motor */</script><script>const active={id:"m1"};let controls=[];const currentMemory=()=>active,ordinaryMemory=()=>true,ordinaryPhotoEligible=()=>true,clearOrdinaryUserPause=()=>controls.push("clear"),showPhoto=(m,i,manual)=>controls.push([m.id,i,manual]),scheduleAuto=m=>controls.push(["resume",m.id]);  function ordinarySoundHint(show){}</script><script></script><script>function existingSelection(){const selected=receivedProjection?memories[0]:isLocalId(wanted)?map.get(\'pwa:\'+wanted):null;return selected}</script></body></html>';
 // Minimal exact source boundaries used by the authentic generated presenter.
 const original=baseOriginal.replace('ordinaryMemory=()=>true,','ordinaryPhotoEligibleUnused=()=>true,').replace('</body>',String.raw`<script>
-const fixtureShared=(()=>{
+const fixtureMotor=id=>{
  let media=null,owner=null;
     const node=()=>{
       if(!media){
         media=document.createElement('audio');
-        media.id='talera-f5-shared-audio';
+        media.id=id;
       }
       return media;
     };
@@ -22,8 +22,10 @@ const fixtureShared=(()=>{
       clear,
       isOwner(who){return owner===who},
     };
-})();
-function fixtureAudio(){return fixtureShared.get()}
+};
+const fixturePresent=fixtureMotor("talera-f5-present-audio");
+const fixtureNarrator=fixtureMotor("talera-f5-narrator-audio");
+function fixtureAudio(){return fixtureNarrator.get()}
   const ordinaryMemory=m=>!!(!document.hidden&&m&&!m._photoLoading&&true);
 function fixtureNarratorCurrent(active,s,generation){
   const isCurrent=s=>active===s&&s.generation===generation&&true;
@@ -195,25 +197,27 @@ test('TV-only controls clear the existing ordinary pause and resume without skip
 
 
 test('TV frame uses only the approved receiver audio, leaves it in the parent and fails closed on drift',()=>{
- const audio={id:'talera-f5-shared-audio'},library={list:async()=>[],get:async()=>null,blob:async()=>null};
+ const audio={id:'talera-f5-narrator-audio'},present={id:'talera-f5-present-audio'},library={list:async()=>[],get:async()=>null,blob:async()=>null};
  let accesses=0,current=true;
- const parent={retainedAudio:audio,__taleraTvTakeLibrary:()=>library,__taleraTvTakeAudible:()=>{accesses++;return current?audio:null}};
+ const parent={retainedAudio:audio,__taleraTvTakeLibrary:()=>current?library:null,__taleraTvTakeAudible:(_caller,id)=>{accesses++;return current?[audio,present].find(node=>node.id===id):null}};
  const paired=frame(parent).context;
  assert.equal(vm.runInContext('fixtureAudio()',paired),audio);
- assert.equal(accesses,1);
+ assert.equal(vm.runInContext('fixturePresent.get()',paired),present);
+ assert.notEqual(present,audio);
+ assert.equal(accesses,2);
  vm.runInContext('fixtureNarratorAttach(null,fixtureAudio(),{});fixtureNarratorDetach({audio:fixtureAudio()})',paired);
  // Revoking the current frame cannot clear or re-acquire the next frame's output.
  const callback=()=>{};audio.onplay=callback;current=false;
- vm.runInContext('fixtureShared.clear();fixtureNarratorStop({audio:window.parent.retainedAudio})',paired);
+ vm.runInContext('fixtureNarrator.clear();fixtureNarratorStop({audio:window.parent.retainedAudio})',paired);
  assert.equal(audio.onplay,callback);
  assert.equal(vm.runInContext('(()=>{const s={generation:1};return fixtureNarratorCurrent(s,s,1)})()',paired),false);
- assert.throws(()=>vm.runInContext('fixtureAudio()',paired),/TV_SHARED_AUDIBLE_UNAVAILABLE/);
+ assert.throws(()=>vm.runInContext('fixtureAudio()',paired),/TV_MOTOR_AUDIO_UNAVAILABLE/);
  // The unauthorized frame's read-only store cannot call the audio bridge.
  const unpaired=frame({__taleraTvTakeAudible:()=>{throw Error('unauthorized audio access')}}).context;
  assert.equal(unpaired.__taleraTvFrameAuthorized,false);
  const missing=frame({__taleraTvTakeLibrary:()=>library}).context;
- assert.throws(()=>vm.runInContext('fixtureAudio()',missing),/TV_SHARED_AUDIBLE_UNAVAILABLE/);
- assert.throws(()=>renderTvPresentationFrame(original.replace('layer.appendChild(audio);s.audio=audio;','return;')),/TV_SHARED_AUDIBLE_SOURCE_DRIFT/);
+ assert.throws(()=>vm.runInContext('fixtureAudio()',missing),/TV_MOTOR_AUDIO_UNAVAILABLE/);
+ assert.throws(()=>renderTvPresentationFrame(original.replace('layer.appendChild(audio);s.audio=audio;','return;')),/TV_MOTOR_AUDIO_SOURCE_DRIFT/);
 });
 
 test('receiver retires audio and distinguishes missing, hidden and actually loaded TV images',async()=>{
@@ -256,16 +260,21 @@ test('receiver retires audio and distinguishes missing, hidden and actually load
  callbacks.onVerification('123456',()=>{session.approved=true;callbacks.onReady(library);callbacks.onSelection()});
  await nodes['talera-tv-confirm'].fire('click');
  await new Promise(resolve=>setImmediate(resolve));
- const audio=body.children[0],stage=nodes['talera-tv-stage'],first=stage.children[0];
+ const [audio,voice]=body.children,stage=nodes['talera-tv-stage'],first=stage.children[0];
  assert.equal(audio.tagName,'audio');assert.equal(audio.plays,1);
+ assert.equal(voice.tagName,'audio');assert.equal(voice.plays,1);
+ assert.ok(revoked.has('blob:prime-2'));assert.equal(voice.hasAttribute('src'),false);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,voice.id),voice);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,'unknown'),null);
  assert.ok(revoked.has('blob:prime-1'));assert.equal(audio.hasAttribute('src'),false);
- assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow),audio);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,audio.id),audio);
  audio.src='blob:memory-one';audio.paused=false;callbacks.onSelection();
  const second=stage.children[0];
  assert.notEqual(first,second);assert.equal(first.isConnected,false);
- assert.equal(body.children[0],audio,'Keep the same native element across active memories');
- assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow),null);
- assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow),audio);
+ assert.equal(body.children[0],audio,'Retain the presentation element across frames');
+ assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow,voice.id),voice);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,audio.id),null);
+ assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow,audio.id),audio);
  assert.ok(revoked.has('blob:memory-one'));assert.equal(audio.paused,true);assert.equal(audio.hasAttribute('src'),false);
  // A connected iframe is NOT a successful image. Inspect real code's
  // bounded status transition without touching the parent audio path.
@@ -289,5 +298,5 @@ test('receiver retires audio and distinguishes missing, hidden and actually load
  assert.ok(revoked.has('blob:memory-two'));assert.equal(audio.paused,true);
  assert.equal(audio.hasAttribute('src'),false);assert.equal(audio.isConnected,false);
  assert.equal(body.children.length,0);assert.equal(stage.children.length,0);
- assert.equal(ctx.__taleraTvTakeAudible(third.contentWindow),null);
+ assert.equal(ctx.__taleraTvTakeAudible(third.contentWindow,audio.id),null);
 });

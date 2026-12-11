@@ -36,9 +36,8 @@ function taleraIndependentNarrationPlan(memory){
 }
 function taleraCreateIndependentNarrator({stage,store,runtime}){
   let active=null,generation=0;
-  // The sole audible output is shared with ordinary videos, NEVER the motors.
-  const sharedAudible=window.__taleraF5SharedAudible;
-  if(!sharedAudible)throw Error('TALERA enkele geluidsvoorziening ontbreekt');
+  // Retain the narrator output for voice and the narrator’s own video cues.
+  const narratorAudible=window.__taleraCreateMotorAudio('talera-f5-narrator-audio');
   // TALERA narrator has its OWN audible playback policy. Reading the
   // presenter's global listening switch can silently mute BOTH the original
   // voice and the original video, and violates the 100%-independent motor.
@@ -99,7 +98,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       document.body.appendChild(hint);s.button=hint;
     }
     s.retry=()=>{
-      if(!isCurrent(s)||s.swipeSuspended||!sharedAudible.isOwner(s))return;
+      if(!isCurrent(s)||s.swipeSuspended||!narratorAudible.isOwner(s))return;
       s.retry=null; // consume this gesture once while play() is pending
       attemptPlay(s,media); // play() executes synchronously in the gesture
     };
@@ -124,11 +123,11 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   }
   function attemptPlay(s,media){
     if(!isCurrent(s)||!media||s.audio!==media||s.swipeSuspended||
-       document.hidden||!sharedAudible.isOwner(s))return;
+       document.hidden||!narratorAudible.isOwner(s))return;
     if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
     const serial=s.playSerial=(s.playSerial||0)+1;
     const phase=s.phase,src=media.src;
-    const current=()=>isCurrent(s)&&s.audio===media&&sharedAudible.isOwner(s)&&
+    const current=()=>isCurrent(s)&&s.audio===media&&narratorAudible.isOwner(s)&&
       s.playSerial===serial&&s.phase===phase&&media.src===src&&!s.swipeSuspended&&!document.hidden;
     prepareNativePlayback(s);setAudible(media);
     const failed=error=>{
@@ -210,7 +209,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       s.audio.onplay=s.audio.onpause=s.audio.onended=null;
       s.audio.ontimeupdate=s.audio.onseeking=s.audio.onseeked=null;
       s.audio.onplaying=null;
-      sharedAudible.release(s);
+      narratorAudible.release(s);
       // Reparent the SAME existing node, never detach/destroy it.
       if(s.audio.parentElement!==document.body)document.body.appendChild(s.audio);
     }
@@ -372,8 +371,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     const url=await urlFor(s,frame,true);
     if(!current()||!url)return;
     s.videoUrl=url;video.src=url;video.load();
-    // The SAME shared sound node plays original video soundtrack after voice.
-    sharedAudible.claim(s,url);setAudible(soundtrack);
+    // The same narrator audio element plays the original soundtrack after voice.
+    narratorAudible.claim(s,url);setAudible(soundtrack);
     // claim() resets old event handlers, so install original-video handlers after it.
     soundtrack.onplay=syncPicture;
     soundtrack.onpause=null;
@@ -514,7 +513,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     }
     if(s.voiceOrb)void s.voiceOrb.preparePlayback(blob);
     s.voiceUrl=URL.createObjectURL(blob);
-    const audio=sharedAudible.claim(s,s.voiceUrl);
+    const audio=narratorAudible.claim(s,s.voiceUrl);
     layer.appendChild(audio);s.audio=audio;
     prepareNativePlayback(s);
     setAudible(audio);

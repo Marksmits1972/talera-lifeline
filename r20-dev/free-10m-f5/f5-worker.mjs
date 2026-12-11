@@ -831,55 +831,55 @@ async function legacyShareApi(request,env){
  const u=new URL(request.url),p=u.pathname,m=request.method;
  const actor=await sessionAccount(request,env);
  if(!actor)return deny(401,translate('nl','account.legacyShare.signInRequired'));
- if(m!=='GET'&&!sameOrigin(request))return deny(403,'Ongeldige herkomst');
+ if(m!=='GET'&&!sameOrigin(request))return deny(403,translate('nl','share.api.origin'));
  const link=/^\/api\/pwa\/memory-link$/.test(p);
  if(link){
   let local;
   if(m==='GET'){
-   if(u.searchParams.size!==1)return deny(400,'Ongeldige zoekopdracht');
+   if(u.searchParams.size!==1)return deny(400,translate('nl','share.api.lookupQuery'));
    local=u.searchParams.get('localMemoryId');
-   if(!FREE_SHARE_ID.test(local||''))return deny(400,'Ongeldige herinnering');
+   if(!FREE_SHARE_ID.test(local||''))return deny(400,translate('nl','share.api.lookupMemory'));
    const id=await scopedShareId(actor.id,local);
    try{
     const state=await socialMemoryHome(env,id).readyShare(actor.id);
-    return state.ready?json({memoryId:id}):deny(404,'Niet gevonden');
-   }catch{return deny(404,'Niet gevonden')}
+    return state.ready?json({memoryId:id}):deny(404,translate('nl','share.api.lookupNotReady'));
+   }catch{return deny(404,translate('nl','share.api.lookupFailure'))}
   }
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.linkMethod'));
   if(Number(request.headers.get('content-length')||0)>16500)
-   return deny(413,'Herinnering te groot om te delen');
+   return deny(413,translate('nl','share.api.linkSizeHeader'));
   let raw;try{raw=await readBoundedText(request,16500)}
-  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,'Herinnering te groot om te delen');throw e}
+  catch(e){if(e.message==='BODY_TOO_LARGE')return deny(413,translate('nl','share.api.linkSizeBody'));throw e}
   let info;
-  try{info=JSON.parse(raw)}catch{return deny(400,'Ongeldige aanvraag')}
+  try{info=JSON.parse(raw)}catch{return deny(400,translate('nl','share.api.linkInvalidJson'))}
   if(!info||info.consent!==true||!FREE_SHARE_ID.test(info.localMemoryId||''))
-   return deny(400,'Toestemming of herinnering ontbreekt');
+   return deny(400,translate('nl','share.api.linkConsent'));
   local=info.localMemoryId;
   const id=await scopedShareId(actor.id,local);
   const home=socialMemoryHome(env,id);
   const initial=await home.initialize(id,actor.id);
-  if(!initial.ok)return deny(409,'Herinnering is niet van dit account');
+  if(!initial.ok)return deny(409,translate('nl','share.api.linkOwner'));
   try{
    await home.stageShare(actor.id,{title:info.title,storyText:info.storyText,
      eventDate:info.eventDate||''});
-  }catch{return deny(400,'Deeltekst of datum is niet geldig')}
+  }catch{return deny(400,translate('nl','share.api.linkTextDate'))}
   await accountHome(env,actor.id).rememberSocialStory(id);
   return json({memoryId:id});
  }
  const create=/^\/api\/memories\/([a-f0-9]{64})\/shares$/.exec(p);
  if(create){
-  if(m!=='POST')return deny(405,'Methode niet toegestaan');
+  if(m!=='POST')return deny(405,translate('nl','share.api.createMethod'));
   if(Number(request.headers.get('content-length')||0)>1000)
-   return deny(413,'Aanvraag te groot');
+   return deny(413,translate('nl','share.api.createSize'));
   let payload;
   try{const raw=await readBoundedText(request,1000);
-    payload=JSON.parse(raw)}catch{return deny(400,'Ongeldige aanvraag')}
+    payload=JSON.parse(raw)}catch{return deny(400,translate('nl','share.api.createInvalidJson'))}
   if(!payload||payload.consent!==true||!GUEST_HOURS.includes(Number(payload.hours)))
-   return deny(400,'Toestemming of geldigheidsduur ontbreekt');
+   return deny(400,translate('nl','share.api.createConsent'));
   const home=socialMemoryHome(env,create[1]);
   let ready;
-  try{ready=await home.readyShare(actor.id)}catch{return deny(403,'Geen eigendom van herinnering')}
-  if(!ready.ready)return deny(409,'Deelvoorbereiding verlopen; probeer opnieuw');
+  try{ready=await home.readyShare(actor.id)}catch{return deny(403,translate('nl','share.api.createOwner'))}
+  if(!ready.ready)return deny(409,translate('nl','share.api.createExpired'));
   const forward=new URL('/__social/memory/'+create[1]+'/share',u);
   const headers=new Headers(request.headers);
   headers.set('content-type','application/json');
@@ -889,7 +889,7 @@ async function legacyShareApi(request,env){
   if(!response.ok)return response;
   const d=await response.json();
   const token=/^\/__social\/shared\/([a-f0-9]{64})$/.exec(d.link||'')?.[1];
-  if(!token)return deny(503,'Deellink kon niet veilig worden aangemaakt');
+  if(!token)return deny(503,translate('nl','share.api.createToken'));
   return json({id:token,link:u.origin+'/s/'+compactWhatsAppToken(token),expiresAt:d.expiresAt});
  }
  const upload=/^\/api\/shares\/([a-f0-9]{64})\/(photo|photo-full|audio|video|preview)$/.exec(p);

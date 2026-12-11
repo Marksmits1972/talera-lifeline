@@ -7,6 +7,9 @@ const labels=()=>{
  const language=(window.TaleraI18n?.language||navigator.language||'en').slice(0,2);
  const pack=languageCatalog[language]||languageCatalog.en;
  return (key,params={})=>{
+  const master=languageCatalog.nl[key];
+  if(typeof master!=='string')throw Error('TALERA_MISSING_LANGUAGE_KEY: '+key);
+  if(!master.trim())return '';
   const value=pack[key]??languageCatalog.en[key];
   if(typeof value!=='string')throw Error('TALERA_MISSING_LANGUAGE_KEY: '+key);
   return value.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g,(whole,name)=>Object.hasOwn(params,name)?String(params[name]):whole);

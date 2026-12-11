@@ -225,8 +225,17 @@ async function verifyCompactWhatsAppFirst(browser){
  const crawler=await browser.newContext({extraHTTPHeaders:{'x-talera-f5-key':gate}});
  try{
   const page=await ownerContext.newPage();
-  await page.goto(origin+'/present',{waitUntil:'domcontentloaded'});
-  await waitForLibrary(page);
+  const bootMessages=[];
+  page.on('console',message=>{if(message.type()==='error')bootMessages.push(message.text().slice(0,1000))});
+  page.on('pageerror',error=>bootMessages.push(String(error).slice(0,1000)));
+  const bootResponse=await page.goto(origin+'/present',{waitUntil:'domcontentloaded'});
+  try{await waitForLibrary(page)}catch(error){
+   const policy=bootResponse?.headers()['content-security-policy']||'';
+   const scripts=await page.evaluate(()=>[...document.scripts].filter(s=>!s.src&&s.textContent.trim()).map(s=>({id:s.id,type:s.type,body:s.textContent})));
+   const hashes=scripts.map(({id,type,body})=>({id,type,bytes:Buffer.byteLength(body),hash:'sha256-'+createHash('sha256').update(body).digest('base64'),allowed:policy.includes('sha256-'+createHash('sha256').update(body).digest('base64'))}));
+   console.log('TALERA_NL_ACCEPTANCE_CSP_DIAGNOSTIC',JSON.stringify({policy,hashes,bootMessages}));
+   throw error;
+  }
   const recoveryWasChecked=passwordRecoveryUiChecked;
   try{
    passwordRecoveryUiChecked=true; // Existing full suite independently checks recovery.

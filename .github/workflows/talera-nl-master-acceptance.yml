@@ -49,6 +49,7 @@ jobs:
       - name: Verify actual Worker account boundary and production CSP in local Chromium
         run: node r20-dev/free-10m-f5/f5-browser-account-isolation.mjs
       - name: Verify latest separated audio motors and TV connection in local Chromium
+        if: success() || failure()
         run: |
           export PATH="$PWD/node_modules/@ffmpeg-installer/linux-x64:$PATH"
           node r20-dev/free-10m-f5/f5-independent-narrator.test.mjs

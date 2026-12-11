@@ -184,7 +184,7 @@ test('compiled audio status and accessible labels use independent keys for every
   const context={window:{TaleraI18n:{setText:(_,k)=>found.label=k,setTextAttribute:(_,attr,k)=>found[attr]=k}},
    audio:{paused:true,ended:false,currentTime:0,...state},audioLabel:{},
    audioButton:{classList:{toggle(){}},querySelector:()=>null},loading:!!state.loading,loadFailed:!!state.loadFailed,autoBlocked:!!state.autoBlocked};
-  vm.runInNewContext(code+'\\nsetUi();',context);
+  vm.runInNewContext(code+'\nsetUi();',context);
   assert.equal(found.label,label);assert.equal(found['aria-label'],aria);
   assert.ok(languageCatalog.nl[label]&&languageCatalog.nl[aria]);
  }

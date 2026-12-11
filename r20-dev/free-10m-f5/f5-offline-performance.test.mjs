@@ -121,3 +121,40 @@ console.log('TALERA_OFFLINE_PERFORMANCE_CONTROLLED_SOURCE_PASS: repeat coalesced
  assert.equal(timers.size,0);
  }
  console.log('TALERA_A03_BACKUP_ACCOUNT_GATE_RECOVERY_PASS');
+
+ // A09: the exact offline shell opener; native event and timer injection.
+ {
+ const code=excerpt('const SHELL_OPEN_MS=','async function read(key){');
+ const timers=new Map(),requests=[];let seq=0,closed=0,created=0,aborts=0;
+ const set=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};
+ const clear=key=>timers.delete(key);
+ const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
+ const fire=()=>{const pair=[...timers][0];assert.equal(pair[1].ms,15000);timers.delete(pair[0]);pair[1].fn()};
+ const conn=()=>({close(){closed++},createObjectStore(name){assert.equal(name,'shell');created++}});
+ const idb={open(name,version){assert.equal(name,'shell-test');assert.equal(version,1);const req={transaction:{abort(){aborts++}}};requests.push(req);return req}};
+ const open=new Function('indexedDB','DB','setTimeout','clearTimeout',code+';return open')(idb,'shell-test',set,clear);
+ const result=p=>p.then(value=>({value}),error=>({error:error.message}));
+ const a=result(open()),b=result(open());assert.equal(requests.length,1);
+ fire();assert.equal((await a).error,'TALERA_OFFLINE_SHELL_OPEN_TIMEOUT');assert.equal((await b).error,'TALERA_OFFLINE_SHELL_OPEN_TIMEOUT');
+ assert.equal((await result(open())).error,'TALERA_OFFLINE_SHELL_OPEN_TIMEOUT');assert.equal(requests.length,1);
+ requests[0].result=conn();requests[0].onsuccess();assert.equal(closed,1);
+ const c=open(),d=open();assert.equal(requests.length,2);
+ requests[1].result=conn();requests[1].onsuccess();assert.equal(await c,requests[1].result);
+ await tick();assert.equal(requests.length,3);requests[2].result=conn();requests[2].onsuccess();
+ assert.equal(await d,requests[2].result);assert.notEqual(await c,await d);
+ const blocked=result(open());requests[3].onblocked();assert.equal((await blocked).error,'TALERA_OFFLINE_SHELL_OPEN_BLOCKED');
+ requests[3].result=conn();requests[3].onupgradeneeded();assert.equal(aborts,1);assert.equal(created,0);
+ requests[3].onerror();
+ const initial=open();requests[4].result=conn();requests[4].onupgradeneeded();
+ assert.equal(created,1);requests[4].onsuccess();assert.equal(await initial,requests[4].result);
+ const failed=result(open());requests[5].error=Error('native failure');requests[5].onerror();
+ assert.equal((await failed).error,'native failure');assert.equal(timers.size,0);
+ // A failed shell open cannot turn into a successful cache authorization.
+ const authCode=excerpt('async function auth(request){','function requiredAssets(');
+ const auth=new Function('finishLogout','lock','fetch','URL','offlineT','Response','boundedFetch',
+  authCode+';return auth')(async()=>true,()=>Promise.reject(Error('TALERA_OFFLINE_SHELL_OPEN_TIMEOUT')),
+  ()=>{assert.ok(false,'No auth mutation without successful local lock')},URL,k=>k,Response,()=>{assert.ok(false,'No offline logout success without local lock')});
+ await assert.rejects(auth({url:'https://example.invalid/api/logout'}),/TALERA_OFFLINE_SHELL_OPEN_TIMEOUT/);
+ await assert.rejects(auth({url:'https://example.invalid/api/login'}),/TALERA_OFFLINE_SHELL_OPEN_TIMEOUT/);
+ }
+ console.log('TALERA_A09_OFFLINE_SHELL_OPEN_RECOVERY_PASS');

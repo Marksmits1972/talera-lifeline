@@ -49,12 +49,38 @@ const manifestLanguage=url=>url.pathname==='/manifest.webmanifest'&&url.searchPa
 const staticRoute=url=>manifestLanguage(url)||!url.search&&(moduleRoute(url)||
  url.pathname.startsWith('/__clean/')||url.pathname.startsWith('/__talera_free/')||
  /^\/(?:pwa-(?:192|512)\.png|apple-touch-icon\.png|favicon\.png|manifest\.webmanifest|talera-brand-v9\.svg)$/.test(url.pathname));
+// IDB open has no AbortSignal. Keep one unresolved native request, even
+// after its callers have received an error. A late connection must never
+// become usable by a retired caller. Preserve the existing shell schema.
+const SHELL_OPEN_MS=15000;
+let shellOpen=null;
 function open(){
- return new Promise((ok,bad)=>{
-  const r=indexedDB.open(DB,1);
-  r.onupgradeneeded=()=>r.result.createObjectStore('shell');
-  r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);
+ if(shellOpen)return shellOpen.promise.then(()=>open());
+ const entry={promise:null};shellOpen=entry;
+ entry.promise=new Promise((ok,bad)=>{
+  let settled=false,timer=null,r;
+  const release=()=>{if(shellOpen===entry)shellOpen=null};
+  const fail=error=>{
+   if(settled)return;
+   settled=true;clearTimeout(timer);bad(error);
+  };
+  try{r=indexedDB.open(DB,1)}catch(error){release();fail(error);return}
+  timer=setTimeout(()=>fail(Error('TALERA_OFFLINE_SHELL_OPEN_TIMEOUT')),SHELL_OPEN_MS);
+  r.onblocked=()=>fail(Error('TALERA_OFFLINE_SHELL_OPEN_BLOCKED'));
+  r.onupgradeneeded=()=>{
+   if(settled){try{r.transaction.abort()}catch{}return}
+   try{r.result.createObjectStore('shell')}catch(error){
+    fail(error);try{r.transaction.abort()}catch{}
+   }
+  };
+  r.onerror=()=>{release();fail(r.error||Error('TALERA_OFFLINE_SHELL_OPEN_FAILED'))};
+  r.onsuccess=()=>{
+   const db=r.result;release();
+   if(settled){db.close();return}
+   settled=true;clearTimeout(timer);ok(db);
+  };
  });
+ return entry.promise;
 }
 async function read(key){
  const db=await open();

@@ -1,0 +1,46 @@
+name: TALERA NL master - explicit-only acceptance candidate (no deploy)
+
+on:
+  push:
+    branches:
+      - test/nl-master-explicit-acceptance-20261211
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build_and_test:
+    if: github.ref_name == 'test/nl-master-explicit-acceptance-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TALERA_NL_ACCEPTANCE_EXPLICIT_ONLY: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Static source audit (legacy source remains available for rollback)
+        run: node r20-dev/free-10m-f5/f5-nl-master-audit.mjs
+      - name: Build exact anonymous application
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci
+          node r20-dev/free-10m-delivery/build.mjs
+          node r20-dev/free-10m-f5/f5-public-assets.mjs
+      - name: Test language and existing TV contracts
+        run: |
+          node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/tests/f5-tv-page.test.mjs
+      - name: Install Chromium for isolated acceptance tests
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Test the actual generated explicit-only runtime
+        run: node r20-dev/free-10m-f5/f5-nl-personal-isolation.browser.test.mjs
+      - name: Test existing local library editor with synthetic data
+        run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs

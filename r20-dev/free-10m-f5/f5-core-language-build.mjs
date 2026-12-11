@@ -854,6 +854,81 @@ const lateTextPositions={
    "Sluiten",
    "common.close"
   ]
+ ],
+ "/tell": [
+  [
+   "html",
+   "title.placeholder='Bedenk een titel…'",
+   "window.TaleraI18n.setTextAttribute(title,'placeholder','core.tell.editorPosition.optionalTitlePlaceholder')",
+   "core.tell.editorPosition.optionalTitlePlaceholder",
+   "Bedenk een titel…"
+  ],
+  [
+   "html",
+   "title.setAttribute('aria-label','Titel van je herinnering, optioneel')",
+   "window.TaleraI18n.setTextAttribute(title,'aria-label','core.tell.editorPosition.optionalTitleAria')",
+   "core.tell.editorPosition.optionalTitleAria",
+   "Titel van je herinnering, optioneel"
+  ],
+  [
+   "html",
+   "$('title').setAttribute('aria-label','Titel van deze herinnering')",
+   "window.TaleraI18n.setTextAttribute($('title'),'aria-label','core.tell.editorPosition.workTitleAria')",
+   "core.tell.editorPosition.workTitleAria",
+   "Titel van deze herinnering"
+  ],
+  [
+   "html",
+   "title.setAttribute('aria-label','Titel van je herinnering, tik om te wijzigen')",
+   "window.TaleraI18n.setTextAttribute(title,'aria-label','core.tell.editorPosition.editableTitleAria')",
+   "core.tell.editorPosition.editableTitleAria",
+   "Titel van je herinnering, tik om te wijzigen",
+   "tell.storyTitle"
+  ],
+  [
+   "html",
+   "dateToggle.setAttribute('aria-label','Datum van je herinnering aanpassen')",
+   "window.TaleraI18n.setTextAttribute(dateToggle,'aria-label','core.tell.editorPosition.dateToggleAria')",
+   "core.tell.editorPosition.dateToggleAria",
+   "Datum van je herinnering aanpassen",
+   "tell.changeDateAria"
+  ],
+  [
+   "html",
+   "add.setAttribute('aria-label','Foto of video toevoegen')",
+   "window.TaleraI18n.setTextAttribute(add,'aria-label','core.tell.editorPosition.addMediaAria')",
+   "core.tell.editorPosition.addMediaAria",
+   "Foto of video toevoegen"
+  ],
+  [
+   "html",
+   "tiles.setAttribute('aria-label','Beelden van deze herinnering. Houd vast om te verslepen.')",
+   "window.TaleraI18n.setTextAttribute(tiles,'aria-label','core.tell.editorPosition.mediaTilesAria')",
+   "core.tell.editorPosition.mediaTilesAria",
+   "Beelden van deze herinnering. Houd vast om te verslepen."
+  ],
+  [
+   "html",
+   "dialog.setAttribute('aria-label','Dubbele foto’s gevonden')",
+   "window.TaleraI18n.setTextAttribute(dialog,'aria-label','core.tell.editorPosition.duplicatesDialogAria')",
+   "core.tell.editorPosition.duplicatesDialogAria",
+   "Dubbele foto’s gevonden"
+  ],
+  [
+   "html",
+   "dlg.setAttribute('aria-label','Herinnering verwijderen')",
+   "window.TaleraI18n.setTextAttribute(dlg,'aria-label','core.tell.editorPosition.deleteDialogAria')",
+   "core.tell.editorPosition.deleteDialogAria",
+   "Herinnering verwijderen",
+   "present.deleteMemory"
+  ],
+  [
+   "html",
+   "sheet.setAttribute('aria-label','Is je herinnering zo goed?')",
+   "window.TaleraI18n.setTextAttribute(sheet,'aria-label','core.tell.editorPosition.reviewDialogAria')",
+   "core.tell.editorPosition.reviewDialogAria",
+   "Is je herinnering zo goed?"
+  ]
  ]
 };
 export function localizeLateTextPositions(html,route){

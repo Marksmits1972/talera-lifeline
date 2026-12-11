@@ -1,13 +1,11 @@
 // Read-only isolation gate: no account, storage data, backend, or external network.
-// Run after the F5 build with Playwright installed. The strict engine is a TEST
-// candidate only; the production language runtime is not changed by this test.
+// Run after the F5 build with Playwright installed. Verify the default compiled engine directly.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
-import {explicitOnlyRuntime} from './f5-explicit-only-runtime.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 const root=new URL('../free-10m-delivery/public/',import.meta.url);
-const requireExplicit=process.env.TALERA_NL_ACCEPTANCE_EXPLICIT_ONLY==='1';
+const requireExplicit=true;
 const html='<main><p id="personal">Terug</p><p id="other">Pauze</p><p id="date">12 januari 2000</p><img id="image" alt="Familie"><button id="button" data-i18n="common.back" aria-label="Terug" data-i18n-aria-label="common.back">Terug</button><input id="input" value="Terug"><div id="bound"></div><span id="preview" class="talera-memory-text-preview" data-talera-explicit-language>Terug</span></main>';
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 const results=[];
@@ -23,7 +21,7 @@ try{
     await page.route('**/*',r=>r.abort());
     await page.setContent(html);
     if(requireExplicit)assert.doesNotMatch(engine,/\b(?:sourceToKey|lookup|translateDate)\s*(?:\(|\.|=)/,'BUILT_RUNTIME_NOT_EXPLICIT_ONLY');
-    const strictEngine=requireExplicit?engine:explicitOnlyRuntime(engine);
+    const strictEngine=engine;
     // Exercise disabled master locations in the actual compiled core engine.
     const disabledEngine=strictEngine.replace(/const PACKS=([^\n]+);/,(_,raw)=>{
      const packs=JSON.parse(raw);

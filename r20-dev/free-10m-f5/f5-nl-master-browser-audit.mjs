@@ -2,11 +2,31 @@
 // Run after the existing F5 asset build: node r20-dev/free-10m-f5/f5-nl-master-browser-audit.mjs [--strict]
 // No production instrumentation, no accounts, no app backend or personal data.
 // Dynamic app scenarios are NOT exercised: other scripts and all network requests are blocked.
+// Independent source inventory of literal dynamic text sinks supplements the strict static gate.
+// This first inventory covers only /mijn-leven and /present, not onboarding or video-quality modules.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
 const root=new URL('../free-10m-delivery/public/',import.meta.url);
+// Deliberately narrow candidate detection; not a JavaScript parser or full coverage proof.
+// Inspect the actual generated code, not the historical source replacement anchors.
+function dynamicLiteralCandidates(script){
+ const patterns=[
+  ['text assignment',/\.\s*(?:textContent|innerText|placeholder|title|alt)\s*=(?!=)\s*(['"])((?:\\.|(?!\1)[^\\\r\n])*)\1/g],
+  ['attribute assignment',/\.setAttribute\(\s*(['"])(?:aria-label|placeholder|title|alt)\1\s*,\s*(['"])((?:\\.|(?!\2)[^\\\r\n])*)\2/g],
+  ['dialog',/\b(?:alert|confirm|prompt)\(\s*(['"])((?:\\.|(?!\1)[^\\\r\n])*)\1/g],
+  ['message',/\b(?:showError|feedback)\(\s*(['"])((?:\\.|(?!\1)[^\\\r\n])*)\1/g]
+ ];
+ const matches=[];
+ for(const [kind,pattern] of patterns)for(const m of script.matchAll(pattern)){
+  const value=m.at(-1);
+  if(/\p{L}/u.test(value))matches.push({kind,text:value,line:script.slice(0,m.index).split('\n').length});
+ }
+ return matches.sort((a,b)=>a.line-b.line);
+}
+const probe=dynamicLiteralCandidates("element.textContent='Een volledig nieuwe melding';\ninput.setAttribute('aria-label','Nieuw toegankelijk label');\nshowError('Onbekende nieuwe fout');\nconfirm('Nieuwe bevestiging');\nelement.textContent=api.t('common.back');");
+assert.deepEqual(probe.map(x=>x.kind),['text assignment','attribute assignment','message','dialog'],'DYNAMIC_LITERAL_NEGATIVE_CONTROL_FAILED');
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -16,20 +36,34 @@ try{
    const engine=/<script id="talera-v23-i18n">([\s\S]*?)<\/script>/.exec(source)?.[1];
    assert.ok(engine,'LEGACY_AUDIT_ENGINE_MISSING '+route);
    assert.doesNotMatch(engine,/\b(?:sourceToKey|lookup|translateDate)\s*(?:\(|\.|=)/,'LEGACY_RECOGNITION_PRESENT '+route);
+   const packMatch=/^const PACKS=(.+);$/m.exec(engine);
+   assert.ok(packMatch,'AUDIT_COMPILED_PACKS_MISSING '+route);
+   const master=JSON.parse(packMatch[1]).nl;
+   assert.ok(master&&typeof master==='object','AUDIT_DUTCH_PACK_MISSING '+route);
+   const masterKeys=Object.keys(master);
+   const dynamicInventory=[];
+   if(route!=='/tell'){
+    for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
+     const [,attrs,body]=match;
+     if(/\bsrc\s*=|talera-v23-i18n|onboarding|video-quality/i.test(attrs)||/\btaleraVideoQualitySection\b|\btaleraOnboarding\b/.test(body))continue;
+     for(const candidate of dynamicLiteralCandidates(body))dynamicInventory.push({scriptIndex,...candidate});
+    }
+   }
    const html=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').replace(/<link\b[^>]*>/gi,'');
    const page=await browser.newPage({locale:'nl-NL'});
    try{
     await page.route('**/*',r=>r.abort());
     await page.setContent(html,{waitUntil:'domcontentloaded'});
     await page.addScriptTag({content:engine});
-    const scan=()=>page.evaluate(()=>{
+    const scan=()=>page.evaluate(masterKeys=>{
+     const knownKeys=new Set(masterKeys);
      const api=window.TaleraI18n;
      api.setLanguage('nl');
      const bindings=[];
      for(const el of document.querySelectorAll('[data-i18n],[data-i18n-aria-label],[data-i18n-placeholder],[data-i18n-title],[data-i18n-alt]')){
       for(const attr of el.attributes){
        if(attr.name==='data-i18n'||attr.name.startsWith('data-i18n-')){
-        bindings.push({key:attr.value,attribute:attr.name,known:api.t(attr.value)!==attr.value});
+        bindings.push({key:attr.value,attribute:attr.name,known:knownKeys.has(attr.value)});
        }
       }
      }
@@ -58,7 +92,7 @@ try{
      const byKey=new Map();
      for(const binding of bindings){const list=byKey.get(binding.key)||[];list.push(binding);byKey.set(binding.key,list)}
      return {count:bindings.length,unknown:bindings.filter(b=>!b.known),unbound,ignored,duplicateKeys:[...byKey].filter(([,list])=>list.length>1).map(([key,list])=>({key,count:list.length}))};
-    });
+    },masterKeys);
     const inventory=await scan();
     // Negative control: verify the same audit detects new literal text, an
     // unregistered code and a duplicate code without changing real app files.
@@ -75,10 +109,10 @@ try{
      assert.ok(fault.unknown.some(x=>x.key==='audit.fixture.unregistered'),'AUDIT_MISSED_UNKNOWN_KEY '+route);
      assert.ok(fault.duplicateKeys.some(x=>x.key==='common.back'),'AUDIT_MISSED_DUPLICATE_KEY '+route);
     }finally{await page.evaluate(()=>document.getElementById('talera-audit-negative-control').remove())}
-    results.push({route,variant,...inventory,negativeControlPassed:true});
+    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory});
    }finally{await page.close()}
   }
  }
 }finally{await browser.close()}
-console.log(JSON.stringify({scope:'Isolated static DOM and explicit location bindings; no dynamic app functionality',results},null,2));
+console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,results},null,2));
 if(process.argv.includes('--strict')&&results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length))process.exitCode=1;

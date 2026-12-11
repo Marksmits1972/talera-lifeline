@@ -57,10 +57,12 @@ const commandNames=new Set(['next-frame','previous-frame','pause','resume','show
 // not explicitly whitelisted by the currently selected story.
 export function createTvPresentationSource({peer,library,onError=()=>{},isCurrent=()=>true,maxMedia=TV_MEDIA_LIMIT}){
  ok(peer&&library&&typeof library.get==='function'&&typeof library.blob==='function');
- let revision=0,active=null,closed=false,queue=Promise.resolve();
+ let revision=0,active=null,closed=false,queue=Promise.resolve(),wireQueue=Promise.resolve();
  const still=r=>!closed&&peer.approved&&isCurrent()&&r===revision;
  const shutdown=()=>{if(closed)return;closed=true;revision++;active=null;peer.close();onError(fail())};
  const enqueue=(work,r=revision)=>{const task=queue.then(()=>{if(!closed&&!isCurrent())shutdown();return work()});queue=task.catch(()=>{if(r===revision)shutdown()});return task};
+ // A15: reserve the ordered wire only for complete frames and commands.
+ const transmit=(work,r=revision)=>{const task=wireQueue.then(()=>{if(!closed&&!isCurrent())shutdown();if(still(r))return work()});wireQueue=task.catch(()=>{if(r===revision)shutdown()});return task};
  const send=value=>peer.send(JSON.stringify(value));
  async function body(blob,r){
   for(let offset=0;offset<blob.size;offset+=CHUNK){
@@ -75,7 +77,7 @@ export function createTvPresentationSource({peer,library,onError=()=>{},isCurren
  }
  function select(id){
   if(closed||!peer.approved||!isCurrent()||!keyOk(id))return Promise.reject(fail());
-  const r=++revision;active=null;queue=Promise.resolve();
+  const r=++revision;active=null;queue=Promise.resolve();wireQueue=Promise.resolve();
   // Reset immediately, even when a previous native Blob read is still pending.
   // Old work checks its captured revision before each send.
   try{send({type:'reset',revision:r})}catch(error){shutdown();return Promise.reject(error)}
@@ -87,12 +89,14 @@ export function createTvPresentationSource({peer,library,onError=()=>{},isCurren
    const row=tvPresentationRow(original),bytes=encoder.encode(JSON.stringify(row));
    ok(bytes.length>0&&bytes.length<=META_LIMIT);
    active={row,assets:permitted(row),pending:0};
-   send({type:'row',revision:r,size:bytes.length});
-   return body(new Blob([bytes]),r);
+   return transmit(()=>{
+    send({type:'row',revision:r,size:bytes.length});
+    return body(new Blob([bytes]),r);
+   },r);
   });
  }
  function clear(){
-  const r=++revision;active=null;queue=Promise.resolve();
+  const r=++revision;active=null;queue=Promise.resolve();wireQueue=Promise.resolve();
   if(!closed&&!isCurrent()){shutdown();return Promise.resolve()}
   try{if(still(r))send({type:'reset',revision:r});return Promise.resolve()}
   catch(error){shutdown();return Promise.reject(error)}
@@ -115,18 +119,20 @@ export function createTvPresentationSource({peer,library,onError=()=>{},isCurren
       if(!message.key.endsWith(':phone-v1')||active.row.items.some(item=>item.key===message.key))throw error;
      }
      if(!still(r))return;
-     if(!(blob instanceof Blob)||!blob.size||blob.size>maxMedia||!mimeOk(blob.type,kind)){
-      send({type:'missing',revision:r,request:message.request});return;
-     }
-     send({type:'asset',revision:r,request:message.request,size:blob.size,mime:blob.type});
-     await body(blob,r);
+     await transmit(async()=>{
+      if(!(blob instanceof Blob)||!blob.size||blob.size>maxMedia||!mimeOk(blob.type,kind)){
+       send({type:'missing',revision:r,request:message.request});return;
+      }
+      send({type:'asset',revision:r,request:message.request,size:blob.size,mime:blob.type});
+      await body(blob,r);
+     },r);
     }finally{job.pending--}
    }).catch(()=>{});
   }catch{shutdown()}
  }
  function command(name){
   if(!commandNames.has(name)||!active||!still(revision))throw fail();
-  const r=revision;return enqueue(async()=>{if(still(r))send({type:'command',revision:r,name})});
+  const r=revision;return transmit(()=>send({type:'command',revision:r,name}),r);
  }
  function dispose(){if(closed)return;closed=true;revision++;active=null;peer.close()}
  return {select,clear,receive,command,dispose};

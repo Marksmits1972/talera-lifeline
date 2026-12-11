@@ -112,3 +112,59 @@ test('actual TALERA library gateway and actual independent narrator plan accept 
   assert.equal(typeof api.save,'undefined');
  }finally{f.close()}
 });
+
+async function proveWirePriority({createTvPresentationSource,createTvPresentationProjection,Blob,TextEncoder,check}){
+ const tick=async()=>{for(let i=0;i<80;i++)await Promise.resolve()};
+ for(const phase of ['read','body','reset']){
+  let source,projection,closed=false,resolveHeld,reads=0,commands=[];
+  const frames=[],held=new Promise(r=>resolveHeld=r),raw=new Uint8Array([5,2,3,7]);
+  const close=()=>{if(closed)return;closed=true;source?.dispose();projection?.dispose()};
+  const sender={get approved(){return !closed},bufferedAmount:0,send(data){frames.push(data);projection.receive(data)},close};
+  const receiver={get approved(){return !closed},send(data){source.receive(data)},close};
+  class HeldBlob extends Blob{
+   slice(...args){const part=super.slice(...args);return {arrayBuffer:async()=>{await held;return part.arrayBuffer()}}}
+  }
+  const normal=new Blob([raw],{type:'image/jpeg'});
+  const delayed=new HeldBlob([raw],{type:'image/jpeg'});
+  const library={get:async id=>({id,source:'pwa-local',date:'2026-01-02',time:'11:34:12',items:id==='one'?[{key:'image',kind:'photo'}]:[]}),
+   blob:async()=>{reads++;return phase==='read'?held:delayed}};
+  source=createTvPresentationSource({peer:sender,library});
+  projection=createTvPresentationProjection({peer:receiver,onCommand:name=>commands.push(name)});
+  try{
+   await source.select('one');
+   const pending=projection.library.blob('image').then(value=>({value}),error=>({error}));await tick();
+   check(reads===1,'one selected original read');
+   const hasAsset=()=>frames.some(x=>typeof x==='string'&&JSON.parse(x).type==='asset');
+   check(hasAsset()===(phase!=='read'),'asset header only once native read is ready');
+   const pause=source.command('pause'),resume=source.command('resume');
+   await tick();
+   if(phase==='read'){
+    await pause;await resume;check(commands.join(',')==='pause,resume','commands bypass unresolved media read');
+    resolveHeld(normal);
+   }else{
+    check(commands.length===0,'commands cannot interrupt an opened binary frame');
+    if(phase==='reset'){
+     await source.select('two');
+     check(!!(await pending).error,'reset rejects old pending asset');
+     resolveHeld();await pause;await resume;await tick();
+     check(commands.length===0,'old commands never applied to new selection');
+     check((await projection.library.list())[0]?.id==='two','new selection survives late old bytes');
+     continue;
+    }
+    resolveHeld();
+   }
+   const result=await pending;await pause;await resume;
+   check(!result.error&&result.value.size===4,'complete original received');
+   check(Array.from(new Uint8Array(await result.value.arrayBuffer())).join(',')==='5,2,3,7','original bytes unchanged');
+   check(commands.join(',')==='pause,resume','command order preserved');
+   const assetIndex=frames.findIndex(x=>typeof x==='string'&&JSON.parse(x).type==='asset');
+   const commandIndex=frames.findIndex(x=>typeof x==='string'&&JSON.parse(x).type==='command');
+   check(phase==='read'?commandIndex<assetIndex:commandIndex>assetIndex+1,'wire order at safe boundary');
+   check(!closed,'projection remains valid');
+  }finally{close()}
+ }
+}
+
+test('A15: commands bypass held media read but never interrupt a binary frame or cross selection revisions',async()=>{
+ await proveWirePriority({createTvPresentationSource,createTvPresentationProjection,Blob,TextEncoder,check:(value,message)=>assert.ok(value,message)});
+});

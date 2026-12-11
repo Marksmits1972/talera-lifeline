@@ -24,7 +24,7 @@ const oldSnippet=`async function taleraInboxRpc(account,epoch,path,input){
 
 function fixture(){
  const window=new EventTarget();let requests=[],epoch=1,account='synthetic-A',respond;
- const context=vm.createContext({window,AbortController,JSON,Error,
+ const context=vm.createContext({window,AbortController,JSON,Error,setTimeout,clearTimeout,
   inboxCurrent:(a,e)=>a===account&&e===epoch,
   fetch:(path,opts)=>{
    requests.push([path,opts]);
@@ -59,7 +59,7 @@ test('read-only inbox request retains credentials, private cache and expected-ac
 
 for(const type of ['beforeunload','pagehide']){
  test(type+' cancels an in-flight read; no new request before pageshow; fresh same-account read after restore',async()=>{
-  const f=fixture(),pending=f.request(),caught=assert.rejects(pending,/aborted/);
+  const f=fixture(),pending=f.request(),caught=assert.rejects(pending,/INBOX_READ_CANCELLED/);
   f.window.dispatchEvent(new Event(type));await caught;
   assert.equal(f.requests[0][1].signal.aborted,true);
   await assert.rejects(f.request(),/INBOX_READ_CANCELLED/);
@@ -156,4 +156,32 @@ test('generated inbox local rows and remote metadata are independent, guarded by
  const begin=source.indexOf('let taleraInboxPanel=null,'),end=source.indexOf('const compactStorageLabels=',begin);
  assert.ok(begin>=0&&end>begin);
  await proveLocalInbox(source.slice(begin,end),assert);
+});
+
+test('optional inbox network deadline releases a view without accumulating retired native reads',async()=>{
+ const window=new EventTarget(),timers=new Map(),requests=[];let seq=0,epoch=1;
+ const context=vm.createContext({window,AbortController,JSON,Error,
+  inboxCurrent:(a,e)=>a==='synthetic-A'&&e===epoch,
+  setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},
+  clearTimeout:id=>timers.delete(id),
+  // Deliberately ignore abort, to prove the waiter and native ownership are separate.
+  fetch:(path,opts)=>new Promise(resolve=>requests.push({path,opts,resolve}))});
+ vm.runInContext(snippet+'\nglobalThis.call=taleraInboxRpc;',context);
+ const request=()=>context.call('synthetic-A',epoch,'/api/internal-share',{action:'list',direction:'in',after:null});
+ const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+ const fire=()=>{const pair=[...timers][0];assert.equal(pair[1].ms,15000);timers.delete(pair[0]);pair[1].fn()};
+ const a=request(),b=request(),aError=assert.rejects(a,/INBOX_READ_TIMEOUT/),bError=assert.rejects(b,/INBOX_READ_TIMEOUT/);
+ assert.equal(requests.length,1);fire();await Promise.all([aError,bError]);
+ assert.equal(requests[0].opts.signal.aborted,true);
+ await assert.rejects(request(),/INBOX_READ_TIMEOUT/);assert.equal(requests.length,1);
+ requests[0].resolve({ok:true,json:async()=>({ok:true,items:[{key:'late'}]})});await tick();
+ const retry=request();assert.equal(requests.length,2);
+ requests[1].resolve({ok:true,json:async()=>({ok:true,items:[]})});assert.equal((await retry).ok,true);
+ const late=request(),caught=assert.rejects(late,/INBOX_READ_CANCELLED/);
+ window.dispatchEvent(new Event('pagehide'));await caught;
+ assert.equal(requests[2].opts.signal.aborted,true);window.dispatchEvent(new Event('pageshow'));
+ await assert.rejects(request(),/INBOX_READ_CANCELLED/);assert.equal(requests.length,3);
+ requests[2].resolve({ok:true,json:async()=>({ok:true,items:[]})});await tick();
+ const fresh=request();requests[3].resolve({ok:true,json:async()=>({ok:true,items:[]})});assert.equal((await fresh).ok,true);
+ assert.equal(timers.size,0);
 });

@@ -535,7 +535,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    await page.locator('#cards [data-open]').click();
   }
   await page.locator(readySelector).first().waitFor({state:'attached',timeout:20000});
-  if(full)assert.equal(await page.locator(readySelector).count(),6,'Reopened full draft still has all six media');
+  if(full)assert.equal(await page.locator(readySelector).count(),skipLargeWebKitFixture?5:6,'Reopened full draft still has every imported media item');
  };
  const choose=async (value,compact=false,full=false)=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});

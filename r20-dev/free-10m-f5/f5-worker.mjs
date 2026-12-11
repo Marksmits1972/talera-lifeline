@@ -407,7 +407,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-mabKZQMSW++kV57P1fjchQA99FWMlUs7rrNVPtxga6w='",
+  "'sha256-tE9J8C6x6ybFmp7FoW86aLVV6X0BYvhOnWxNmlu/LuQ='",
   "'sha256-thPcxa+HXwwgRIUMZBxETFCFz9D8Z9PRzCjRmxgYIhg='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
@@ -531,7 +531,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-zrF93R6PWPkXyfSr3Lj+tjWOlj62tw2+50WFiRihZAU='",
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
-  "'sha256-18nNHsk8nGx7TQjC7ewpabHRv4XNt/qica8WXpH0aqs='",
+  "'sha256-Ai7OGdClEUYsqfU3bDMDt6/+h4vcPoA/oxE1+/V7lOw='",
   "'sha256-z2fx+weLHEVPTnAER/htkpROJjRjyGJAVf4jNe1yJ2c='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
@@ -550,7 +550,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-jLsDeeeuNR5ROnEm0NO5OAss3eh5ZU1qJsHkAbVq5Lw='",
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
-  "'sha256-QchUu0TkpoJAvlGXMVq9wRjgPVoZdogr3czVXSIPejQ='",
+  "'sha256-gf3u7QHnuDocFVE7C2+i9MdmpIqLXAwAYLPCvDI3+3A='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",

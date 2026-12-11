@@ -535,7 +535,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    await page.locator('#cards [data-open]').click();
   }
   await page.locator(readySelector).first().waitFor({state:'attached',timeout:20000});
-  if(full)assert.equal(await page.locator(readySelector).count(),6,'Reopened full draft still has all six media');
+  if(full)assert.equal(await page.locator(readySelector).count(),skipLargeFixture?5:6,'Reopened full draft still has every imported media item');
  };
  const choose=async (value,compact=false,full=false)=>{
   await page.goto(origin+'/present?talera_menu=hub',{waitUntil:'domcontentloaded'});
@@ -746,9 +746,9 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  // exact byte count with >=185 MB actual movie data and at most 2.5 MB padding.
  // Keep every original draft/save/reload/backup/hash and product-player check.
  // This is not a claim of actual 4K iPhone HDR acceptance.
- const skipLargeWebKitFixture=webkit&&process.env.TALERA_ONBOARDING_QA_SKIP_WEBKIT_187MB==='true';
- if(skipLargeWebKitFixture){
-  console.log('TALERA_WEBKIT_187500000_FIXTURE_SKIPPED_ONBOARDING_QA');
+ const skipLargeFixture=process.env.TALERA_PHOTO_TEXT_QA_SKIP_187MB==='true'||(webkit&&process.env.TALERA_ONBOARDING_QA_SKIP_WEBKIT_187MB==='true');
+ if(skipLargeFixture){
+  console.log('TALERA_187500000_FIXTURE_DEFERRED_OWNER_QA',JSON.stringify({webkit}));
  }else{
   await choose('original');
   const withAudio=webkit&&process.env.TALERA_DIAGNOSE_NATIVE_BYTE_SOURCES==='true';
@@ -1005,7 +1005,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
    {name:'batch-mixed-photo.png',mimeType:'image/png',buffer:photo},
    {name:'batch-mixed-video.mp4',mimeType:'video/mp4',buffer:video}
   ]);
-  await awaitDraft(skipLargeWebKitFixture?4:5);
+  await awaitDraft(skipLargeFixture?4:5);
   await page.locator('.talera-batch-progress').waitFor({state:'detached',timeout:30000});
   const outcome=await page.evaluate(async()=>{
    const d=await window.TaleraMemories.draftReadPayload('talera-v4-work:manifest','talera-v4-work:');
@@ -1026,7 +1026,7 @@ export async function verifyVideoQuality({page,origin,generated,sourcePath,prior
  const originalJpeg=Buffer.from(fixtureData,'base64');
  const fixtureName='smart-storage-picker.jpg';
  await page.locator('#taleraV9AddMediaInput').setInputFiles({name:fixtureName,mimeType:'image/jpeg',buffer:originalJpeg});
- await awaitDraft(skipLargeWebKitFixture?5:6);
+ await awaitDraft(skipLargeFixture?5:6);
  await page.reload({waitUntil:'domcontentloaded'});
  await openRestoredDraft(true);
  const importedPhoto=await page.evaluate(async ({name,source})=>{

@@ -56,7 +56,7 @@ assert.equal(fallbackBindings(bindingProbe.replace('"Voorbeeld"','""'),{'test.ke
 // Check explicit literal key references independently of the visible DOM.
 // Dynamic expressions and indirect calls are outside this narrow check.
 function explicitKeyReferences(script,master){
- const pattern=/\bwindow\.TaleraI18n(?:\?\.|\.)t\(\s*(['"])([\w.]+)\1/g;
+ const pattern=/\bwindow\.TaleraI18n(?:\?\.|\.)t\(\s*(['"])([\w.]+)\1\s*(?=[,)])/g;
  return [...script.matchAll(pattern)].map(m=>({key:m[2],known:Object.hasOwn(master,m[2]),line:script.slice(0,m.index).split('\n').length}));
 }
 assert.deepEqual(explicitKeyReferences("window.TaleraI18n.t('known.key');\nwindow.TaleraI18n?.t('new.unknown.key');\nwindow.TaleraI18n.t(variable)",{'known.key':''}).map(x=>[x.key,x.known]),[['known.key',true],['new.unknown.key',false]],'EXPLICIT_KEY_NEGATIVE_CONTROL_FAILED');
@@ -112,6 +112,34 @@ const tvPacks=JSON.parse(/^export const languageCatalog=Object\.freeze\((.+)\);$
 assert.ok(tvPacks?.nl,'AUDIT_TV_DUTCH_PACK_MISSING');
 const tvRefs=fragmentKeyReferences(tvBody,{namespace:'tv'},tvPacks.nl);
 externalInventory.push({file:'f5-tv-ui.mjs',keys:tvRefs.keys.length,unknown:tvRefs.unknown,unknownAliases:tvRefs.unknownAliases,literalCandidates:dynamicLiteralCandidates(tvBody,tvPacks.nl)});
+// Check composed key names in the existing characteristic selector, including
+// the conditional singular/plural branch. No source-text recognition.
+function topicReferences(body,master){
+ const keys=new Set(),unresolved=[];
+ for(const m of body.matchAll(/\btranslate\(([^,\n)]*)/g)){
+  const args=[...m[1].matchAll(/(['"])([\w]+)\1/g)].map(x=>x[2]);
+  if(!args.length)unresolved.push(m[1]);
+  for(const name of args)keys.add('core.topicSearch.'+name);
+ }
+ return {keys:[...keys],unknown:[...keys].filter(k=>!Object.hasOwn(master,k)),unresolved};
+}
+// The original tag editor is delimited by the same two function markers as
+// its approved build adapter. This does not inspect the rest of the editor,
+// the onboarding code or the embedded dirty video-quality code.
+function tagReferences(body,master){
+ const keys=new Set([...body.matchAll(/(['"])((?:core\.tell\.memoryFirst|tag)\.[\w.]+)\1/g)].map(m=>m[2]).filter(k=>!k.endsWith('.')));
+ const suffixes=/\bconst KEYS=\[([^\]]*)\]/.exec(body);
+ const canon=/\bconst CANONICAL=\[([^\]]*)\]/.exec(body);
+ assert.ok(suffixes&&canon,'AUDIT_TAG_CANONICAL_MAP_MISSING');
+ const names=[...suffixes[1].matchAll(/'([\w]+)'/g)].map(m=>m[1]);
+ assert.equal(names.length,[...canon[1].matchAll(/'[^']+'/g)].length,'AUDIT_TAG_CANONICAL_LENGTH');
+ assert.equal(new Set(names).size,names.length,'AUDIT_TAG_CANONICAL_DUPLICATE');
+ for(const name of names)keys.add('tag.name.'+name);
+ return {keys:[...keys],unknown:[...keys].filter(k=>!Object.hasOwn(master,k))};
+}
+assert.deepEqual(explicitKeyReferences("window.TaleraI18n.t('core.topicSearch.'+name)",{}),[],'PREFIX_IS_NOT_COMPLETE_KEY');
+assert.deepEqual(topicReferences("translate(count===0?'zero':count===1?'one':'newMissing',{count})",{'core.topicSearch.zero':'','core.topicSearch.one':''}).unknown,['core.topicSearch.newMissing']);
+assert.deepEqual(tagReferences("const CANONICAL=['A'];const KEYS=['missing'];set(el,'tag.newMissing')",{}).unknown,['tag.newMissing','tag.name.missing']);
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -126,12 +154,24 @@ try{
    const master=JSON.parse(packMatch[1]).nl;
    assert.ok(master&&typeof master==='object','AUDIT_DUTCH_PACK_MISSING '+route);
    const masterKeys=Object.keys(master);
-   const dynamicInventory=[],invalidFallbacks=[],explicitReferences=[];
+   const dynamicInventory=[],invalidFallbacks=[],explicitReferences=[],boundedInventories=[];
+   if(route==='/tell'){
+    const begin='function setupV20Tags(g,details){',end='}function setupV10(';
+    assert.equal(source.split(begin).length,2,'AUDIT_TAG_START_DRIFT '+variant);
+    const start=source.indexOf(begin),finish=source.indexOf(end,start);
+    assert.ok(finish>start,'AUDIT_TAG_END_DRIFT '+variant);
+    const body=source.slice(start,finish+1),refs=tagReferences(body,master);
+    boundedInventories.push({name:'tag-editor',keys:refs.keys.length,unknown:refs.unknown,unresolved:[],literalCandidates:dynamicLiteralCandidates(body,master)});
+   }
    if(route!=='/tell'){
     for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
      const [,attrs,body]=match;
      if(/\bsrc\s*=|talera-v23-i18n|onboarding|video-quality/i.test(attrs)||/\btaleraVideoQualitySection\b|\btaleraOnboarding\b/.test(body))continue;
      const scriptId=/\bid\s*=\s*['"]([^'"]+)['"]/i.exec(attrs)?.[1]??null;
+     if(scriptId==='talera-characteristic-search-script'){
+      const refs=topicReferences(body,master);
+      boundedInventories.push({name:'characteristic-search',keys:refs.keys.length,unknown:refs.unknown,unresolved:refs.unresolved,literalCandidates:dynamicLiteralCandidates(body,master)});
+     }
      for(const reference of explicitKeyReferences(body,master))explicitReferences.push({scriptIndex,scriptId,...reference});
      for(const binding of fallbackBindings(body,master))if(!binding.valid)invalidFallbacks.push({scriptIndex,scriptId,...binding});
      for(const candidate of dynamicLiteralCandidates(body,master))dynamicInventory.push({scriptIndex,scriptId,...candidate});
@@ -215,10 +255,10 @@ try{
      assert.equal(storyGripProbe.results.length,5,'AUDIT_STORY_GRIP_LANGUAGE_COUNT');
      for(const row of storyGripProbe.results)assert.equal(row.actual,row.expected,'AUDIT_STORY_GRIP_LANGUAGE '+row.lang);
     }
-    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,invalidFallbacks,explicitReferenceCount:explicitReferences.length,unknownExplicitReferences:explicitReferences.filter(x=>!x.known),strictUnknownExplicitReferences:explicitReferences.filter(x=>!x.known&&strictDynamicScripts.has(x.scriptId)),strictDynamicFindings:dynamicInventory.filter(x=>strictDynamicScripts.has(x.scriptId)&&x.classification!=='bound-master-fallback'),storyGripProbe});
+    results.push({route,variant,...inventory,negativeControlPassed:true,dynamicSourceInventory:route==='/tell'?null:dynamicInventory,invalidFallbacks,boundedInventories,explicitReferenceCount:explicitReferences.length,unknownExplicitReferences:explicitReferences.filter(x=>!x.known),strictUnknownExplicitReferences:explicitReferences.filter(x=>!x.known&&strictDynamicScripts.has(x.scriptId)),strictDynamicFindings:dynamicInventory.filter(x=>strictDynamicScripts.has(x.scriptId)&&x.classification!=='bound-master-fallback'),storyGripProbe});
    }finally{await page.close()}
   }
  }
 }finally{await browser.close()}
 console.log(JSON.stringify({scope:'Strict static DOM and compiled Dutch key membership; supplementary literal dynamic source candidates for /mijn-leven and /present only; no dynamic app scenario coverage',dynamicSourceNegativeControlPassed:true,dynamicCandidatesAreUnreviewed:true,externalInventory,results},null,2));
-if(process.argv.includes('--strict')&&(externalInventory.some(row=>row.unknown.length||row.unknownAliases.length)||results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length||row.strictUnknownExplicitReferences.length)))process.exitCode=1;
+if(process.argv.includes('--strict')&&(externalInventory.some(row=>row.unknown.length||row.unknownAliases.length||row.literalCandidates.some(x=>!(row.file==='f5-tv-ui.mjs'&&x.text==='TALERA'&&x.statement.includes("frame.title='TALERA'"))))||results.some(row=>row.unknown.length||row.unbound.length||row.duplicateKeys.length||row.invalidFallbacks.length||row.strictDynamicFindings.length||row.unknownExplicitReferences.length||row.boundedInventories.some(x=>x.unknown.length||x.unresolved.length||x.literalCandidates.length))))process.exitCode=1;

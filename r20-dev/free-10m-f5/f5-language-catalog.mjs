@@ -1679,7 +1679,20 @@ export const languageCatalog=Object.freeze({
   "share.api.manifestJson": "Ongeldig deeloverzicht",
   "share.api.manifestIncomplete": "De volledige herinnering is nog niet veilig overgebracht",
   "share.api.revokeMethod": "Methode niet toegestaan",
-  "share.api.routeMissing": "Niet gevonden"
+  "share.api.routeMissing": "Niet gevonden",
+  "account.profile.method": "Methode niet toegestaan",
+  "account.profile.origin": "Ongeldige herkomst",
+  "account.discovery.unavailable": "Vindbaarheid is nog niet beschikbaar in deze Free-test",
+  "account.socialLists.method": "Methode niet toegestaan",
+  "account.socialLists.recipientFallback": "een gebruiker",
+  "account.revokeShare.method": "Methode niet toegestaan",
+  "account.revokeShare.origin": "Ongeldige herkomst",
+  "account.revokeShare.owner": "Deze deellink is niet van dit account",
+  "account.revokeGrant.method": "Methode niet toegestaan",
+  "account.revokeGrant.origin": "Ongeldige herkomst",
+  "account.revokeGrant.recipient": "Ongeldige ontvanger",
+  "account.revokeGrant.owner": "Deze herinnering hoort niet bij dit account",
+  "account.revokeGrant.size": "Aanvraag te groot"
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3359,7 +3372,20 @@ export const languageCatalog=Object.freeze({
   "share.api.manifestJson": "Invalid share manifest",
   "share.api.manifestIncomplete": "The full memory has not yet been transferred securely",
   "share.api.revokeMethod": "Method not allowed",
-  "share.api.routeMissing": "Not found"
+  "share.api.routeMissing": "Not found",
+  "account.profile.method": "Method not allowed",
+  "account.profile.origin": "Invalid origin",
+  "account.discovery.unavailable": "Discoverability is not yet available in this Free test",
+  "account.socialLists.method": "Method not allowed",
+  "account.socialLists.recipientFallback": "a user",
+  "account.revokeShare.method": "Method not allowed",
+  "account.revokeShare.origin": "Invalid origin",
+  "account.revokeShare.owner": "This share link does not belong to this account",
+  "account.revokeGrant.method": "Method not allowed",
+  "account.revokeGrant.origin": "Invalid origin",
+  "account.revokeGrant.recipient": "Invalid recipient",
+  "account.revokeGrant.owner": "This memory does not belong to this account",
+  "account.revokeGrant.size": "Request too large"
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -5039,7 +5065,20 @@ export const languageCatalog=Object.freeze({
   "share.api.manifestJson": "Ungültige Freigabeübersicht",
   "share.api.manifestIncomplete": "Die vollständige Erinnerung wurde noch nicht sicher übertragen",
   "share.api.revokeMethod": "Methode nicht erlaubt",
-  "share.api.routeMissing": "Nicht gefunden"
+  "share.api.routeMissing": "Nicht gefunden",
+  "account.profile.method": "Methode nicht erlaubt",
+  "account.profile.origin": "Ungültiger Ursprung",
+  "account.discovery.unavailable": "Auffindbarkeit ist in diesem Free-Test noch nicht verfügbar",
+  "account.socialLists.method": "Methode nicht erlaubt",
+  "account.socialLists.recipientFallback": "ein Benutzer",
+  "account.revokeShare.method": "Methode nicht erlaubt",
+  "account.revokeShare.origin": "Ungültiger Ursprung",
+  "account.revokeShare.owner": "Dieser Freigabelink gehört nicht zu diesem Konto",
+  "account.revokeGrant.method": "Methode nicht erlaubt",
+  "account.revokeGrant.origin": "Ungültiger Ursprung",
+  "account.revokeGrant.recipient": "Ungültiger Empfänger",
+  "account.revokeGrant.owner": "Diese Erinnerung gehört nicht zu diesem Konto",
+  "account.revokeGrant.size": "Anfrage zu groß"
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -6719,7 +6758,20 @@ export const languageCatalog=Object.freeze({
   "share.api.manifestJson": "Manifeste de partage invalide",
   "share.api.manifestIncomplete": "Le souvenir complet n’a pas encore été transféré de manière sécurisée",
   "share.api.revokeMethod": "Méthode non autorisée",
-  "share.api.routeMissing": "Introuvable"
+  "share.api.routeMissing": "Introuvable",
+  "account.profile.method": "Méthode non autorisée",
+  "account.profile.origin": "Origine invalide",
+  "account.discovery.unavailable": "La visibilité n’est pas encore disponible dans ce test Free",
+  "account.socialLists.method": "Méthode non autorisée",
+  "account.socialLists.recipientFallback": "un utilisateur",
+  "account.revokeShare.method": "Méthode non autorisée",
+  "account.revokeShare.origin": "Origine invalide",
+  "account.revokeShare.owner": "Ce lien de partage n’appartient pas à ce compte",
+  "account.revokeGrant.method": "Méthode non autorisée",
+  "account.revokeGrant.origin": "Origine invalide",
+  "account.revokeGrant.recipient": "Destinataire invalide",
+  "account.revokeGrant.owner": "Ce souvenir n’appartient pas à ce compte",
+  "account.revokeGrant.size": "Requête trop volumineuse"
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8399,6 +8451,19 @@ export const languageCatalog=Object.freeze({
   "share.api.manifestJson": "Manifiesto de contenido compartido no válido",
   "share.api.manifestIncomplete": "El recuerdo completo aún no se ha transferido de forma segura",
   "share.api.revokeMethod": "Método no permitido",
-  "share.api.routeMissing": "No encontrado"
+  "share.api.routeMissing": "No encontrado",
+  "account.profile.method": "Método no permitido",
+  "account.profile.origin": "Origen no válido",
+  "account.discovery.unavailable": "La visibilidad aún no está disponible en esta prueba Free",
+  "account.socialLists.method": "Método no permitido",
+  "account.socialLists.recipientFallback": "un usuario",
+  "account.revokeShare.method": "Método no permitido",
+  "account.revokeShare.origin": "Origen no válido",
+  "account.revokeShare.owner": "Este enlace no pertenece a esta cuenta",
+  "account.revokeGrant.method": "Método no permitido",
+  "account.revokeGrant.origin": "Origen no válido",
+  "account.revokeGrant.recipient": "Destinatario no válido",
+  "account.revokeGrant.owner": "Este recuerdo no pertenece a esta cuenta",
+  "account.revokeGrant.size": "Solicitud demasiado grande"
  }
 });

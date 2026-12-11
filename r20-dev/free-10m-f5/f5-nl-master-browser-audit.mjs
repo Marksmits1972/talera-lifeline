@@ -22,7 +22,7 @@ try{
     await page.route('**/*',r=>r.abort());
     await page.setContent(html,{waitUntil:'domcontentloaded'});
     await page.addScriptTag({content:engine});
-    const inventory=await page.evaluate(()=>{
+    const scan=()=>page.evaluate(()=>{
      const api=window.TaleraI18n;
      api.setLanguage('nl');
      const bindings=[];
@@ -59,7 +59,23 @@ try{
      for(const binding of bindings){const list=byKey.get(binding.key)||[];list.push(binding);byKey.set(binding.key,list)}
      return {count:bindings.length,unknown:bindings.filter(b=>!b.known),unbound,ignored,duplicateKeys:[...byKey].filter(([,list])=>list.length>1).map(([key,list])=>({key,count:list.length}))};
     });
-    results.push({route,variant,...inventory});
+    const inventory=await scan();
+    // Negative control: verify the same audit detects new literal text, an
+    // unregistered code and a duplicate code without changing real app files.
+    await page.evaluate(()=>{
+     const fixture=document.createElement('section');
+     fixture.id='talera-audit-negative-control';
+     fixture.innerHTML='<button id="audit-new-literal">Nieuwe nog niet geregistreerde functie</button><input id="audit-new-attribute" placeholder="Onbekend nieuw invoerveld"><button id="audit-unknown-code" data-i18n="audit.fixture.unregistered">Onbekende locatie</button><button data-i18n="common.back">Terug</button><button data-i18n="common.back">Terug</button>';
+     document.body.append(fixture);
+    });
+    try{
+     const fault=await scan();
+     assert.ok(fault.unbound.some(x=>x.location==='#audit-new-literal'&&x.kind==='text'),'AUDIT_MISSED_NEW_LITERAL '+route);
+     assert.ok(fault.unbound.some(x=>x.location==='#audit-new-attribute'&&x.kind==='placeholder'),'AUDIT_MISSED_NEW_ATTRIBUTE '+route);
+     assert.ok(fault.unknown.some(x=>x.key==='audit.fixture.unregistered'),'AUDIT_MISSED_UNKNOWN_KEY '+route);
+     assert.ok(fault.duplicateKeys.some(x=>x.key==='common.back'),'AUDIT_MISSED_DUPLICATE_KEY '+route);
+    }finally{await page.evaluate(()=>document.getElementById('talera-audit-negative-control').remove())}
+    results.push({route,variant,...inventory,negativeControlPassed:true});
    }finally{await page.close()}
   }
  }

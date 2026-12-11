@@ -121,6 +121,13 @@ async function checkDutchOnboarding(browser){
   const step=n=>page.locator('[data-onboarding-step="'+n+'"]');
   await step(1).locator('input[name="givenName"]').fill('Fictieve tester');
   await step(1).locator('button[type="submit"]').click();
+  await step(2).locator('[name="password"]').fill(users[0].password);
+  await page.reload();
+  await page.waitForFunction(()=>document.documentElement.dataset.taleraAuth==='signed-out');
+  await menu(page);
+  await view(page,'account');
+  await view(page,'register');
+  assert.equal(await step(2).locator('[name="password"]').inputValue(),'');
   await step(2).locator('[name="username"]').fill('f5nl'+testKey);
   await step(2).locator('[name="email"]').fill('f5nl-'+testKey+'@example.invalid');
   await step(2).locator('[name="password"]').fill(users[0].password);

@@ -19,6 +19,7 @@ style.textContent+=
  '#talera-more-menu[data-onboarding-view] .switch input{flex:0 0 auto}'+
  '@media(max-width:600px){#talera-more-menu[data-onboarding-view] .panel{height:100dvh;border-radius:0;padding-top:env(safe-area-inset-top)}}';
 const onboardingResume='talera-onboarding-resume-v1';
+const onboardingEntry='talera-onboarding-entry-v1';
 const onboardingDutch=()=>String(window.TaleraI18n?.language||'').split('-')[0]==='nl';
 let onboardingStep=1,onboardingName='',onboardingAccount=null,onboardingFinished=false,onboardingBusy=false;
 function clearOnboardingInput(){
@@ -27,6 +28,12 @@ function clearOnboardingInput(){
 }
 function showOnboarding(step){
  onboardingStep=step;
+ // Resume at the account form when credentials were lost on reload.
+ // The welcome name and all account fields stay in browser memory only.
+ try{
+  if(step===1)sessionStorage.removeItem(onboardingEntry);
+  else if(step<4)sessionStorage.setItem(onboardingEntry,'account');
+ }catch{}
  state.notice='';
  state.error=false;
  if(state.view!=='onboarding')open('onboarding');
@@ -52,7 +59,9 @@ shell.addEventListener('click',event=>{
   event.preventDefault();
   clearOnboardingInput();
   onboardingFinished=false;
-  showOnboarding(1);
+  let started;
+  try{started=sessionStorage.getItem(onboardingEntry)==='account'}catch{}
+  showOnboarding(started?2:1);
   return;
  }
  if(state.view!=='onboarding')return;
@@ -109,6 +118,7 @@ shell.addEventListener('submit',async event=>{
    });
    if(!result.account?.id)throw Error('ONBOARDING_ACCOUNT_UNVERIFIED');
    sessionStorage.setItem(onboardingResume,result.account.id);
+   sessionStorage.removeItem(onboardingEntry);
    location.reload();
   }catch{
    showOnboarding(2);

@@ -183,6 +183,100 @@ async function load(page,id,count){
     return m?.storyId===id&&!m._photoLoading&&m._zeroFrames?.length===count;
   },[id,count],{timeout:20000});
 }
+// Real same-origin editor and reading sheet, with disposable synthetic stories.
+// No calls to either playback motor from the writing UI.
+async function verifyPhotoTextEntry(context){
+ const page=await context.newPage();
+ const general='Algemene herinnering. '.repeat(35).trim();
+ const first='Tekst bij foto één.',second='Tekst bij foto twee.',changed='Gewijzigde tekst bij foto één.';
+ let id;
+ const read=()=>page.evaluate(async id=>{
+  const row=await window.TaleraMemories.get(id);
+  return {text:row.text,items:row.items.map(i=>({key:i.key,kind:i.kind,photoText:i.photoText??''})),
+    originals:await Promise.all(row.items.map(async i=>Array.from(new Uint8Array(await (await window.TaleraMemories.blob(i.key)).arrayBuffer()))))};
+ },id);
+ try{
+  await page.goto(origin+'/tell',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>!!window.TaleraMemories?.save);
+  id=await page.evaluate(async general=>{
+   const files=[];
+   for(const color of ['#e34242','#27a94a']){
+    const c=document.createElement('canvas');c.width=c.height=64;
+    c.getContext('2d').fillStyle=color;c.getContext('2d').fillRect(0,0,64,64);
+    files.push(new File([await new Promise(ok=>c.toBlob(ok,'image/png'))],color+'.png',{type:'image/png'}));
+   }
+   return (await window.TaleraMemories.save({title:'',date:'1986-03-14',time:'12:00:00',text:general},files)).id;
+  },general);
+  const original=await read();
+  await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
+  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+  const pens=page.locator('.talera-photo-text-pen');
+  assert.equal(await pens.count(),2,'One separate writing pen for each original photo');
+  const controls=await page.evaluate(()=>{
+   const grid=document.querySelector('.talera-work-tiles .tiles');
+   return [...grid.querySelectorAll(':scope > .tile[data-id]')].map((tile,i)=>{
+    const pen=[...grid.querySelectorAll(':scope > .talera-photo-text-pen')].find(p=>p.dataset.photoId===tile.dataset.id);
+    const remove=grid.querySelectorAll(':scope > .talera-v9-remove-media')[i];
+    const rect=n=>n.getBoundingClientRect();
+    const t=rect(tile),p=rect(pen),x=rect(remove);
+    return {pen:!!pen,remove:!!remove,left:p.left<t.left+t.width/2,right:x.right>t.left+t.width/2,top:p.top<t.top+t.height/2&&x.top<t.top+t.height/2};
+   });
+  });
+  assert.equal(controls.length,2);
+  assert.ok(controls.every(x=>x.pen&&x.remove&&x.left&&x.right&&x.top),JSON.stringify(controls));
+  for(const [index,value] of [first,second].entries()){
+   await pens.nth(index).click();
+   const panel=page.locator('.talera-photo-text-panel');
+   await panel.locator('textarea').fill(value);
+   await panel.locator('button').click();
+   await panel.waitFor({state:'detached'});
+  }
+  await page.locator('#publish').click();
+  await page.waitForURL(url=>url.pathname==='/mijn-leven'&&url.searchParams.get('published')===id,{timeout:25000});
+  await page.waitForFunction(()=>!!window.TaleraMemories?.get);
+  const afterEdit=await read();
+  assert.equal(afterEdit.text,original.text);
+  assert.deepEqual(afterEdit.items.map(i=>i.key),original.items.map(i=>i.key));
+  assert.deepEqual(afterEdit.originals,original.originals);
+  assert.deepEqual(afterEdit.items.map(i=>i.photoText),[first,second]);
+
+  await load(page,id,2);
+  await page.waitForFunction(()=>!document.documentElement.classList.contains('talera-direct-memory-entering'));
+  const grip=page.locator('#talera-f5-story-grip');
+  await grip.press('ArrowUp');
+  await grip.press('ArrowUp');
+  const caption=page.locator('#talera-present-photo-text .talera-present-photo-caption');
+  const pen=page.locator('#talera-present-photo-text .talera-present-photo-pen');
+  await page.waitForFunction(value=>{
+   const c=document.querySelector('#talera-present-photo-text .talera-present-photo-caption');
+   return c&&!c.hidden&&c.textContent===value&&c.getBoundingClientRect().height>0;
+  },first,{timeout:6000});
+  assert.equal(await caption.textContent(),first);
+  const order=await page.evaluate(()=>{
+   const section=document.getElementById('talera-present-photo-text'),story=document.getElementById('memoryStory'),caption=section.querySelector('.talera-present-photo-caption');
+   return {before:!!(section.compareDocumentPosition(story)&Node.DOCUMENT_POSITION_FOLLOWING),
+    gap:parseFloat(getComputedStyle(section).marginBottom),photo:caption.textContent,story:story.textContent};
+  });
+  assert.ok(order.before&&order.gap>0&&order.story.includes('Algemene herinnering.'),JSON.stringify(order));
+  await pen.click();
+  const form=page.locator('.talera-present-photo-form');
+  assert.equal(await form.locator('textarea').inputValue(),first);
+  await form.locator('textarea').fill(changed);
+  await form.locator('button').first().click();
+  await form.waitFor({state:'hidden',timeout:10000});
+  const afterSheet=await read();
+  assert.equal(afterSheet.text,original.text);
+  assert.deepEqual(afterSheet.items.map(i=>i.key),original.items.map(i=>i.key));
+  assert.deepEqual(afterSheet.originals,original.originals);
+  assert.deepEqual(afterSheet.items.map(i=>i.photoText),[changed,second]);
+  await page.goto(origin+'/tell?edit='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
+  await page.locator('#publish').waitFor({state:'visible',timeout:20000});
+  await page.locator('.talera-photo-text-pen').first().click();
+  assert.equal(await page.locator('.talera-photo-text-panel textarea').inputValue(),changed);
+  console.log('TALERA_PHOTO_TEXT_BOTH_EXISTING_ENTRY_POINTS_PASS',JSON.stringify({samePhotoIds:true,sameOriginalBytes:true,mainStoryPreserved:true,photoTextFirst:true,physicalIphoneAccepted:false}));
+ }finally{await page.close()}
+}
+
 backupRegression: try{
   await start();
   const suffix=Date.now().toString(36);
@@ -214,6 +308,9 @@ backupRegression: try{
     path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  // Exercise the new writing-only contract in the existing Chromium/WebKit runs.
+  if(!exactNativeVideoOnly&&(tvOnly||!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1')||webkitPickerOnly))
+    await verifyPhotoTextEntry(ctx);
   // TV regression uses this SAME packaged origin and browser, with isolated
   // disposable browser contexts. It never deploys nor changes the owner DB.
   if(process.env.TALERA_TV_ONLY==='1'||(!webkitPickerOnly&&!Object.keys(process.env).some(k=>/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1'))){

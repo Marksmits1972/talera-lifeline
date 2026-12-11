@@ -140,6 +140,72 @@ function tagReferences(body,master){
 assert.deepEqual(explicitKeyReferences("window.TaleraI18n.t('core.topicSearch.'+name)",{}),[],'PREFIX_IS_NOT_COMPLETE_KEY');
 assert.deepEqual(topicReferences("translate(count===0?'zero':count===1?'one':'newMissing',{count})",{'core.topicSearch.zero':'','core.topicSearch.one':''}).unknown,['core.topicSearch.newMissing']);
 assert.deepEqual(tagReferences("const CANONICAL=['A'];const KEYS=['missing'];set(el,'tag.newMissing')",{}).unknown,['tag.newMissing','tag.name.missing']);
+// Deliberately bounded checks of the active editor entry and story action
+// helpers. The adjacent media-quality code is not inspected.
+// Read a single call's argument expressions, keeping commas inside brackets
+// and strings intact. Unsupported expressions remain findings, not waivers.
+function callArguments(source,start){
+ const args=[];let from=start,depth=0,quote='',escaped=false;
+ for(let i=start;i<source.length;i++){
+  const c=source[i];
+  if(quote){
+   if(escaped){escaped=false;continue}
+   if(c==='\\'){escaped=true;continue}
+   if(c===quote)quote='';
+   continue;
+  }
+  if(c==='"'||c==="'"||c.charCodeAt(0)===96){quote=c;continue}
+  if(c==='('||c==='['||c==='{')depth++;
+  else if(c===')'||c===']'||c==='}'){
+   if(!depth&&c===')'){args.push(source.slice(from,i).trim());return args}
+   depth--;
+  }else if(c===','&&!depth){args.push(source.slice(from,i).trim());from=i+1}
+ }
+ throw Error('AUDIT_CALL_ARGUMENT_BOUNDARY');
+}
+function editorActionReferences(body,master){
+ const keys=new Set(),unresolved=[];
+ const prefix='core.tell.memoryFirst.';
+ const add=expr=>{
+  const options=[...expr.matchAll(/(['"])([\w.]+)\1/g)].map(m=>m[2]);
+  if(!options.length)unresolved.push(expr);
+  for(const key of options)keys.add(key.startsWith(prefix)?key:prefix+key);
+ };
+ for(const m of body.matchAll(/\btr\(/g))add(callArguments(body,m.index+m[0].length)[1]||'');
+ for(const m of body.matchAll(/\bwindow\.TaleraI18n\.(setTextAttribute|setText)\(/g)){
+  const args=callArguments(body,m.index+m[0].length);
+  const expr=args[m[1]==='setTextAttribute'?2:1]||'';
+  if(expr==="'core.tell.memoryFirst.'+key"){
+   // Verified forwarding helper: each call to tr() is scanned above.
+   continue;
+  }
+  if(expr.includes("'core.tell.memoryFirst.'+"))add(expr.replace("'core.tell.memoryFirst.'+",''));
+  else if(/^(['"])core\.tell\.memoryFirst\.[\w.]+\1$/.test(expr))add(expr);
+  else unresolved.push(expr);
+ }
+ return {keys:[...keys],unknown:[...keys].filter(k=>!Object.hasOwn(master,k)),unresolved};
+}
+function activeEditorFragments(source){
+ const marker='function startView(){main.innerHTML=';
+ assert.equal(source.split(marker).length,2,'AUDIT_ACTIVE_START_DRIFT');
+ const from=source.indexOf(marker)+marker.length;
+ const match=/^"(?:\\.|[^"\\])*"/.exec(source.slice(from));
+ assert.ok(match,'AUDIT_START_MARKUP_LITERAL_MISSING');
+ const startMarkup=JSON.parse(match[0]);
+ assert.ok(startMarkup.includes('class="talera-memory-start"'),'AUDIT_START_MARKUP_WRONG');
+ const after=source.slice(from+match[0].length,from+match[0].length+300);
+ assert.ok(after.startsWith(';taleraMemoryTranslate(main);'),'AUDIT_START_TRANSLATION_MISSING');
+ const begin='function taleraMemoryRefresh(g){',end='taleraMemoryDockListen();taleraMemoryDockSync();';
+ assert.equal(source.split(begin).length,2,'AUDIT_ACTIVE_EDITOR_START_DRIFT');
+ const a=source.indexOf(begin),b=source.indexOf(end,a);
+ assert.ok(b>a,'AUDIT_ACTIVE_EDITOR_END_DRIFT');
+ const body=source.slice(a,b+end.length);
+ const hero=/hero\.innerHTML='([^'\r\n]*)'/.exec(body);
+ assert.ok(hero,'AUDIT_HERO_MARKUP_MISSING');
+ return {body,templates:[{name:'memory-entry',markup:startMarkup},{name:'memory-hero',markup:hero[1]}]};
+}
+assert.deepEqual(callArguments("fn(a,hasVoice?'one':g.text?.trim()?'two':'three',{n:1,m:2});",3),['a',"hasVoice?'one':g.text?.trim()?'two':'three'",'{n:1,m:2}']);
+assert.deepEqual(editorActionReferences("tr(write,g.text?.trim()?'written':'newMissing');",{'core.tell.memoryFirst.written':''}).unknown,['core.tell.memoryFirst.newMissing']);
 const results=[];
 const browser=await chromium.launch({headless:true,...(process.env.TALERA_AUDIT_CHROMIUM?{executablePath:process.env.TALERA_AUDIT_CHROMIUM}:{})});
 try{
@@ -155,6 +221,7 @@ try{
    assert.ok(master&&typeof master==='object','AUDIT_DUTCH_PACK_MISSING '+route);
    const masterKeys=Object.keys(master);
    const dynamicInventory=[],invalidFallbacks=[],explicitReferences=[],boundedInventories=[];
+   let editorTemplates=[];
    if(route==='/tell'){
     const begin='function setupV20Tags(g,details){',end='}function setupV10(';
     assert.equal(source.split(begin).length,2,'AUDIT_TAG_START_DRIFT '+variant);
@@ -162,6 +229,9 @@ try{
     assert.ok(finish>start,'AUDIT_TAG_END_DRIFT '+variant);
     const body=source.slice(start,finish+1),refs=tagReferences(body,master);
     boundedInventories.push({name:'tag-editor',keys:refs.keys.length,unknown:refs.unknown,unresolved:[],literalCandidates:dynamicLiteralCandidates(body,master)});
+    const active=activeEditorFragments(source),actions=editorActionReferences(active.body,master);
+    editorTemplates=active.templates;
+    boundedInventories.push({name:'active-memory-editor-actions',keys:actions.keys.length,unknown:actions.unknown,unresolved:actions.unresolved,literalCandidates:dynamicLiteralCandidates(active.body,master)});
    }
    if(route!=='/tell'){
     for(const [scriptIndex,match] of [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].entries()){
@@ -222,6 +292,35 @@ try{
      return {count:bindings.length,unknown:bindings.filter(b=>!b.known),unbound,ignored,duplicateKeys:[...byKey].filter(([,list])=>list.length>1).map(([key,list])=>({key,count:list.length}))};
     },masterKeys);
     const inventory=await scan();
+    if(editorTemplates.length){
+     // Parse the exact generated dynamic templates without running handlers or
+     // inserting anything into the live app. An independent literal scan
+     // detects previously unknown UI copy, including accessibility attributes.
+     const checked=await page.evaluate(({templates,masterKeys})=>{
+      const known=new Set(masterKeys),results=[];
+      for(const {name,markup} of templates){
+       const template=document.createElement('template');template.innerHTML=markup;
+       const unknown=[],literalCandidates=[],keys=[];
+       for(const el of template.content.querySelectorAll('*')){
+        const suffix=el.getAttribute('data-memory-text');
+        if(suffix!==null){
+         const key='core.tell.memoryFirst.'+suffix;keys.push(key);
+         if(!known.has(key))unknown.push(key);
+        }
+        for(const node of el.childNodes)if(node.nodeType===3&&/\p{L}/u.test(node.nodeValue)&&suffix===null)literalCandidates.push({kind:'text',text:node.nodeValue.trim()});
+        for(const attr of ['aria-label','placeholder','title','alt']){
+         const value=el.getAttribute(attr);if(value&&/\p{L}/u.test(value)&&!el.hasAttribute('data-i18n-'+attr))literalCandidates.push({kind:attr,text:value});
+        }
+       }
+       results.push({name,keys:keys.length,unknown,unresolved:keys.filter((k,i)=>keys.indexOf(k)!==i),literalCandidates});
+      }
+      return results;
+     },{templates:[...editorTemplates,{name:'negative-control',markup:'<button data-memory-text="unregisteredProbe"></button><label>Nieuwe onbekende tekst</label><input placeholder="Nieuwe invoertekst">'}],masterKeys});
+     const probe=checked.pop();
+     assert.deepEqual(probe.unknown,['core.tell.memoryFirst.unregisteredProbe'],'EDITOR_TEMPLATE_UNKNOWN_PROBE');
+     assert.equal(probe.literalCandidates.length,2,'EDITOR_TEMPLATE_LITERAL_PROBE');
+     boundedInventories.push(...checked);
+    }
     // Negative control: verify the same audit detects new literal text, an
     // unregistered code and a duplicate code without changing real app files.
     await page.evaluate(()=>{

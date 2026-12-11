@@ -182,6 +182,65 @@ const ordinaryVideo={id:'active-video',_taleraLocal:true,_photoLoading:true,_zer
 hydrationApi.switchTo(ordinaryVideo);await hydrationApi.hydrate(ordinaryVideo);
 assert.equal(ordinaryVideo._zeroFrames[0].url,null);
 assert.equal(control.covers,0,'Do not start a competing hidden decoder for the active ordinary original');
+
+// A27: exact generated owner narration with first photo and later cached
+// video stills. Neither a never-returning still nor a stale result owns play.
+const a27Adoption=slice(present,' window.__taleraAdoptPlayedCover=',' function f5ScheduleWarm(){');
+const a27Activate=slice(present,' function activate(memory){',' // The RH19 photo gesture picker');
+function laterPosterFixture(guest=false){
+ const control={current:null,requests:[],writes:[],starts:[],revoked:[],covers:0};
+ const window={TaleraGuestOneMemory:guest,__taleraOrdinaryActivate:m=>control.starts.push(m.id)};
+ const loaded=new Map(),pending=new Map(),document={hidden:false};let api;
+ const runtime={currentMemory:()=>control.current,settlePhoto(){},writeMemory:m=>{control.writes.push(m.id);api.activate(m)}};
+ const presentationLibrary={displayUrl:async key=>control.missingPhoto?null:'blob:'+key,blob:key=>{
+  if(key.endsWith(':phone-v1'))return new Promise(resolve=>control.requests.push({key,resolve}));
+  return Promise.resolve(new Blob(['voice'],{type:'audio/mp4'}));
+ }};
+ const context={window,document,loaded,pending,runtime,presentationLibrary,store:{displayUrl(){}},
+  URL:{createObjectURL:blob=>'blob:'+blob.type+':'+blob.size,revokeObjectURL:u=>control.revoked.push(u)},
+  f5PresentationClosed:false,warmFirstPhoto:async()=>{},placeholder:'placeholder',videoPoster:'poster',
+  f5TouchFrames(){},taleraClosedMakeCover(){control.covers++},f5CancelObsoletePosterWork(){},
+  taleraIndependentNarrator:{stop(){}},disposePresentation(){},activeId:null,present:m=>control.starts.push(m.id)};
+ api=new Function(...Object.keys(context),hydrationHelpers+a27Adoption+hydration+a27Activate+
+  ';return {activate,close:()=>{f5PresentationClosed=true;f5DeferredPosterNext=null}};')(...Object.values(context));
+ const memory=(id,extra={})=>({id,_taleraLocal:true,_photoLoading:true,
+  _zeroItems:[{key:id+':photo',kind:'photo'},{key:id+':v1',kind:'video'},{key:id+':v2',kind:'video'},{key:id+':voice',kind:'audio'}],
+  _taleraFirstWarm:{key:id+':photo',url:'blob:'+id+':photo'},
+  _taleraNarrationCues:[{index:0,t:0,mediaId:id+':photo'},{index:1,t:3000,mediaId:id+':v1'}],...extra});
+ return {control,api,memory,select:m=>{control.current=m;api.activate(m)}};
+}
+const a27Tick=()=>new Promise(r=>setImmediate(r));
+{
+ const f=laterPosterFixture(),m=f.memory('a');f.select(m);await a27Tick();
+ assert.equal(m._photoLoading,false);assert.ok(f.control.starts.includes('a'),'later still cannot hold the narrator start');
+ assert.deepEqual(m._zeroFrames.map(x=>x.key),['a:photo','a:v1','a:v2']);
+ assert.deepEqual(f.control.requests.map(x=>x.key),['a:v1:phone-v1']);assert.equal(f.control.covers,0);
+ const starts=f.control.starts.length;
+ f.control.requests[0].resolve(new Blob(['still'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(m._zeroFrames[1].url,'blob:image/jpeg:5');assert.equal(m.photos[1],'blob:image/jpeg:5');
+ assert.equal(f.control.requests[1].key,'a:v2:phone-v1');f.control.requests[1].resolve(null);await a27Tick();
+ assert.equal(f.control.starts.length,starts,'late thumbnail must not restart narration');
+}
+{
+ const f=laterPosterFixture(),a=f.memory('a'),b=f.memory('b');f.select(a);await a27Tick();f.select(b);await a27Tick();
+ assert.ok(f.control.starts.includes('b'));assert.equal(b._photoLoading,false);
+ assert.equal(f.control.requests.length,1,'one optional read, even across a story switch');
+ f.control.requests[0].resolve(new Blob(['old'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(a._zeroFrames[1].url,null);assert.equal(f.control.requests[1].key,'b:v1:phone-v1');
+ f.api.close();f.control.requests[1].resolve(new Blob(['new'],{type:'image/jpeg'}));await a27Tick();
+ assert.equal(b._zeroFrames[1].url,null);assert.equal(f.control.requests.length,2);
+}
+for(const mode of ['guest','first-video-cue','received','ordinary','missing-photo']){
+ const f=laterPosterFixture(mode==='guest'),m=f.memory('a',mode==='first-video-cue'?{_taleraNarrationCues:[{t:0,index:1,mediaId:'a:v1'}]}:
+  mode==='received'?{_taleraReceived:true}:mode==='ordinary'?{_zeroItems:[{key:'a:photo',kind:'photo'},{key:'a:v1',kind:'video'},{key:'a:v2',kind:'video'}]}:
+  mode==='missing-photo'?{_taleraFirstWarm:null}:{});
+ if(mode==='missing-photo')f.control.missingPhoto=true;
+ f.select(m);await a27Tick();assert.equal(m._photoLoading,true,mode);assert.equal(f.control.starts.length,0,mode);
+ f.control.requests[0].resolve(null);await a27Tick();f.control.requests[1].resolve(null);await a27Tick();
+ assert.equal(m._photoLoading,false,mode);assert.ok(f.control.starts.includes('a'),mode);
+}
+console.log('TALERA_A27_LATER_OWNER_NARRATION_STILL_NONBLOCKING_PASS');
+
 const ordinaryReadHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let f5VoiceRead=null,f5VoiceBusy=false;');
 function earlyOriginalFixture(){
  const state={current:null,calls:[],requests:[]},document={hidden:false},window={};

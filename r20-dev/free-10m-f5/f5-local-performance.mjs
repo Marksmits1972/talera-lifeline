@@ -605,5 +605,54 @@ window.__taleraFreePauseForShare=active=>{
  const cleanup=html.slice(closeAt,closeEnd);
  html=html.slice(0,closeAt)+html.slice(closeEnd);
  one(' runtime.subscribe(activate);\n',' runtime.subscribe(activate);\n'+cleanup+'\n','EARLY_CLEANUP');
- return cancelObsoletePresentationPosters(html);
+ html=cancelObsoletePresentationPosters(html);
+ // A later optional cached still never owns the narrator's startup. Preserve
+ // the existing frame IDs/order and the required first-cover/guest gates.
+ one(" let currentPresentation=null,localVideo=null,activeId=null,serial=0;",String.raw` let f5DeferredPosterActive=false,f5DeferredPosterNext=null;
+ function f5DrainLaterNarrationPosters(){
+   if(f5DeferredPosterActive||f5PresentationClosed||!f5DeferredPosterNext)return;
+   const job=f5DeferredPosterNext;f5DeferredPosterNext=null;
+   f5DeferredPosterActive=true;
+   const still=()=>!f5PresentationClosed&&!document.hidden&&!window.__taleraSharePauseActive&&
+     runtime.currentMemory()?.id===job.memory.id&&loaded.get(job.memory.id)===job.urls&&job.memory._zeroFrames===job.frames;
+   // One optional cached-still read in flight; only the newest selection may
+   // wait for this background slot. Playback never awaits this task.
+   void (async()=>{
+     for(const index of job.indexes){
+       if(!still())break;
+       const frame=job.frames[index];
+       if(frame?.kind==='video'&&!frame.url)await window.__taleraAdoptPlayedCover(job.memory,frame.key,index,still);
+     }
+   })().catch(()=>{}).finally(()=>{f5DeferredPosterActive=false;f5DrainLaterNarrationPosters()});
+ }
+ function f5QueueLaterNarrationPosters(memory,frames,urls,indexes){
+   if(!indexes.length||f5PresentationClosed||document.hidden||window.__taleraSharePauseActive||runtime.currentMemory()?.id!==memory.id)return;
+   f5DeferredPosterNext={memory,frames,urls,indexes};
+   f5DrainLaterNarrationPosters();
+ }
+
+ let currentPresentation=null,localVideo=null,activeId=null,serial=0;`,"LATER_NARRATION_POSTER_SLOT");
+ one(" window.__taleraAdoptPlayedCover=async(memory,key,index)=>{\n   if(f5PresentationClosed||memory._taleraReceived||runtime.currentMemory()?.id!==memory.id)return;",String.raw` window.__taleraAdoptPlayedCover=async(memory,key,index,isCurrent=()=>true)=>{
+   if(!isCurrent()||f5PresentationClosed||memory._taleraReceived||runtime.currentMemory()?.id!==memory.id)return;`,"LATER_POSTER_OWNER");
+ one("    if(f5PresentationClosed||runtime.currentMemory()?.id!==memory.id||loaded.get(memory.id)!==urls||\n       frame.url||!(b instanceof Blob)",String.raw`    if(!isCurrent()||f5PresentationClosed||runtime.currentMemory()?.id!==memory.id||loaded.get(memory.id)!==urls||
+       frame.url||!(b instanceof Blob)`,"LATER_POSTER_LATE_OWNER");
+ one("       for(const item of memory._zeroItems.filter(x=>x.kind!=='audio')){",String.raw`       const visualItems=memory._zeroItems.filter(x=>x.kind!=='audio'),laterPosters=[];
+       const firstCue=(memory._taleraNarrationCues||[]).slice().sort((a,b)=>(Number(a.t)||0)-(Number(b.t)||0))
+         .find(c=>Number.isInteger(c?.index)&&visualItems[c.index]&&['photo','video'].includes(visualItems[c.index].kind));
+       const coverIndex=firstCue?firstCue.index:0;
+       // Only later cached video stills of an owner narration with a first
+       // photo can be optional here. Keep first-cue, guest and ordinary
+       // presentation contracts unchanged; the original frames keep their IDs.
+       const deferLater=!memory._taleraReceived&&!window.TaleraGuestOneMemory&&visualItems[0]?.kind==='photo'&&
+         memory._zeroItems.some(x=>x.kind==='audio')&&coverIndex===0&&(!firstCue?.mediaId||firstCue.mediaId===visualItems[0].key);
+       for(const item of visualItems){`,"LATER_POSTER_SCOPE");
+ one("         if(item.kind==='video'){\n           try{if(memory._taleraFirstWarm?.key===item.key)url=memory._taleraFirstWarm.url;",String.raw`         if(item.kind==='video'&&deferLater&&frames[0]?.url){laterPosters.push(frames.length)}
+         else if(item.kind==='video'){
+           try{if(memory._taleraFirstWarm?.key===item.key)url=memory._taleraFirstWarm.url;`,"LATER_POSTER_DEFER");
+ one("       const firstCue=(memory._taleraNarrationCues||[]).slice().sort((a,b)=>(Number(a.t)||0)-(Number(b.t)||0))\n         .find(c=>Number.isInteger(c?.index)&&frames[c.index]&&['photo','video'].includes(frames[c.index].kind));\n       const coverIndex=firstCue?firstCue.index:0;\n","","LATER_POSTER_EXISTING_CUE");
+ one("       loaded.set(memory.id,urls);f5TouchFrames(memory);\n       if(runtime.currentMemory()?.id===memory.id)runtime.writeMemory(memory);",String.raw`       loaded.set(memory.id,urls);f5TouchFrames(memory);
+       if(runtime.currentMemory()?.id===memory.id)runtime.writeMemory(memory);
+       f5QueueLaterNarrationPosters(memory,frames,urls,laterPosters);`,"LATER_POSTER_AFTER_ACTIVATION");
+ one("   f5PresentationClosed=true;f5CancelObsoletePosterWork(null);f5WarmQueue=[];f5VoiceRead=null;f5ClearPreparedOrdinaryOriginal();","   f5PresentationClosed=true;f5CancelObsoletePosterWork(null);f5WarmQueue=[];f5VoiceRead=null;f5DeferredPosterNext=null;f5ClearPreparedOrdinaryOriginal();","LATER_POSTER_CLOSE");
+ return html;
 }

@@ -2,7 +2,7 @@
 // lives in its own independently addressable SQLite-backed object.
 // All methods are called via internal bindings ONLY, not public HTTP endpoints.
 import {DurableObject} from 'cloudflare:workers';
-import {validAccountId,validEmail,validHandle,validDisplay,passwordHash,safeEqualHex} from './auth-util.mjs';
+import {validAccountId,validEmail,validHandle,validDisplay,passwordHash,safeEqualHex,validatedBirthYear} from './auth-util.mjs';
 import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 
 import {storedTransferSignal,expireTransferSignaling} from '../free-10m-f5/f5-transfer-signal.mjs';
@@ -148,6 +148,27 @@ export class FreeAuthAccount extends DurableObject {
  async getBirthDate(){
   const value=await this.ctx.storage.get('birthdate');
   return value===undefined?null:validatedDate(value);
+ }
+ async getBirthProfile(){
+  const values=await this.ctx.storage.get(['birthdate','birthyear']);
+  const date=values.get('birthdate');
+  const year=values.get('birthyear');
+  return date===undefined
+   ? {birthDate:null,birthYear:year===undefined?null:validatedBirthYear(year)}
+   : {birthDate:validatedDate(date),birthYear:Number(date.slice(0,4))};
+ }
+ async setBirthYear(input){
+  const birthYear=validatedBirthYear(input);
+  return this.ctx.storage.transaction(async txn=>{
+   const date=await txn.get('birthdate');
+   if(date!==undefined){
+    const birthDate=validatedDate(date);
+    if(Number(birthDate.slice(0,4))!==birthYear)return {saved:false};
+    return {saved:true,birthDate,birthYear};
+   }
+   await txn.put('birthyear',birthYear);
+   return {saved:true,birthDate:null,birthYear};
+  });
  }
  async setBirthDate(value){
   const date=validatedDate(value);

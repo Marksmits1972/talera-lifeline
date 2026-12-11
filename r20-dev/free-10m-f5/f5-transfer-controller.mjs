@@ -122,16 +122,50 @@ async function proof(code,type,sdp){
  const key=await crypto.subtle.importKey('raw',encoder.encode(code),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return hex(await crypto.subtle.sign('HMAC',key,encoder.encode(type+'\n'+sdp)));
 }
-async function account(){
+async function account({signal,isCurrent=()=>true}={}){
+ if(!isCurrent())throw Error('STOPPED');
  markDiagnostic('ACCOUNT_BEGIN');
- const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',redirect:'error'});
+ const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',redirect:'error',...(signal?{signal}:{})});
+ if(!isCurrent())throw Error('STOPPED');
  markDiagnostic('ACCOUNT_HTTP',r.status);
  if(!r.ok)throw Error('ACCOUNT');
  const id=(await r.json())?.account?.id;
+ if(!isCurrent())throw Error('STOPPED');
  if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))throw Error('ACCOUNT');
  const hash=hex(await crypto.subtle.digest('SHA-256',encoder.encode('TALERA_FREE_BROWSER_MEMORY_V1:'+id.toLowerCase())));
+ if(!isCurrent())throw Error('STOPPED');
  if(scope!=='talera-free-local-'+hash.slice(0,32)+'-v1')throw Error('ACCOUNT');
  markDiagnostic('ACCOUNT_OK');
+}
+// A20: a pre-session wait has a deadline before any peer or invitation exists.
+const PRE_SESSION_MS=15000;
+let preSessionNative=null;
+function retirePreSession(){
+ const job=preSessionNative;
+ if(job&&!job.controller.signal.aborted){job.retire(Error('STOPPED'));job.controller.abort()}
+}
+async function prepareSession(run,certificate=true){
+ if(run!==flow||preSessionNative)throw Error('ACCOUNT_PREPARATION_BUSY');
+ const controller=new AbortController();
+ const job={controller,retire:null};preSessionNative=job;
+ const current=()=>run===flow&&!controller.signal.aborted;
+ let timer;
+ const gate=new Promise((_,reject)=>{
+  job.retire=reject;
+  timer=setTimeout(()=>{reject(Error('ACCOUNT_PREPARATION_TIMEOUT'));controller.abort()},PRE_SESSION_MS);
+ });
+ const native=(async()=>{
+  await account({signal:controller.signal,isCurrent:current});
+  if(!current())throw Error('STOPPED');
+  const result=certificate?await createTransferCertificate():null;
+  if(!current())throw Error('STOPPED');
+  return result;
+ })();
+ // Keep the native slot until actual completion; abort-ignoring operations
+ // may not spawn additional work, and cannot be adopted by a newer flow.
+ const release=()=>{if(preSessionNative===job)preSessionNative=null};
+ native.then(release,release);
+ try{return await Promise.race([native,gate])}finally{clearTimeout(timer)}
 }
 async function api(action,locator,extra={}){
  markDiagnostic(action.toUpperCase()+'_BEGIN');
@@ -184,7 +218,7 @@ async function createInvitation(s,offer,signature,automatic){
 }
 function reset(){
  diagEnable.disabled=false;
- clearTimeout(discoveryTimer);discoveryTimer=null;flow++;connecting=false;el('transfer-connect').disabled=false;closeCamera();clearQR();
+ clearTimeout(discoveryTimer);discoveryTimer=null;retirePreSession();flow++;connecting=false;el('transfer-connect').disabled=false;closeCamera();clearQR();
  receive.disabled=send.disabled=receiveManual.disabled=false;pair.hidden=join.hidden=approve.hidden=apply.hidden=stop.hidden=true;
  found.hidden=verify.hidden=pairManual.hidden=true;waiting.hidden=false;search.disabled=connectFound.disabled=false;
  discovered=null;verifyCode.textContent='';el('transfer-manual-receive').open=el('transfer-manual-send').open=false;
@@ -549,7 +583,7 @@ async function startReceive(automatic){
  const run=++flow;connecting=true;receive.disabled=send.disabled=receiveManual.disabled=true;setStage('connect');say(t('transfer.status.prepare'));
  let s;
  try{
-  await account();const certificate=await createTransferCertificate();if(run!==flow)return;connecting=false;s=newSession('receive',certificate);say(t('transfer.status.prepare'));
+  const certificate=await prepareSession(run);if(run!==flow)return;connecting=false;s=newSession('receive',certificate);say(t('transfer.status.prepare'));
   attach(s,s.peer.createDataChannel(CHANNEL_LABEL,{ordered:true}));
   const code=hex(crypto.getRandomValues(new Uint8Array(10)));
   s.secret=code;s.locator=(await codeHash(code)).slice(0,32);live(s);
@@ -602,7 +636,7 @@ async function discover(){
  const run=++flow;connecting=true;search.disabled=true;search.hidden=true;discovered=null;found.hidden=true;
  closeCamera();say(t('transfer.status.search'));
  try{
-  await account();if(run!==flow)return;
+  await prepareSession(run,false);if(run!==flow)return;
   const r=await api('discover');if(run!==flow)return;
   const invitation=r.invitation;
   if(invitation===null){
@@ -634,7 +668,7 @@ async function connect(code,expectedLocator=null){
  cancelDiscovery();let s;const run=++flow;
  try{
   connecting=true;discovered=null;el('transfer-connect').disabled=connectFound.disabled=search.disabled=true;closeCamera();
-  await account();const certificate=await createTransferCertificate();if(run!==flow)return;connecting=false;s=newSession('send',certificate);join.hidden=true;say(t('transfer.status.connecting'));
+  const certificate=await prepareSession(run);if(run!==flow)return;connecting=false;s=newSession('send',certificate);join.hidden=true;say(t('transfer.status.connecting'));
   s.secret=code;s.locator=(await codeHash(code)).slice(0,32);live(s);
   if(expectedLocator&&expectedLocator!==s.locator)throw Error('PAIR');
   diagnosticLocator(s.locator);

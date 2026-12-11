@@ -16,7 +16,7 @@ import {handleSocialRequest} from '../free-10m-social-do/social-worker.mjs';
 import {
   readSessionCookie,sessionCookie,shaHex,json,sameOrigin,body,readBoundedBytes,readBoundedText
 } from '../free-10m-auth-pilot/auth-util.mjs';
-import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
+import {validatedBirthYear,validatedDate} from '../free-10m-delivery/free-account-router.mjs';
 import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {assetizeHtml} from '../free-10m-delivery/rewrite.mjs';
 import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';
@@ -618,10 +618,15 @@ function delegatedRequest(request,name,key){
 async function accountApi(request,env){
   const path=new URL(request.url).pathname;
   if(path==='/api/register'&&request.method==='POST'){
-    // Registration must carry the private DOB from the approved TALERA form.
-    let input;
-    try{input=await body(request.clone());validatedDate(input.birthDate)}
-    catch{return deny(400,'Vul een geldige geboortedatum in')}
+    // Validate the private timeline input before creating the account.
+    let birthDate=null,birthYear=null;
+    try{
+      const input=await body(request.clone());
+      if(Object.hasOwn(input,'birthYear')){
+        if(Object.hasOwn(input,'birthDate'))return deny(400,'Kies één soort geboortegegeven');
+        birthYear=validatedBirthYear(input.birthYear);
+      }else birthDate=validatedDate(input.birthDate);
+    }catch{return deny(400,'Vul geldige geboortegegevens in')}
     const result=await authPilot.fetch(
       delegatedRequest(request,'x-talera-staging-key',env.STAGING_ACCESS_KEY),env);
     if(!result.ok)return result;
@@ -629,9 +634,13 @@ async function accountApi(request,env){
     try{data=await result.clone().json()}
     catch{return deny(503,'Registratiecontrole ontbreekt')}
     if(!data?.account?.id)return deny(503,'Account-ID ontbreekt');
-    try{await accountHome(env,data.account.id).setBirthDate(input.birthDate)}
-    catch{return deny(503,'Testaccount gemaakt; geboortedatum nog niet opgeslagen')}
-    data.account.birthDate=input.birthDate;
+    try{
+      const home=accountHome(env,data.account.id);
+      if(birthDate)await home.setBirthDate(birthDate);
+      else if(!(await home.setBirthYear(birthYear)).saved)throw Error('BIRTH_PROFILE_CONFLICT');
+    }catch{return deny(503,'Testaccount gemaakt; geboortegegevens nog niet opgeslagen')}
+    data.account.birthDate=birthDate;
+    if(!birthDate)data.account.birthYear=birthYear;
     const headers=new Headers(result.headers);
     headers.delete('content-length');headers.delete('content-encoding');
     headers.set('cache-control','private, no-store');
@@ -642,7 +651,9 @@ async function accountApi(request,env){
   if(path!=='/api/me'||request.method!=='GET'||!response.ok)return response;
   const data=await response.clone().json();
   if(!data?.account?.id)return deny(503,'Ongeldig accountantwoord');
-  data.account.birthDate=await accountHome(env,data.account.id).getBirthDate();
+  const profile=await accountHome(env,data.account.id).getBirthProfile();
+  data.account.birthDate=profile.birthDate;
+  if(!profile.birthDate&&profile.birthYear!==null)data.account.birthYear=profile.birthYear;
   const headers=new Headers(response.headers);
   headers.delete('content-length');headers.delete('content-encoding');
   headers.set('cache-control','private, no-store');
@@ -653,10 +664,24 @@ async function birthdateApi(request,env){
   const actor=await sessionAccount(request,env);
   if(!actor)return deny(401,'Aanmelden vereist');
   const home=accountHome(env,actor.id);
-  if(request.method==='GET')return json({birthDate:await home.getBirthDate()});
+  if(request.method==='GET'){
+    const {birthDate,birthYear}=await home.getBirthProfile();
+    return json(!birthDate&&birthYear!==null?{birthDate,birthYear}:{birthDate});
+  }
   if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
+  let input;
+  try{input=await body(request)}
+  catch{return deny(400,'Ongeldige geboortegegevens')}
+  if(input&&Object.hasOwn(input,'birthYear')){
+    if(Object.hasOwn(input,'birthDate'))return deny(400,'Kies één soort geboortegegeven');
+    let year;
+    try{year=validatedBirthYear(input.birthYear)}
+    catch{return deny(400,'Ongeldig geboortejaar')}
+    const result=await home.setBirthYear(year);
+    return result.saved?json(result):deny(409,'Dit jaar wijkt af van je opgeslagen geboortedatum');
+  }
   let value;
-  try{value=validatedDate((await body(request)).birthDate)}
+  try{value=validatedDate(input?.birthDate)}
   catch{return deny(400,'Ongeldige geboortedatum')}
   return json(await home.setBirthDate(value));
 }
@@ -1211,8 +1236,7 @@ async function publicGuestFeedback(request,env){
 }
 // Keep the verified birth year in document data while preserving the original
 // Home timeline expressions and their numeric behavior.
-function exposeHomeBirthYearAsData(html,date){
-  const born=Number(date.slice(0,4));
+function exposeHomeBirthYearAsData(html,born){
   const tag='<script id="talera-flow-v17-time">';
   const start=html.indexOf(tag)+tag.length,end=html.indexOf('</script>',start);
   const openingTag=/<html\b[^>]*>/i.exec(html)?.[0];
@@ -1234,13 +1258,16 @@ function exposeHomeBirthYearAsData(html,date){
 }
 // Carry the verified date as document data and keep the original local-time
 // Date constructor, including its zero-based month, for the timeline start.
-function exposePresentBirthDateAsData(html,date){
+function exposePresentBirthDateAsData(html,date,yearOnly=false){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('PRESENT_BIRTH_DATE_DATA_SOURCE_DRIFT');
   const [year,month,day]=date.split('-').map(Number);
   const marker='const LIFE_START = new Date('+year+','+(month-1)+','+day+').getTime();';
   const [openingTag,...extraTags]=html.match(/<html\b[^>]*>/gi)||[];
   if(!openingTag||extraTags.length||html.split(marker).length!==2)
     throw Error('PRESENT_BIRTH_DATE_SCRIPT_SOURCE_DRIFT');
+  if(yearOnly)return html.replace(marker,()=>
+    'const LIFE_START = new Date(Number(document.documentElement.dataset.taleraBirthYear),0,1).getTime();'
+  ).replace(openingTag,tag=>tag.slice(0,-1)+' data-talera-birth-year="'+year+'">');
   return html.replace(marker,()=>
     'const taleraLifeStartParts=document.documentElement.dataset.taleraBirthDate.split("-").map(Number);\n'+
     'const LIFE_START = new Date(taleraLifeStartParts[0],taleraLifeStartParts[1]-1,taleraLifeStartParts[2]).getTime();'
@@ -1280,16 +1307,19 @@ async function publicPage(request,env){
   if(actor){
     // Only a verified current account may load its private date and local
     // account-scoped storage. An expired cookie instead gets the sign-in UI.
-    const date=await accountHome(env,actor.id).getBirthDate();
-    if((homeScreen||pathname==='/present')&&!date)
+    const {birthDate,birthYear}=await accountHome(env,actor.id).getBirthProfile();
+    if((homeScreen||pathname==='/present')&&birthYear===null)
       return deny(503,'Geboortedatum ontbreekt; persoonlijke tijdlijn kan niet worden getoond');
     const originalRef=referencePages[sourcePath];
     if(!originalRef)return deny(503,'Originele PWA-bron ontbreekt');
     const response=await env.ASSETS.fetch(new Request(new URL(originalRef,origin)));
     if(!response.ok)return deny(503,'PWA-bron niet bereikbaar');
     const original=await response.text();
-    const privateHtml=homeScreen?personalizeHome(original,date):
-      pathname==='/present'?personalizePresent(original,date):original;
+    // A year-only profile starts the timeline at the calendar boundary.
+    // The boundary is never written to the profile as a birth date.
+    const timelineStart=birthDate??birthYear+'-01-01';
+    const privateHtml=homeScreen?personalizeHome(original,String(birthYear)):
+      pathname==='/present'?personalizePresent(original,timelineStart):original;
     // Refuse to show a wrong or default timeline if source markers changed.
     if((homeScreen||pathname==='/present')&&privateHtml===original)
       return deny(503,'De persoonlijke tijdlijn kon niet veilig worden gemaakt');
@@ -1320,8 +1350,8 @@ async function publicPage(request,env){
     const silenced=pathname==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stableEditedCues)):stableEditedCues;
     const editReturnHtml=patchAuthenticatedEditReturn(silenced,pathname,editReturnAccountScope,editReturnBrowserSources);
     const threeTabHome=homeScreen?evenlySpaceThreeHomeTabs(editReturnHtml):editReturnHtml;
-    const birthYearHtml=homeScreen?exposeHomeBirthYearAsData(threeTabHome,date):
-      pathname==='/present'?exposePresentBirthDateAsData(threeTabHome,date):threeTabHome;
+    const birthYearHtml=homeScreen?exposeHomeBirthYearAsData(threeTabHome,birthYear):
+      pathname==='/present'?exposePresentBirthDateAsData(threeTabHome,timelineStart,!birthDate):threeTabHome;
     const presentation=pathname==='/present';
     const storageHtml=homeScreen||presentation||pathname==='/tell'
       ? exposeScopedStorageAsData(birthYearHtml,editReturnAccountScope,{homeScreen,presentation})

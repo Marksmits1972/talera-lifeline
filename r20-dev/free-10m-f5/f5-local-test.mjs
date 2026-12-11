@@ -139,6 +139,32 @@ async function run(){
     identities.push({id:r.data.account.id,cookie:cookieOf(r)});
   }
   assert.equal(new Set(identities.map(x=>x.id)).size,3);
+  const yearAccount=await request('POST','/api/register',{
+    body:{email:'f5-year@example.invalid',username:'f5-year',displayName:'F5 geboortejaar',
+      password:'Fake_Test_Password_1004',birthYear:1987},ip:'192.0.2.14'
+  });
+  assert.equal(yearAccount.status,200);
+  assert.equal(yearAccount.data.account.birthDate,null);
+  assert.equal(yearAccount.data.account.birthYear,1987);
+  const yearCookie=cookieOf(yearAccount);
+  const yearProfile=await request('GET','/api/profile/birthdate',{cookie:yearCookie});
+  assert.deepEqual(yearProfile.data,{birthDate:null,birthYear:1987});
+  const yearMe=await request('GET','/api/me',{cookie:yearCookie});
+  assert.equal(yearMe.data.account.birthDate,null);
+  assert.equal(yearMe.data.account.birthYear,1987);
+  for(const path of ['/mijn-leven','/present']){
+    const page=await request('GET',path,{cookie:yearCookie});
+    assert.equal(page.status,200);
+    assert.match(String(page.data),/data-talera-birth-year="1987"/);
+    assert.doesNotMatch(String(page.data),/data-talera-birth-date=/);
+  }
+  const exactCookie=identities[0].cookie;
+  assert.equal((await request('POST','/api/profile/birthdate',{
+    cookie:exactCookie,body:{birthYear:1987}
+  })).status,409);
+  assert.deepEqual((await request('GET','/api/profile/birthdate',{
+    cookie:exactCookie
+  })).data,{birthDate:users[0].birthDate});
   // A separate Free backup screen must remain closed without QA/session,
   // scoped to the verified account, and never alter approved TALERA pages.
   assert.equal((await request('GET','/__f5/backup',{gate:false})).status,403);

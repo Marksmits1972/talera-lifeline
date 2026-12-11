@@ -42,5 +42,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test the actual generated explicit-only runtime
         run: node r20-dev/free-10m-f5/f5-nl-personal-isolation.browser.test.mjs
+      - name: Verify independently editable Dutch positions and unchanged personal text
+        run: node r20-dev/free-10m-f5/f5-nl-position-independence.browser.test.mjs
       - name: Test existing local library editor with synthetic data
         run: node r20-dev/free-10m-f5/f5-library-editor.browser.test.mjs

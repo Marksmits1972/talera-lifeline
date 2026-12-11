@@ -737,7 +737,7 @@ export function centralizeCoreLanguage(html,route){
  replace("select.setAttribute('aria-label',localized('common.language'));","select.setAttribute('data-i18n-aria-label','core.picker.aria');select.setAttribute('aria-label',localized('core.picker.aria'));");
 
  // Fixed position tags are inserted only into markup, never inline JS, user data, or media state.
- if(process.env.TALERA_NL_ACCEPTANCE_EXPLICIT_ONLY==='1')next=explicitOnlyRuntime(next);
+ next=explicitOnlyRuntime(next);
  let output=html.replace(pattern,()=>'<script id="talera-v23-i18n">'+next+'</script>');
  const chunks=output.split(/(<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>)/gi);
  for(const [kind,tag,text,sourceKey,key] of positions[route]||[]){

@@ -1625,7 +1625,17 @@ export const languageCatalog=Object.freeze({
   "account.register.accountIdMissing": "Account-ID ontbreekt",
   "account.identity.responseInvalid": "Ongeldig accountantwoord",
   "account.profile.birthDateInvalid": "Ongeldige geboortedatum",
-  "account.timeline.birthDateMissing": "Geboortedatum ontbreekt; persoonlijke tijdlijn kan niet worden getoond"
+  "account.timeline.birthDateMissing": "Geboortedatum ontbreekt; persoonlijke tijdlijn kan niet worden getoond",
+  "account.profile.signInRequired": "Aanmelden vereist",
+  "account.discovery.signInRequired": "Aanmelden vereist",
+  "account.socialLists.signInRequired": "Aanmelden vereist",
+  "account.revokeShare.signInRequired": "Aanmelden vereist",
+  "account.revokeGrant.signInRequired": "Aanmelden vereist",
+  "account.legacyShare.signInRequired": "Aanmelden vereist",
+  "account.backup.pageSignInRequired": "Aanmelden vereist voor lokale back-up",
+  "account.backup.moduleSignInRequired": "Aanmelden vereist voor back-upcode",
+  "account.deviceTransfer.signInRequired": "Aanmelden vereist",
+  "account.localMemories.signInRequired": "Aanmelden vereist"
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3251,7 +3261,17 @@ export const languageCatalog=Object.freeze({
   "account.register.accountIdMissing": "Account ID missing",
   "account.identity.responseInvalid": "Invalid account response",
   "account.profile.birthDateInvalid": "Invalid date of birth",
-  "account.timeline.birthDateMissing": "Date of birth missing; personal timeline cannot be displayed"
+  "account.timeline.birthDateMissing": "Date of birth missing; personal timeline cannot be displayed",
+  "account.profile.signInRequired": "Sign-in required",
+  "account.discovery.signInRequired": "Sign-in required",
+  "account.socialLists.signInRequired": "Sign-in required",
+  "account.revokeShare.signInRequired": "Sign-in required",
+  "account.revokeGrant.signInRequired": "Sign-in required",
+  "account.legacyShare.signInRequired": "Sign-in required",
+  "account.backup.pageSignInRequired": "Sign-in required for local backup",
+  "account.backup.moduleSignInRequired": "Sign-in required for backup code",
+  "account.deviceTransfer.signInRequired": "Sign-in required",
+  "account.localMemories.signInRequired": "Sign-in required"
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -4877,7 +4897,17 @@ export const languageCatalog=Object.freeze({
   "account.register.accountIdMissing": "Konto-ID fehlt",
   "account.identity.responseInvalid": "Ungültige Kontoantwort",
   "account.profile.birthDateInvalid": "Ungültiges Geburtsdatum",
-  "account.timeline.birthDateMissing": "Geburtsdatum fehlt; persönliche Zeitleiste kann nicht angezeigt werden"
+  "account.timeline.birthDateMissing": "Geburtsdatum fehlt; persönliche Zeitleiste kann nicht angezeigt werden",
+  "account.profile.signInRequired": "Anmeldung erforderlich",
+  "account.discovery.signInRequired": "Anmeldung erforderlich",
+  "account.socialLists.signInRequired": "Anmeldung erforderlich",
+  "account.revokeShare.signInRequired": "Anmeldung erforderlich",
+  "account.revokeGrant.signInRequired": "Anmeldung erforderlich",
+  "account.legacyShare.signInRequired": "Anmeldung erforderlich",
+  "account.backup.pageSignInRequired": "Anmeldung für lokale Sicherung erforderlich",
+  "account.backup.moduleSignInRequired": "Anmeldung für Sicherungscode erforderlich",
+  "account.deviceTransfer.signInRequired": "Anmeldung erforderlich",
+  "account.localMemories.signInRequired": "Anmeldung erforderlich"
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -6503,7 +6533,17 @@ export const languageCatalog=Object.freeze({
   "account.register.accountIdMissing": "Identifiant de compte manquant",
   "account.identity.responseInvalid": "Réponse de compte invalide",
   "account.profile.birthDateInvalid": "Date de naissance invalide",
-  "account.timeline.birthDateMissing": "Date de naissance manquante ; la chronologie personnelle ne peut pas être affichée"
+  "account.timeline.birthDateMissing": "Date de naissance manquante ; la chronologie personnelle ne peut pas être affichée",
+  "account.profile.signInRequired": "Connexion requise",
+  "account.discovery.signInRequired": "Connexion requise",
+  "account.socialLists.signInRequired": "Connexion requise",
+  "account.revokeShare.signInRequired": "Connexion requise",
+  "account.revokeGrant.signInRequired": "Connexion requise",
+  "account.legacyShare.signInRequired": "Connexion requise",
+  "account.backup.pageSignInRequired": "Connexion requise pour la sauvegarde locale",
+  "account.backup.moduleSignInRequired": "Connexion requise pour le code de sauvegarde",
+  "account.deviceTransfer.signInRequired": "Connexion requise",
+  "account.localMemories.signInRequired": "Connexion requise"
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8129,6 +8169,16 @@ export const languageCatalog=Object.freeze({
   "account.register.accountIdMissing": "Falta el identificador de cuenta",
   "account.identity.responseInvalid": "Respuesta de cuenta no válida",
   "account.profile.birthDateInvalid": "Fecha de nacimiento no válida",
-  "account.timeline.birthDateMissing": "Falta la fecha de nacimiento; no se puede mostrar la cronología personal"
+  "account.timeline.birthDateMissing": "Falta la fecha de nacimiento; no se puede mostrar la cronología personal",
+  "account.profile.signInRequired": "Es necesario iniciar sesión",
+  "account.discovery.signInRequired": "Es necesario iniciar sesión",
+  "account.socialLists.signInRequired": "Es necesario iniciar sesión",
+  "account.revokeShare.signInRequired": "Es necesario iniciar sesión",
+  "account.revokeGrant.signInRequired": "Es necesario iniciar sesión",
+  "account.legacyShare.signInRequired": "Es necesario iniciar sesión",
+  "account.backup.pageSignInRequired": "Es necesario iniciar sesión para la copia de seguridad local",
+  "account.backup.moduleSignInRequired": "Es necesario iniciar sesión para el código de copia de seguridad",
+  "account.deviceTransfer.signInRequired": "Es necesario iniciar sesión",
+  "account.localMemories.signInRequired": "Es necesario iniciar sesión"
  }
 });

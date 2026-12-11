@@ -290,7 +290,11 @@ function earlyOriginalFixture(){
  f.state.requests.shift().resolve(new Blob(['closed']));await new Promise(r=>setImmediate(r));
  assert.equal(f.api.retained(),null);
 }
-assert.ok(hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')>=0&&hydration.indexOf('f5PrepareOrdinaryOriginal(memory)')<hydration.indexOf('for(const item of memory._zeroItems'));
+const ordinaryPrepareAt=hydration.indexOf('f5PrepareOrdinaryOriginal(memory)');
+const orderedVisualPlanAt=hydration.indexOf("const visualItems=memory._zeroItems.filter(x=>x.kind!=='audio')");
+const firstFrameReadAt=hydration.indexOf('for(const item of visualItems)');
+assert.ok(ordinaryPrepareAt>=0&&orderedVisualPlanAt>ordinaryPrepareAt&&firstFrameReadAt>orderedVisualPlanAt,
+ 'Ordinary original preparation must precede the same ordered visual-frame reads');
 console.log('TALERA_SELECTED_ORDINARY_ORIGINAL_READ_AHEAD_PASS: exact Blob identity, one pending read, stale release, failed-read fallback, no received or narrated prefetch');
 console.log('TALERA_ACTIVE_FRAME_AND_VOICE_PREPARATION_PASS: superseded second cover released, no third cover read, active audio read once and prepared without early playback');
 const year=slice(home,'let homeClosed=false;','const render=(year,moveHero)=>');

@@ -82,6 +82,51 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   }
   const isCurrent=s=>active===s&&s.generation===generation&&
     runtime.currentMemory()?.id===s.id;
+  const photoTextChanged=()=>document.dispatchEvent(new CustomEvent('talera:photo-text-frame'));
+  function setPhotoTextFrame(s,key){
+    if(s.photoTextFrame===key)return;
+    s.photoTextFrame=key;
+    photoTextChanged();
+  }
+  function scheduleRemainingPhoto(s,advance,delay){
+    s.remainingPhoto={advance,deadline:Date.now()+delay};
+    s.postTimer=setTimeout(()=>{
+      s.remainingPhoto=null;s.postTimer=null;
+      advance();
+    },delay);
+  }
+  window.__taleraNarratorPhotoText={
+    currentPhoto(id){
+      const s=active;
+      return s&&s.id===id&&isCurrent(s)?s.photoTextFrame:null;
+    },
+    begin(id,key){
+      const s=active;
+      if(!s||s.id!==id||!isCurrent(s)||s.photoTextFrame!==key||s.photoTextHold)return false;
+      const resumeVoice=s.phase==='voice'&&s.audio&&!s.audio.ended&&
+        (!s.audio.paused||s.playPending||!!s.interruptedRetryTimer);
+      const remaining=s.remainingPhoto;
+      s.photoTextHold={resumeVoice,advance:remaining?.advance,
+        delay:remaining?Math.max(0,remaining.deadline-Date.now()):0};
+      if(s.postTimer)clearTimeout(s.postTimer);
+      if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
+      s.postTimer=s.interruptedRetryTimer=null;
+      s.playSerial=(s.playSerial||0)+1;
+      s.playPending=false;
+      s.audio?.pause();
+      return true;
+    },
+    end(id){
+      const s=active,hold=s?.photoTextHold;
+      if(!hold||s.id!==id||!isCurrent(s))return;
+      s.photoTextHold=null;
+      if(document.hidden)return;
+      if(hold.advance&&s.phase==='remaining')
+        scheduleRemainingPhoto(s,hold.advance,hold.delay);
+      else if(hold.resumeVoice&&s.phase==='voice'&&!s.audio.ended)
+        attemptPlay(s,s.audio);
+    }
+  };
   function clearButton(s){
     if(s.button){s.button.remove();s.button=null}
     s.retry=null;
@@ -124,21 +169,24 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   }
   function attemptPlay(s,media){
     if(!isCurrent(s)||!media||s.audio!==media||s.swipeSuspended||
-       document.hidden||!sharedAudible.isOwner(s))return;
+       s.photoTextHold||document.hidden||!sharedAudible.isOwner(s))return;
     if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
     const serial=s.playSerial=(s.playSerial||0)+1;
+    s.playPending=true;
     const phase=s.phase,src=media.src;
     const current=()=>isCurrent(s)&&s.audio===media&&sharedAudible.isOwner(s)&&
       s.playSerial===serial&&s.phase===phase&&media.src===src&&!s.swipeSuspended&&!document.hidden;
     prepareNativePlayback(s);setAudible(media);
     const failed=error=>{
       if(!current())return;
+      s.playPending=false;
       if(error?.name==='NotAllowedError')offerPlay(s,media);
       else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
       else {clearButton(s);console.warn('TALERA vertelgeluid niet gestart',error)}
     };
     try{Promise.resolve(media.play()).then(()=>{
       if(!current())return;
+      s.playPending=false;
       s.interruptedRetries=0;
       clearButton(s);
     }).catch(failed)}
@@ -227,6 +275,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       s.host.style.position=s.hostPosition;
     document.body.classList.remove('talera-v61-narration-visual');
     document.removeEventListener('visibilitychange',s.visibilityChange);
+    if(s.photoTextFrame)photoTextChanged();
   }
   async function urlFor(s,frame,originalVideo=false){
     if(!isCurrent(s)||!frame?.key)return null;
@@ -237,18 +286,21 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     return url;
   }
   function displayPhoto(s,frame){
+    setPhotoTextFrame(s,null);
     removeVideo(s);
     s.photo.hidden=false;
     s.photo.alt='';
     const token=++s.frameSerial;
     void urlFor(s,frame).then(url=>{
-      if(!isCurrent(s)||token!==s.frameSerial||!url)return;
+      if(!isCurrent(s)||token!==s.frameSerial||s.photo.hidden||!url)return;
       s.photo.src=url;
+      setPhotoTextFrame(s,frame.key);
     }).catch(error=>console.warn('TALERA vertelfoto niet bereikbaar',error));
   }
   function syncSilentVideo(s,cue,frame,audioMs){
     if(!isCurrent(s)||s.phase!=='voice')return;
     if(s.videoId!==frame.key){
+      setPhotoTextFrame(s,null);
       removeVideo(s);
       s.photo.hidden=true;
       const video=document.createElement('video');
@@ -308,7 +360,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     }else if(frame.kind==='video')syncSilentVideo(s,cue,frame,audioMs);
   }
   function voiceTick(s){
-    if(!isCurrent(s)||s.phase!=='voice'||!s.audio)return;
+    if(!isCurrent(s)||s.phase!=='voice'||!s.audio||s.photoTextHold)return;
     const ms=Math.max(0,Math.round((Number(s.audio.currentTime)||0)*1000));
     drawCue(s,ms);
     s.voiceOrb?.playbackTick(s.audio,s.voiceDuration);
@@ -320,6 +372,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   // voice. iOS may refuse a new unmuted video element without another gesture.
   async function playOriginalVideo(s,frame,done){
     if(!isCurrent(s))return;
+    setPhotoTextFrame(s,null);
     removeVideo(s);clearButton(s);
     highlightNarratorDot(s,s.plan.frames.findIndex(x=>x.key===frame.key));
     s.photo.hidden=true;
@@ -403,7 +456,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
         const frame=s.plan.remainingPhotos[s.postIndex++];
         highlightNarratorDot(s,s.plan.frames.findIndex(x=>x.key===frame.key));
         displayPhoto(s,frame);
-        s.postTimer=setTimeout(next,4000);
+        scheduleRemainingPhoto(s,next,4000);
         return;
       }
       s.phase='originals';let i=0;
@@ -443,6 +496,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       phase:'loading',audio:null,voiceUrl:null,video:null,videoId:'',videoUrl:null,
       nativeAudioSession:null,voiceOrb:null,voiceDuration:Math.max(0,Number(memory._taleraNarrationDurationMs)||0)/1000,
       videoSerial:0,frameSerial:0,currentId:'',timer:null,postTimer:null,
+      playPending:false,photoTextFrame:null,photoTextHold:null,remainingPhoto:null,
       postIndex:0,button:null,createdUrls:new Set(),
       interruptedRetries:0,interruptedRetryTimer:null,
       swipePointer:null,swipeSuspended:false,swipeWasPlaying:false,

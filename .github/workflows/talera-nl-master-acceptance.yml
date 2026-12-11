@@ -38,6 +38,9 @@ jobs:
           node --test r20-dev/free-10m-f5/f5-language.test.mjs r20-dev/free-10m-f5/tests/f5-tv-page.test.mjs
       - name: Install Chromium for isolated acceptance tests
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
           npm install --no-save --no-package-lock playwright@1.56.1 @ffmpeg-installer/linux-x64
           npx playwright install --with-deps chromium
       - name: Test the actual generated explicit-only runtime

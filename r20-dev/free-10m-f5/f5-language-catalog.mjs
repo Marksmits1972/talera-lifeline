@@ -1620,7 +1620,12 @@ export const languageCatalog=Object.freeze({
   "account.profile.birthInputInvalid": "Ongeldige geboortegegevens",
   "account.profile.birthInputConflict": "Kies één soort geboortegegeven",
   "account.profile.birthYearInvalid": "Ongeldig geboortejaar",
-  "account.profile.birthYearConflict": "Dit jaar wijkt af van je opgeslagen geboortedatum"
+  "account.profile.birthYearConflict": "Dit jaar wijkt af van je opgeslagen geboortedatum",
+  "account.register.verificationMissing": "Registratiecontrole ontbreekt",
+  "account.register.accountIdMissing": "Account-ID ontbreekt",
+  "account.identity.responseInvalid": "Ongeldig accountantwoord",
+  "account.profile.birthDateInvalid": "Ongeldige geboortedatum",
+  "account.timeline.birthDateMissing": "Geboortedatum ontbreekt; persoonlijke tijdlijn kan niet worden getoond"
  },
  "en": {
   "core.tell.memoryFirst.tagsDialogHeading": "Tags (optional)",
@@ -3241,7 +3246,12 @@ export const languageCatalog=Object.freeze({
   "account.profile.birthInputInvalid": "Invalid birth information",
   "account.profile.birthInputConflict": "Choose one type of birth information",
   "account.profile.birthYearInvalid": "Invalid birth year",
-  "account.profile.birthYearConflict": "This year differs from your saved date of birth"
+  "account.profile.birthYearConflict": "This year differs from your saved date of birth",
+  "account.register.verificationMissing": "Registration verification missing",
+  "account.register.accountIdMissing": "Account ID missing",
+  "account.identity.responseInvalid": "Invalid account response",
+  "account.profile.birthDateInvalid": "Invalid date of birth",
+  "account.timeline.birthDateMissing": "Date of birth missing; personal timeline cannot be displayed"
  },
  "de": {
   "core.tell.memoryFirst.tagsDialogHeading": "Merkmale (optional)",
@@ -4862,7 +4872,12 @@ export const languageCatalog=Object.freeze({
   "account.profile.birthInputInvalid": "Ungültige Geburtsangaben",
   "account.profile.birthInputConflict": "Wähle eine Art von Geburtsangabe",
   "account.profile.birthYearInvalid": "Ungültiges Geburtsjahr",
-  "account.profile.birthYearConflict": "Dieses Jahr weicht von deinem gespeicherten Geburtsdatum ab"
+  "account.profile.birthYearConflict": "Dieses Jahr weicht von deinem gespeicherten Geburtsdatum ab",
+  "account.register.verificationMissing": "Registrierungsprüfung fehlt",
+  "account.register.accountIdMissing": "Konto-ID fehlt",
+  "account.identity.responseInvalid": "Ungültige Kontoantwort",
+  "account.profile.birthDateInvalid": "Ungültiges Geburtsdatum",
+  "account.timeline.birthDateMissing": "Geburtsdatum fehlt; persönliche Zeitleiste kann nicht angezeigt werden"
  },
  "fr": {
   "core.tell.memoryFirst.tagsDialogHeading": "Thèmes (facultatif)",
@@ -6483,7 +6498,12 @@ export const languageCatalog=Object.freeze({
   "account.profile.birthInputInvalid": "Données de naissance invalides",
   "account.profile.birthInputConflict": "Choisissez un seul type de donnée de naissance",
   "account.profile.birthYearInvalid": "Année de naissance invalide",
-  "account.profile.birthYearConflict": "Cette année diffère de votre date de naissance enregistrée"
+  "account.profile.birthYearConflict": "Cette année diffère de votre date de naissance enregistrée",
+  "account.register.verificationMissing": "Contrôle d’inscription manquant",
+  "account.register.accountIdMissing": "Identifiant de compte manquant",
+  "account.identity.responseInvalid": "Réponse de compte invalide",
+  "account.profile.birthDateInvalid": "Date de naissance invalide",
+  "account.timeline.birthDateMissing": "Date de naissance manquante ; la chronologie personnelle ne peut pas être affichée"
  },
  "es": {
   "core.tell.memoryFirst.tagsDialogHeading": "Temas (opcional)",
@@ -8104,6 +8124,11 @@ export const languageCatalog=Object.freeze({
   "account.profile.birthInputInvalid": "Datos de nacimiento no válidos",
   "account.profile.birthInputConflict": "Elige un solo tipo de dato de nacimiento",
   "account.profile.birthYearInvalid": "Año de nacimiento no válido",
-  "account.profile.birthYearConflict": "Este año difiere de tu fecha de nacimiento guardada"
+  "account.profile.birthYearConflict": "Este año difiere de tu fecha de nacimiento guardada",
+  "account.register.verificationMissing": "Falta la comprobación del registro",
+  "account.register.accountIdMissing": "Falta el identificador de cuenta",
+  "account.identity.responseInvalid": "Respuesta de cuenta no válida",
+  "account.profile.birthDateInvalid": "Fecha de nacimiento no válida",
+  "account.timeline.birthDateMissing": "Falta la fecha de nacimiento; no se puede mostrar la cronología personal"
  }
 });

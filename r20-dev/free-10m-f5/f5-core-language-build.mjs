@@ -759,3 +759,115 @@ export function applyContextualCore(html,route){
  }
  return localizedHtml;
 }
+
+// Independently localized positions in the final generated route, after all layout transformations.
+const lateTextPositions={
+ "/mijn-leven": [
+  [
+   "html",
+   "bold.textContent='Jouw verhaal begint hier.'",
+   "window.TaleraI18n.setText(bold,'core.home.emptyMemoriesHeading')",
+   "core.home.emptyMemoriesHeading",
+   "Jouw verhaal begint hier.",
+   "tell.storyStarts"
+  ],
+  [
+   "html",
+   "n.append(bold,document.createTextNode('Voeg je eerste herinnering toe.'));",
+   "const emptyInstruction=document.createElement('span');window.TaleraI18n.setText(emptyInstruction,'core.home.emptyMemoriesInstruction');n.append(bold,emptyInstruction);",
+   "core.home.emptyMemoriesInstruction",
+   "Voeg je eerste herinnering toe."
+  ],
+  [
+   "version",
+   "btn.textContent='Nu vernieuwen'",
+   "window.TaleraI18n.setText(btn,'core.home.versionReloadButton')",
+   "core.home.versionReloadButton",
+   "Nu vernieuwen"
+  ],
+  [
+   "version",
+   "btn.textContent='Controleer appversie'",
+   "window.TaleraI18n.setText(btn,'core.home.versionCheckButton')",
+   "core.home.versionCheckButton",
+   "Controleer appversie"
+  ],
+  [
+   "version",
+   "close.setAttribute('aria-label','Sluiten')",
+   "window.TaleraI18n.setTextAttribute(close,'aria-label','core.home.versionCloseAria')",
+   "core.home.versionCloseAria",
+   "Sluiten",
+   "common.close"
+  ]
+ ],
+ "/present": [
+  [
+   "html",
+   "liveBadge.textContent='mijn herinnering'",
+   "window.TaleraI18n.setText(liveBadge,'core.present.activeOwnBadge')",
+   "core.present.activeOwnBadge",
+   "mijn herinnering",
+   "present.myMemory"
+  ],
+  [
+   "html",
+   "div.setAttribute('aria-label','Acties bij de herinnering')",
+   "window.TaleraI18n.setTextAttribute(div,'aria-label','core.present.storyActionsAria')",
+   "core.present.storyActionsAria",
+   "Acties bij de herinnering"
+  ],
+  [
+   "html",
+   "share.textContent='↗  Delen'",
+   "window.TaleraI18n.setText(share,'core.present.storyShareButton')",
+   "core.present.storyShareButton",
+   "↗  Delen"
+  ],
+  [
+   "html",
+   "share.setAttribute('aria-label','Deel deze herinnering')",
+   "window.TaleraI18n.setTextAttribute(share,'aria-label','core.present.storyShareAria')",
+   "core.present.storyShareAria",
+   "Deel deze herinnering",
+   "present.shareMemory"
+  ],
+  [
+   "version",
+   "btn.textContent='Nu vernieuwen'",
+   "window.TaleraI18n.setText(btn,'core.present.versionReloadButton')",
+   "core.present.versionReloadButton",
+   "Nu vernieuwen"
+  ],
+  [
+   "version",
+   "btn.textContent='Controleer appversie'",
+   "window.TaleraI18n.setText(btn,'core.present.versionCheckButton')",
+   "core.present.versionCheckButton",
+   "Controleer appversie"
+  ],
+  [
+   "version",
+   "close.setAttribute('aria-label','Sluiten')",
+   "window.TaleraI18n.setTextAttribute(close,'aria-label','core.present.versionCloseAria')",
+   "core.present.versionCloseAria",
+   "Sluiten",
+   "common.close"
+  ]
+ ]
+};
+export function localizeLateTextPositions(html,route){
+ const apply=(source,before,after,key)=>{
+  assert.equal(source.split(before).length,2,'TALERA_LATE_TEXT_POSITION_DRIFT '+route+' '+key);
+  return source.replace(before,()=>after);
+ };
+ for(const [scope,before,after,key] of lateTextPositions[route]||[]){
+  if(scope==='html')html=apply(html,before,after,key);
+  else if(scope==='version'){
+   const pattern=/<script id="talera-version-check-v9">([\s\S]*?)<\/script>/g;
+   assert.equal([...html.matchAll(pattern)].length,1,'TALERA_VERSION_SCRIPT_DRIFT '+route);
+   html=html.replace(pattern,(_,source)=>'<script id="talera-version-check-v9">'+apply(source,before,after,key)+'</script>');
+  }else throw Error('TALERA_UNKNOWN_TEXT_SCOPE '+scope);
+ }
+ return html;
+}

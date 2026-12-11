@@ -72,6 +72,13 @@ function audit(files){
  counts.storageIndependentContexts=storageContextKeys.length;
  for(const key of storageContextKeys)if(!Object.hasOwn(nl,key)||!storage.includes(key))errors.push('Opslagcontext ontbreekt: '+key);
  counts.focusTodayInitial=positions['/present'].filter(row=>row[4]==='core.present.focusToday').length;
+ const late=extract(core,"const lateTextPositions=","export function localizeLateTextPositions");
+ const lateKeys=new Set();
+ counts.lateIndependentPositions=0;
+ for(const [route,entries] of Object.entries(late))for(const [scope,before,after,key,expected] of entries){
+  counts.lateIndependentPositions++;unique(lateKeys,key,route);check(key,expected,route);
+  if(!after.includes("'"+key+"'"))errors.push('Late positie ontbreekt: '+key);
+ }
  const open={
    legacyAmbiguousGroups:legacyAmbiguous.length,
    tvInitialMarkupNotCentral:/Open TALERA on your phone/.test(tvPage),

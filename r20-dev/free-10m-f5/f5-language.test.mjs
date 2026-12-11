@@ -37,8 +37,11 @@ test('five complete central dictionaries preserve placeholders and independent c
   assert.deepEqual(Object.keys(languageCatalog[lang]).sort(),keys);
   for(const key of keys){
    const value=languageCatalog[lang][key];
-   assert.ok(typeof value==='string'&&value.trim(),lang+' '+key);
-   assert.deepEqual(fields(value),fields(languageCatalog.nl[key]),lang+' parameter '+key);
+   assert.equal(typeof value,'string',lang+' '+key);
+   if(languageCatalog.nl[key].trim()){
+    assert.ok(value.trim(),lang+' '+key);
+    assert.deepEqual(fields(value),fields(languageCatalog.nl[key]),lang+' parameter '+key);
+   }else assert.equal(translate(lang,key),'',lang+' disabled '+key);
   }
  }
  assert.equal(translate('nl','backup.page.createHeading'),translate('nl','backup.page.createButton'));
@@ -57,6 +60,19 @@ function executeBootstrap(source,preferred,device,key='backup.page.heading'){
  vm.runInNewContext(source,context);
  return {language:doc.documentElement.lang,value:el.textContent,userContent:userContent.textContent,t:context.window.TaleraLanguage.t};
 }
+test('empty Dutch master suppresses existing translations in every language and standalone browser',()=>{
+ const key='backup.page.heading',old=languageCatalog.nl[key];
+ try{
+  for(const disabled of ['', '   ']){
+   languageCatalog.nl[key]=disabled;
+   for(const lang of langs){
+    assert.equal(translate(lang,key),'');
+    const result=executeBootstrap(languageBootstrap(['backup.']),lang,['nl-NL'],key);
+    assert.equal(result.value,'');assert.equal(result.t(key),'');assert.equal(result.userContent,'Opslaan');
+   }
+  }
+ }finally{languageCatalog.nl[key]=old}
+});
 test('same standalone page picks stored language and does not scan personal text',()=>{
  assert.ok(!languageBootstrap(['backup.']).includes('__name('),'Bundler-only helpers must never enter browser code');
  assert.ok(!fs.readFileSync(new URL('./f5-language.mjs',import.meta.url),'utf8').includes('}.toString()'),'Browser bootstrap must not serialize a bundled function');

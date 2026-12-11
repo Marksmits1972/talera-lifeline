@@ -272,6 +272,10 @@ try{
           kind:sound?'audio':'picture',muted:this.muted,source:this.getAttribute('src'),
           frame:window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex
         });
+        if(!sound&&this.muted&&window.__taleraDenyNextPicture){
+          window.__taleraDenyNextPicture=false;
+          return Promise.reject(new DOMException('Safari requires gesture','NotAllowedError'));
+        }
         if(sound&&window.__taleraDenyNextAudible){
           window.__taleraDenyNextAudible=false;
           // Native metadata can complete while the first audible play promise
@@ -375,6 +379,29 @@ try{
   }));
   await page.waitForFunction(()=>window.__taleraTimelineRuntime?.currentMemory?.()?._photoIndex===0,
     null,{timeout:7000});
+  // Safari can refuse the first picture play, before the separate audio
+  // element is even started. Recover on the same presentation surface.
+  await page.evaluate(()=>{
+    window.__taleraDenyNextPicture=true;
+    const memory=window.__taleraTimelineRuntime.currentMemory();
+    window.__taleraOrdinarySelectPhoto(memory.id,2,true);
+  });
+  await hint.waitFor({state:'visible',timeout:4500});
+  await page.locator('#memoryStoryScroll').tap({timeout:4500});
+  await page.waitForFunction(()=>{
+    const video=document.querySelector('video.talera-v61-inline-video');
+    return video&&!video.paused&&!video.muted&&
+      window.__taleraTimelineRuntime.currentMemory()?._photoIndex===2&&
+      !document.querySelector('#talera-f5-ordinary-sound-hint');
+  },null,{timeout:7000});
+  await page.evaluate(()=>{
+    const memory=window.__taleraTimelineRuntime.currentMemory();
+    window.__taleraOrdinarySelectPhoto(memory.id,0,true);
+  });
+  await page.waitForFunction(()=>window.__taleraTimelineRuntime.currentMemory()?._photoIndex===0,
+    null,{timeout:4500});
+  console.log('TALERA_ORDINARY_FIRST_PICTURE_PERMISSION_RECOVERY_PASS');
+
   // Before tapping Back, simulate the exact reported state:
   // Safari has rejected audible autoplay, the clip is playing silently.
   await page.evaluate(id=>{

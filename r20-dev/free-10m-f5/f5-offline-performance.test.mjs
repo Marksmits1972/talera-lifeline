@@ -1,6 +1,7 @@
 // Directly execute narrow excerpts of the same service-worker runtime.
 // No account data, network requests or new app. Includes account-epoch race.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {OFFLINE_RUNTIME as sw} from './f5-offline-sw.mjs';
 const excerpt=(a,b)=>{const i=sw.indexOf(a),j=sw.indexOf(b,i);assert.ok(i>=0&&j>i);return sw.slice(i,j)};
 {
@@ -77,3 +78,46 @@ const excerpt=(a,b)=>{const i=sw.indexOf(a),j=sw.indexOf(b,i);assert.ok(i>=0&&j>
  }
 }
 console.log('TALERA_OFFLINE_PERFORMANCE_CONTROLLED_SOURCE_PASS: repeat coalesced within the current epoch, peak=3, public immutable fetch 1 instead of 2, private auth and logout preserved');
+
+ // A03: actual backup controller account gate, simulated native IO and timers.
+ // A hung response/JSON/digest cannot authorize an archive operation.
+ {
+ const source=readFileSync(new URL('./f5-backup-controller.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('const ACCOUNT_CHECK_MS='),end=source.indexOf('// Read the existing story catalogue',start);
+ assert.ok(start>=0&&end>start);
+ const id='11111111-1111-4111-8111-111111111111',hash=new Uint8Array(32).fill(17);
+ const db='talera-free-local-'+'11'.repeat(16)+'-v1';
+ let fetches=0,controller=null,resolveFetch,resolveJson,resolveDigest,mode='fetch';
+ const timers=new Map();let seq=0,authorized=0;
+ const set=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};
+ const clear=key=>timers.delete(key);
+ const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
+ const fire=()=>{const pair=[...timers][0];assert.equal(pair[1].ms,15000);timers.delete(pair[0]);pair[1].fn()};
+ const response=()=>({ok:true,json:()=>mode==='json'?new Promise(r=>resolveJson=r):Promise.resolve({account:{id:mode==='invalid'?'bad':id}})});
+ const fetch=(_url,options)=>{
+  fetches++;controller=options.signal;
+  assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');
+  assert.equal(options.redirect,'error');
+  return mode==='fetch'?new Promise(r=>resolveFetch=r):Promise.resolve(mode==='401'?{ok:false}:response());
+ };
+ const crypto={subtle:{digest:()=>mode==='digest'?new Promise(r=>resolveDigest=r):Promise.resolve(mode==='wrong'?new Uint8Array(32):hash)}};
+ const verify=new Function('fetch','AbortController','TextEncoder','crypto','db','setTimeout','clearTimeout',
+  source.slice(start,end)+';return assertCurrentAccount')(fetch,AbortController,TextEncoder,crypto,db,set,clear);
+ const run=()=>verify().then(()=>{authorized++;return 'allowed'},error=>error.message);
+ const p=run();await tick();fire();
+ assert.equal(await p,'TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT');assert.equal(controller.aborted,true);
+ assert.equal(await run(),'TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT');assert.equal(fetches,1);
+ mode='valid';resolveFetch(response());await tick();assert.equal(authorized,0);
+ assert.equal(await run(),'allowed');assert.equal(authorized,1);
+ assert.equal(await run(),'allowed');assert.equal(fetches,3,'each new operation revalidates');
+ mode='json';const body=run();await tick();fire();assert.equal(await body,'TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT');
+ resolveJson({account:{id}});await tick();assert.equal(authorized,2);
+ mode='digest';const digest=run();await tick();fire();assert.equal(await digest,'TALERA_BACKUP_ACCOUNT_CHECK_TIMEOUT');
+ resolveDigest(hash);await tick();assert.equal(authorized,2);
+ mode='401';assert.equal(await run(),'TALERA_BACKUP_SESSION_EXPIRED_REOPEN');
+ mode='invalid';assert.equal(await run(),'TALERA_BACKUP_SESSION_UNVERIFIED');
+ mode='wrong';assert.equal(await run(),'TALERA_BACKUP_ACCOUNT_CHANGED_REOPEN');
+ mode='valid';assert.equal(await run(),'allowed');assert.equal(authorized,3);
+ assert.equal(timers.size,0);
+ }
+ console.log('TALERA_A03_BACKUP_ACCOUNT_GATE_RECOVERY_PASS');

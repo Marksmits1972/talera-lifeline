@@ -663,7 +663,7 @@ async function accountApi(request,env){
 async function birthdateApi(request,env){
   if(!['GET','POST'].includes(request.method))return deny(405,'Methode niet toegestaan');
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Aanmelden vereist');
+  if(!actor)return deny(401,translate('nl','account.profile.signInRequired'));
   const home=accountHome(env,actor.id);
   if(request.method==='GET'){
     const {birthDate,birthYear}=await home.getBirthProfile();
@@ -692,7 +692,7 @@ async function birthdateApi(request,env){
 // permissions are actually backed by a verified account index.
 async function discoveryApi(request,env){
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Aanmelden vereist');
+  if(!actor)return deny(401,translate('nl','account.discovery.signInRequired'));
   if(request.method!=='GET')
     return deny(409,'Vindbaarheid is nog niet beschikbaar in deze Free-test');
   return json({publicHandle:actor.publicHandle||'',discoverable:false});
@@ -741,7 +741,7 @@ function socialMemoryHome(env,storyId){
 async function accountSocialLists(request,env){
   if(request.method!=='GET')return deny(405,'Methode niet toegestaan');
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Aanmelden vereist');
+  if(!actor)return deny(401,translate('nl','account.socialLists.signInRequired'));
   const p=new URL(request.url).pathname;
   const ids=await accountHome(env,actor.id).socialStoryIds();
   if(!Array.isArray(ids)||ids.length>10000)throw Error('INVALID_SOCIAL_OWNER_INDEX');
@@ -775,7 +775,7 @@ async function revokeAccountShare(request,env,shareHash){
     return deny(405,'Methode niet toegestaan');
   if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Aanmelden vereist');
+  if(!actor)return deny(401,translate('nl','account.revokeShare.signInRequired'));
   const home=accountHome(env,actor.id),storyId=await home.socialShareStory(shareHash);
   if(!storyId)return deny(404,'Deze deellink is niet van dit account');
   const result=await socialMemoryHome(env,storyId).revokeShare(actor.id,shareHash);
@@ -788,7 +788,7 @@ async function revokeAccountGrant(request,env,storyId,recipientId){
   if(request.method!=='POST')return deny(405,'Methode niet toegestaan');
   if(!sameOrigin(request))return deny(403,'Ongeldige herkomst');
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Aanmelden vereist');
+  if(!actor)return deny(401,translate('nl','account.revokeGrant.signInRequired'));
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipientId||''))
     return deny(400,'Ongeldige ontvanger');
   const ids=await accountHome(env,actor.id).socialStoryIds();
@@ -830,7 +830,7 @@ function expandWhatsAppToken(short){
 async function legacyShareApi(request,env){
  const u=new URL(request.url),p=u.pathname,m=request.method;
  const actor=await sessionAccount(request,env);
- if(!actor)return deny(401,'Aanmelden vereist');
+ if(!actor)return deny(401,translate('nl','account.legacyShare.signInRequired'));
  if(m!=='GET'&&!sameOrigin(request))return deny(403,'Ongeldige herkomst');
  const link=/^\/api\/pwa\/memory-link$/.test(p);
  if(link){
@@ -1415,7 +1415,7 @@ async function publicPage(request,env){
 // only in the isolated branch; do not deploy to existing F5 QA without approval.
 async function privateBackupPage(request,env){
  const actor=await sessionAccount(request,env);
- if(!actor)return deny(401,'Aanmelden vereist voor lokale back-up');
+ if(!actor)return deny(401,translate('nl','account.backup.pageSignInRequired'));
  const scope=await privateAccountScope(actor.id);
  const name='talera-free-local-'+scope.slice(0,32)+'-v1';
  return new Response(scheduleVerifiedOfflineShell(localBackupPage(name)),{status:200,headers:{
@@ -1450,7 +1450,7 @@ async function tvPage(request,env){
 }
 async function privateBackupModule(request,env,pathname){
  const actor=await sessionAccount(request,env);
- if(!actor)return deny(401,'Aanmelden vereist voor back-upcode');
+ if(!actor)return deny(401,translate('nl','account.backup.moduleSignInRequired'));
  if(!env.ASSETS)return deny(503,'Back-upcode niet beschikbaar');
  const asset='/__talera_free/f5backup/'+BACKUP_MODULES[pathname];
  const res=await env.ASSETS.fetch(new Request(new URL(asset,request.url)));
@@ -1610,7 +1610,7 @@ export default {
       if(p==='/api/device-transfer'){
         if(m!=='POST'||!sameOrigin(request)||!(request.headers.get('content-type')||'').startsWith('application/json'))return deny(403,'Ongeldige verbinding');
         const actor=await sessionAccount(request,env);
-        if(!actor)return deny(401,'Aanmelden vereist');
+        if(!actor)return deny(401,translate('nl','account.deviceTransfer.signInRequired'));
         try{
           const command=await body(request);
           if(command?.action==='offer'&&Object.keys(command).sort().join()!=='action,code')return deny(400,'Verbinding niet beschikbaar');
@@ -1637,7 +1637,7 @@ export default {
       if(p==='/api/memories'){
         const actor=await sessionAccount(request,env);
         return actor?deny(409,'Herinneringen staan alleen lokaal op je telefoon'):
-          deny(401,'Aanmelden vereist');
+          deny(401,translate('nl','account.localMemories.signInRequired'));
       }
       if(p==='/api/pwa/memory-link'||/^\/api\/memories\/[a-f0-9]{64}\/shares$/.test(p)||
          /^\/api\/shares\/[a-f0-9]{64}\/(?:photo|photo-full|audio|video|preview|revoke|manifest|poster\/\d{1,2}|media\/\d{1,2}\/\d{1,2})$/.test(p))

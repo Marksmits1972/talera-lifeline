@@ -1302,7 +1302,7 @@ async function publicPage(request,env){
   const homeScreen=pathname==='/mijn-leven'||pathname==='/meldingen';
   const opensHomeMenu=pathname==='/mijn-leven'&&!new URL(request.url).search;
   const sourcePath=pathname==='/meldingen'?'/mijn-leven':pathname;
-  if(!env.ASSETS)return deny(503,'PWA-bestanden niet beschikbaar');
+  if(!env.ASSETS)return deny(503,translate('nl','pwa.api.page.assetsMissing'));
   const sessionToken=readSessionCookie(request);
   const actor=sessionToken?await sessionAccount(request,env):null;
   if(actor){
@@ -1312,9 +1312,9 @@ async function publicPage(request,env){
     if((homeScreen||pathname==='/present')&&birthYear===null)
       return deny(503,translate('nl','account.timeline.birthDateMissing'));
     const originalRef=referencePages[sourcePath];
-    if(!originalRef)return deny(503,'Originele PWA-bron ontbreekt');
+    if(!originalRef)return deny(503,translate('nl','pwa.api.page.sourceMissing'));
     const response=await env.ASSETS.fetch(new Request(new URL(originalRef,origin)));
-    if(!response.ok)return deny(503,'PWA-bron niet bereikbaar');
+    if(!response.ok)return deny(503,translate('nl','pwa.api.page.sourceUnavailable'));
     const original=await response.text();
     // A year-only profile starts the timeline at the calendar boundary.
     // The boundary is never written to the profile as a birth date.
@@ -1323,7 +1323,7 @@ async function publicPage(request,env){
       pathname==='/present'?personalizePresent(original,timelineStart):original;
     // Refuse to show a wrong or default timeline if source markers changed.
     if((homeScreen||pathname==='/present')&&privateHtml===original)
-      return deny(503,'De persoonlijke tijdlijn kon niet veilig worden gemaakt');
+      return deny(503,translate('nl','pwa.api.page.timelineFailed'));
     // Isolate *local* originals, audio, video, photo and cue records by
     // verified account, without changing recorder, swipe or presentation logic.
     // If the upstream memory-store script ever changes, fail closed.
@@ -1331,7 +1331,7 @@ async function publicPage(request,env){
     let scoped=scopeLocalMemories(privateHtml,editReturnAccountScope);
     if(pathname==='/tell')scoped=connectCompactPhotoImport(scoped);
     if(pathname==='/present'){
-      if(scoped.split('__TALERA_RECEIVED_SCOPE__').length!==2)return deny(503,'Ontvangen herinneringen niet beschikbaar');
+      if(scoped.split('__TALERA_RECEIVED_SCOPE__').length!==2)return deny(503,translate('nl','pwa.api.page.receivedUnavailable'));
       scoped=scoped.replace('__TALERA_RECEIVED_SCOPE__',editReturnAccountScope);
     }
     // Only an explicitly configured existing Worker enables online enrichment.
@@ -1380,9 +1380,9 @@ async function publicPage(request,env){
   // bundled example memories. Use the zero-example guest variant of the
   // SAME TALERA page; real account records are not read without sign-in.
   const asset=guestPages[sourcePath];
-  if(!asset)return deny(503,'Lege anonieme PWA-shell ontbreekt');
+  if(!asset)return deny(503,translate('nl','pwa.api.page.anonymousMissing'));
   const r=await env.ASSETS.fetch(new Request(new URL(asset,origin)));
-  if(!r.ok)return deny(503,'Anonieme PWA-shell is niet beschikbaar');
+  if(!r.ok)return deny(503,translate('nl','pwa.api.page.anonymousUnavailable'));
   const headers=new Headers(r.headers);
   for(const key of ['content-length','etag','content-encoding','cf-cache-status','age'])headers.delete(key);
   headers.set('cache-control','private, no-store');
@@ -1431,7 +1431,7 @@ async function tvPage(request,env){
  if(tvModule(path)){
   const asset='/__talera_free/f5tv/'+path.slice(TV_MODULE_PATH.length);
   const result=await env.ASSETS.fetch(new Request(new URL(asset,request.url)));
-  if(!result.ok)return deny(404,'TV-code ontbreekt');
+  if(!result.ok)return deny(404,translate('nl','tv.api.codeMissing'));
   return new Response(result.body,{headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
  }
  if(path==='/tv')return new Response(tvReceiverPage(requestLanguage(request)),{headers:{...headers,'content-type':'text/html; charset=utf-8',
@@ -1440,21 +1440,21 @@ async function tvPage(request,env){
   // No account/session lookup, no private scope, no offline preparation.
   // Read only the same verified public presentation template as /present.
   const ref=referencePages['/present'];
-  if(!ref||!env.ASSETS)return deny(503,'Originele presentatie ontbreekt');
+  if(!ref||!env.ASSETS)return deny(503,translate('nl','tv.api.presentationMissing'));
   const original=await env.ASSETS.fetch(new Request(new URL(ref,request.url)));
-  if(!original.ok)return deny(503,'Originele presentatie niet bereikbaar');
+  if(!original.ok)return deny(503,translate('nl','tv.api.presentationUnavailable'));
   const prepared=await assetizeHtml(renderTvPresentationFrame(await original.text()),new Set([...approvedAssets,...languageAssets]));
   return new Response(prepared.html,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':TV_FRAME_CSP}});
  }
- return deny(404,'Niet gevonden');
+ return deny(404,translate('nl','tv.api.routeMissing'));
 }
 async function privateBackupModule(request,env,pathname){
  const actor=await sessionAccount(request,env);
  if(!actor)return deny(401,translate('nl','account.backup.moduleSignInRequired'));
- if(!env.ASSETS)return deny(503,'Back-upcode niet beschikbaar');
+ if(!env.ASSETS)return deny(503,translate('nl','pwa.api.backup.codeUnavailable'));
  const asset='/__talera_free/f5backup/'+BACKUP_MODULES[pathname];
  const res=await env.ASSETS.fetch(new Request(new URL(asset,request.url)));
- if(!res.ok)return deny(503,'Back-upcode ontbreekt');
+ if(!res.ok)return deny(503,translate('nl','pwa.api.backup.codeMissing'));
  return new Response(res.body,{status:200,headers:{
   'content-type':'text/javascript; charset=utf-8',
   'cache-control':'private, no-store','x-content-type-options':'nosniff',
@@ -1474,17 +1474,17 @@ async function privateEmbeddedPlayer(request,env){
   const params=[...url.searchParams.entries()];
   if(request.method!=='GET'||params.length!==1||
     params[0][0]!=='mode'||!['present','record'].includes(params[0][1]))
-    return deny(404,'Ongeldige afspeelroute');
+    return deny(404,translate('nl','pwa.api.player.routeInvalid'));
   const actor=await sessionAccount(request,env);
-  if(!actor)return deny(401,'Sessie verlopen; meld je opnieuw aan');
+  if(!actor)return deny(401,translate('nl','pwa.api.player.sessionExpired'));
   const reference=referencePages[params[0][1]==='record'?
     '/vertelmodus-embed-record':'/vertelmodus-embed'];
-  if(!reference||!env.ASSETS)return deny(503,'Originele afspeelfunctie ontbreekt');
+  if(!reference||!env.ASSETS)return deny(503,translate('nl','pwa.api.player.sourceMissing'));
   const r=await env.ASSETS.fetch(new Request(new URL(reference,url.origin)));
-  if(!r.ok)return deny(503,'Originele afspeelfunctie niet bereikbaar');
+  if(!r.ok)return deny(503,translate('nl','pwa.api.player.sourceUnavailable'));
   const source=await r.text();
   if(!source.includes('taleraZero')||!source.includes('postMessage'))
-    return deny(503,'Originele afspeelbron niet geverifieerd');
+    return deny(503,translate('nl','pwa.api.player.sourceUnverified'));
   // The top-level app pages are unframeable; this ONE authenticated
   // same-origin player MUST permit framing or iPhone keeps its first image.
   const csp=F5_BROWSER_CSP
@@ -1504,11 +1504,11 @@ async function privateEmbeddedPlayer(request,env){
 async function publicPwaSupport(request,env){
  const pathname=new URL(request.url).pathname;
  const asset=verifiedPublicSupport[pathname];
- if(!asset||request.method!=='GET'||!env.ASSETS)return deny(404,'PWA-onderdeel niet beschikbaar');
+ if(!asset||request.method!=='GET'||!env.ASSETS)return deny(404,translate('nl','pwa.api.asset.unavailable'));
  const source=await env.ASSETS.fetch(new Request(new URL(asset,new URL(request.url).origin)));
- if(!source.ok)return deny(503,'PWA-onderdeel kan niet worden geladen');
+ if(!source.ok)return deny(503,translate('nl','pwa.api.asset.loadFailed'));
  const locality=/^\/__talera_free\/places-[a-f0-9]{64}\.(bin|json)$/.test(pathname);
- if(locality&&new URL(request.url).search)return deny(404,'Onbekend plaatsenregister');
+ if(locality&&new URL(request.url).search)return deny(404,translate('nl','pwa.api.asset.localityUnknown'));
  const contentType=locality?(pathname.endsWith('.bin')?'application/octet-stream':'application/json; charset=utf-8'):pathname==='/sw.js'?'text/javascript; charset=utf-8':
    pathname==='/manifest.webmanifest'?'application/manifest+json; charset=utf-8':
    pathname.endsWith('.svg')?'image/svg+xml':'image/png';
@@ -1532,9 +1532,9 @@ async function publicScript(request,env){
   const pathname=new URL(request.url).pathname;
   const file=verifiedPublicScripts[pathname];
   if(!file||request.method!=='GET'||!env.ASSETS)
-    return deny(404,'Dit statische PWA-script is niet beschikbaar');
+    return deny(404,translate('nl','pwa.api.script.unavailable'));
   const r=await env.ASSETS.fetch(new Request(new URL(file,new URL(request.url).origin)));
-  if(!r.ok)return deny(503,'Gecontroleerd PWA-script niet bereikbaar');
+  if(!r.ok)return deny(503,translate('nl','pwa.api.script.unreachable'));
   return new Response(r.body,{status:200,headers:{
     'content-type':'text/javascript; charset=utf-8','cache-control':'private, no-store',
     'x-content-type-options':'nosniff'
@@ -1579,11 +1579,11 @@ export default {
     if(p==='/__f5/ready'&&m==='GET'&&!url.search)
       return readiness(url.origin,env);
     if(!hasRequiredConfiguration(env))
-      return deny(503,'F5-testomgeving niet correct ingericht');
+      return deny(503,translate('nl','pwa.api.router.setupInvalid'));
     // Legacy private invitation paths are retired, not another app/version.
     // Users arrive by the single normal app URL and authenticate themselves.
     if(p==='/__f5/start'||p==='/__f5/entry'){
-      if(m!=='GET')return deny(410,'Deze tijdelijke uitnodiging wordt niet meer gebruikt');
+      if(m!=='GET')return deny(410,translate('nl','pwa.api.router.invitationRetired'));
       return new Response(null,{status:302,headers:{
         location:'/mijn-leven','cache-control':'no-store'
       }});
@@ -1607,7 +1607,7 @@ export default {
     if(p==='/__f5/backup'&&m==='GET'){
       if(url.search.length>2048||
          [...url.searchParams.keys()].some(k=>/^(?:db|database|scope|account|user|target|story|file|redirect|url|token)$/i.test(k)))
-        return deny(404,'Niet gevonden');
+        return deny(404,translate('nl','pwa.api.router.routeMissing'));
       return privateBackupPage(request,env);
     }
     if(Object.hasOwn(BACKUP_MODULES,p)&&m==='GET'&&!url.search)
@@ -1620,7 +1620,7 @@ export default {
       FREE_SHARE_ID.test(url.searchParams.get('localMemoryId')||'');
     if(url.search&&!exactLegacyShareLookup&&!allowedLocalUiSearch(url)&&!allowedVersionCheck(url,m)){
       const canonical=canonicalReferralUiPath(url,m);
-      if(!canonical)return deny(404,'Niet gevonden');
+      if(!canonical)return deny(404,translate('nl','pwa.api.router.canonicalMissing'));
       return new Response(null,{status:302,headers:{
         location:canonical,'cache-control':'private, no-store',
         'x-content-type-options':'nosniff','referrer-policy':'no-referrer'
@@ -1633,23 +1633,23 @@ export default {
       if(p==='/api/tv-pairing')return tvPairingApi(request,env,{namespace:ns,getAccount:()=>sessionAccount(request,env),sign:signActor});
       if(m==='GET'&&!url.search&&(p==='/tv'||p==='/tv/present'||tvModule(p)))return tvPage(request,env);
       if(p==='/api/device-transfer'){
-        if(m!=='POST'||!sameOrigin(request)||!(request.headers.get('content-type')||'').startsWith('application/json'))return deny(403,'Ongeldige verbinding');
+        if(m!=='POST'||!sameOrigin(request)||!(request.headers.get('content-type')||'').startsWith('application/json'))return deny(403,translate('nl','account.deviceTransfer.connectionInvalid'));
         const actor=await sessionAccount(request,env);
         if(!actor)return deny(401,translate('nl','account.deviceTransfer.signInRequired'));
         try{
           const command=await body(request);
-          if(command?.action==='offer'&&Object.keys(command).sort().join()!=='action,code')return deny(400,'Verbinding niet beschikbaar');
+          if(command?.action==='offer'&&Object.keys(command).sort().join()!=='action,code')return deny(400,translate('nl','account.deviceTransfer.offerInvalid'));
           // Account-discoverable invitations use an ephemeral secret only in
           // authenticated JSON (never URL/query/logs); bind it to the locator.
           if(command?.action==='create'&&Object.hasOwn(command,'secret')){
             if(typeof command.secret!=='string'||!/^[a-f0-9]{20}$/.test(command.secret)||
                command.code!==(await shaHex('talera-transfer-v1:'+command.secret)).slice(0,32))
-              return deny(400,'Verbinding niet beschikbaar');
+              return deny(400,translate('nl','account.deviceTransfer.secretInvalid'));
           }
           const sid=await shaHex(readSessionCookie(request));
           const result=await accountHome(env,actor.id).transferSignal(sid,command);
           return json(result,command?.action==='create'&&result?.reason==='PAIR_BUSY'?409:200);
-        }catch{return deny(409,'Verbinding niet beschikbaar');}
+        }catch{return deny(409,translate('nl','account.deviceTransfer.commandFailed'));}
       }
       if(p==='/api/capture-place')return capturePlaceApi(request,env,{getAccount:()=>sessionAccount(request,env),getScope:privateAccountScope});
       if(AUTH_PATHS.has(p))return accountApi(request,env);
@@ -1661,7 +1661,7 @@ export default {
       // a network request can never retrieve Free originals from this Worker.
       if(p==='/api/memories'){
         const actor=await sessionAccount(request,env);
-        return actor?deny(409,'Herinneringen staan alleen lokaal op je telefoon'):
+        return actor?deny(409,translate('nl','account.localMemories.localOnly')):
           deny(401,translate('nl','account.localMemories.signInRequired'));
       }
       if(p==='/api/pwa/memory-link'||/^\/api\/memories\/[a-f0-9]{64}\/shares$/.test(p)||
@@ -1712,11 +1712,11 @@ export default {
       if(p.startsWith('/__clean/'))return publicScript(request,env);
       if(Object.hasOwn(verifiedPublicSupport,p))return publicPwaSupport(request,env);
       // No fallback to the live TALERA services; unported routes fail closed.
-      return deny(404,'Niet beschikbaar in deze geïsoleerde test');
+      return deny(404,translate('nl','pwa.api.router.isolatedUnavailable'));
     }catch(error){
       // Never log cookies, account names, passwords, signatures or tokens.
       console.error('TALERA_F5_INTERNAL_FAILURE');
-      return deny(503,'F5-testservice tijdelijk onbereikbaar');
+      return deny(503,translate('nl','pwa.api.router.serviceUnavailable'));
     }
   }
 };

@@ -17,12 +17,12 @@ const bundle=path.join(persist,'f5-worker.mjs');
 // Compile the identical Worker entry and serve the prebuilt existing public
 // asset directory. All DO/R2 requests use real local workerd bindings.
 await build({entryPoints:[path.join(here,'f5-worker.mjs')],bundle:true,format:'esm',external:['cloudflare:workers'],outfile:bundle});
-async function start(mode){
+async function start(mode,{configured=true,assetBinding=true}={}){
  worker=new Miniflare(convertV4MiniflareOptions({name:config.name,modules:true,scriptPath:bundle,compatibilityDate:config.compatibility_date,
-  resourcePersistencePath:path.join(persist,'state'),assets:{directory:path.resolve(here,config.assets.directory),binding:'ASSETS',run_worker_first:true,routerConfig:{has_user_worker:true}},
+  resourcePersistencePath:path.join(persist,'state'),...(assetBinding?{assets:{directory:path.resolve(here,config.assets.directory),binding:'ASSETS',run_worker_first:true,routerConfig:{has_user_worker:true}}}:{}),
   durableObjects:Object.fromEntries(config.durable_objects.bindings.map(b=>[b.name,{className:b.class_name,useSQLite:true}])),
   r2Buckets:Object.fromEntries(config.r2_buckets.map(b=>[b.binding,b.bucket_name])),
-  bindings:{...config.vars,STAGING_F5_KEY:gate,STAGING_ACCESS_KEY:'2'.repeat(64),STAGING_SOCIAL_KEY:'3'.repeat(64),
+  bindings:{...config.vars,...(configured?{STAGING_F5_KEY:gate}:{}),STAGING_ACCESS_KEY:'2'.repeat(64),STAGING_SOCIAL_KEY:'3'.repeat(64),
    AUTH_NAMESPACE_KEY:'SYNTHETIC_R2_TEST_ONLY_ACCOUNT_KEY_NOT_PRODUCTION',DEMO_IDENTITY_KEY:'SYNTHETIC_R2_TEST_ONLY_SOCIAL_KEY_NOT_PRODUCTION',WHATSAPP_MEDIA_WRITE_MODE:mode}}));
  const health=await worker.dispatchFetch(origin+'/__f5/health');assert.equal(health.status,200,(await health.text()).slice(0,2000));
 }
@@ -79,8 +79,27 @@ async function matched(link,part,cookie,bytes){
  const r=await ok(await req('GET',link.route+part,{cookie}));
  assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal(sha(new Uint8Array(await r.arrayBuffer())),sha(bytes));
 }
+async function assertReadiness(expected){
+ const response=await req('GET','/__f5/ready');
+ assert.equal(response.status,expected?200:503);
+ assert.match(response.headers.get('cache-control')||'',/no-store/);
+ assert.deepEqual(await response.json(),{ready:expected});
+}
 try {
+ await start('legacy',{configured:false});
+ await assertReadiness(false);
+ for(const route of ['/mijn-leven','/present','/tell','/manifest.webmanifest','/api/me'])
+  assert.equal((await req('GET',route)).status,503);
+ await stop();
+ await start('legacy',{assetBinding:false});
+ await assertReadiness(false);
+ await stop();
  await start('legacy');
+ await assertReadiness(true);
+ for(const route of ['/mijn-leven','/present','/tell','/manifest.webmanifest'])
+  await ok(await req('GET',route));
+ assert.equal((await req('GET','/api/me')).status,401);
+ console.log('TALERA_CORE_READINESS_LOCAL_PASS');
  const owner=await account('a'),other=await account('b','1967-09-11');
  for(const route of ['/mijn-leven','/meldingen','/mijn-leven?published=local-12345678']){
   const responses=await Promise.all([owner,other].map(async cookie=>ok(await req('GET',route,{cookie}))));

@@ -383,3 +383,21 @@ test('compiled characteristic filter retains account-isolated private library an
  for(const query of ['theme=Familie&memory=1','theme=Familie&memory=local-12345678&extra=1','decade=2021&memory=local-12345678','memory=local-12345678&memory=local-87654321'])
    assert.equal(context.localOfflinePage(new URL('/present?'+query,'https://example.invalid')),null);
 });
+
+test('generated late accessibility binding preserves Dutch fallback before engine initialization',()=>{
+ for(const [route,el,attr,key] of [['/mijn-leven','del','aria-label','core.home.deleteMemoryAria'],['/present','bar','aria-label','core.present.appBarAria']]){
+  for(const pages of [referencePages,guestPages]){
+   const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+pages[route],'utf8');
+   const master=languageCatalog.nl[key];
+   const statement="(window.TaleraI18n?.setTextAttribute?window.TaleraI18n.setTextAttribute("+el+",'"+attr+"','"+key+"'):("+el+".setAttribute('data-i18n-"+attr+"','"+key+"'),"+el+".setAttribute('"+attr+"',"+JSON.stringify(master.trim()?master:'')+")))";
+   assert.equal(html.split(statement).length,2,'exact generated position '+key);
+   const attrs={},node={setAttribute:(name,value)=>{attrs[name]=value}};
+   vm.runInNewContext(statement,{window:{},[el]:node});
+   assert.equal(attrs[attr],master);
+   assert.equal(attrs['data-i18n-'+attr],key);
+   let bound;
+   vm.runInNewContext(statement,{window:{TaleraI18n:{setTextAttribute:(node,name,k)=>{bound=[name,k]}}},[el]:node});
+   assert.deepEqual(bound,[attr,key]);
+  }
+ }
+});

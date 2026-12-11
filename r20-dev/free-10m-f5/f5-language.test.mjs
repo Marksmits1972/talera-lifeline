@@ -173,6 +173,25 @@ test('whole contextual phrases, singular and plural stay independently editable 
   assert.ok(!/\(en\)|\(s\)/.test(translate(lang,key,params)));
  }
 });
+test('compiled audio status and accessible labels use independent keys for every state',()=>{
+ const html=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/present'],'utf8');
+ const start=html.indexOf('function setUi(){'),end=html.indexOf('function cancelAutoStart()',start);
+ assert.ok(start>=0&&end>start,'Original audio UI source');
+ const code=html.slice(start,end);
+ const cases=[[{"loading":true},"core.present.audioLoadingLabel","core.present.audioLoadingAria"],[{"paused":false},"core.present.audioPaused","core.present.audioPausedAria"],[{"loadFailed":true},"core.present.playRetry","core.present.audioRetryAria"],[{"autoBlocked":true},"core.present.audioTapLabel","core.present.audioTapAria"],[{"currentTime":3},"core.present.audioResumeLabel","core.present.audioResumeAria"],[{},"core.present.audioListenLabel","core.present.audioListenAria"]];
+ for(const [state,label,aria] of cases){
+  const found={};
+  const context={window:{TaleraI18n:{setText:(_,k)=>found.label=k,setTextAttribute:(_,attr,k)=>found[attr]=k}},
+   audio:{paused:true,ended:false,currentTime:0,...state},audioLabel:{},
+   audioButton:{classList:{toggle(){}},querySelector:()=>null},loading:!!state.loading,loadFailed:!!state.loadFailed,autoBlocked:!!state.autoBlocked};
+  vm.runInNewContext(code+'\\nsetUi();',context);
+  assert.equal(found.label,label);assert.equal(found['aria-label'],aria);
+  assert.ok(languageCatalog.nl[label]&&languageCatalog.nl[aria]);
+ }
+ assert.ok(html.includes("setText(focusText,'core.present.focusToday')"));
+ const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
+ assert.ok(home.includes("setText(badge,'core.home.exampleCardBadge')"));
+});
 test('Home navigation and desktop presentation use independent position keys',()=>{
  const home=fs.readFileSync('r20-dev/free-10m-delivery/public'+referencePages['/mijn-leven'],'utf8');
  for(const [id,key] of [['navMine','core.home.mineNavText'],['navShared','core.home.sharedNavText'],['navNotifications','core.home.notificationsNavText'],['talera-desktop-present-link','core.home.desktopPresentationLink']]){

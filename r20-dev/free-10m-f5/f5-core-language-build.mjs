@@ -392,6 +392,11 @@ const dynamicPositions={
    "action.textContent='Verwijderen'",
    "window.TaleraI18n.setText(action,'core.home.delete')",
    1
+  ],
+  [
+   "badge.textContent='VOORBEELD'",
+   "window.TaleraI18n.setText(badge,'core.home.exampleCardBadge')",
+   1
   ]
  ],
  "/present": [
@@ -432,6 +437,41 @@ const dynamicPositions={
   [
    "<span>Foto’s beheren</span><span>›</span></button>",
    "<span data-i18n=\"core.present.managePhotosAction\">Foto’s beheren</span><span>›</span></button>"
+  ],
+  [
+   "focusText.textContent=window.TaleraI18n?.t(\"present.today\")||\"vandaag\";",
+   "window.TaleraI18n.setText(focusText,'core.present.focusToday');",
+   1
+  ],
+  [
+   "audioLabel.textContent='Laden';audioButton.setAttribute('aria-label','Gesproken verhaal laden');",
+   "window.TaleraI18n.setText(audioLabel,'core.present.audioLoadingLabel');window.TaleraI18n.setTextAttribute(audioButton,'aria-label','core.present.audioLoadingAria');",
+   1
+  ],
+  [
+   "audioButton.setAttribute('aria-label','Gesproken verhaal pauzeren')",
+   "window.TaleraI18n.setTextAttribute(audioButton,'aria-label','core.present.audioPausedAria')",
+   1
+  ],
+  [
+   "audioButton.setAttribute('aria-label','Gesproken verhaal opnieuw laden')",
+   "window.TaleraI18n.setTextAttribute(audioButton,'aria-label','core.present.audioRetryAria')",
+   1
+  ],
+  [
+   "audioLabel.textContent='Tik om te luisteren';audioButton.setAttribute('aria-label','Tik om het gesproken verhaal te starten');",
+   "window.TaleraI18n.setText(audioLabel,'core.present.audioTapLabel');window.TaleraI18n.setTextAttribute(audioButton,'aria-label','core.present.audioTapAria');",
+   1
+  ],
+  [
+   "audioLabel.textContent=(audio.currentTime>0&&!audio.ended)?'Verder':'Luister';",
+   "window.TaleraI18n.setText(audioLabel,(audio.currentTime>0&&!audio.ended)?'core.present.audioResumeLabel':'core.present.audioListenLabel');",
+   1
+  ],
+  [
+   "audioButton.setAttribute('aria-label',(audio.currentTime>0&&!audio.ended)?'Verder luisteren naar het gesproken verhaal':'Luister naar het gesproken verhaal');",
+   "window.TaleraI18n.setTextAttribute(audioButton,'aria-label',(audio.currentTime>0&&!audio.ended)?'core.present.audioResumeAria':'core.present.audioListenAria');",
+   1
   ]
  ],
  "/tell": [

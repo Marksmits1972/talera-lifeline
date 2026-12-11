@@ -357,6 +357,20 @@ console.log('TALERA_LIBRARY_WRITE_SYNC_ASYNC_QUOTA_ABORT_AND_COMMIT_BOUNDARY_PAS
   assert.equal(finished,false,'a snapshot requires readonly transaction completion');
   fresh.tx.oncomplete();const rows=await read;
   assert.deepEqual(rows.stories,[story]);assert.equal(rows.files.length,files.length);
+  // Two previously active snapshots may retire concurrently; neither
+  // terminal event can unlock the other's unfinished abort.
+  const one=readFixture(),two=readFixture();
+  const p1=outcome(readAll(one.db)),p2=outcome(readAll(two.db));
+  fire(60000);fire(60000);
+  assert.equal((await p1).error,'TALERA_RESTORE_READ_TIMEOUT');
+  assert.equal((await p2).error,'TALERA_RESTORE_READ_TIMEOUT');
+  two.tx.onabort();
+  assert.equal((await outcome(readAll(readFixture().db))).error,'TALERA_RESTORE_READ_RETIRING');
+  one.tx.onabort();
+  const final=readFixture(),complete=readAll(final.db);
+  final.requests.stories.result=[];final.requests.files.result=[];
+  final.requests.stories.onsuccess();final.requests.files.onsuccess();final.tx.oncomplete();
+  assert.deepEqual(await complete,{stories:[],files:[]});
   assert.equal(timers.size,0);
  }finally{
   globalThis.setTimeout=oldSet;globalThis.clearTimeout=oldClear;

@@ -69,7 +69,10 @@ function readOnlyRows(db,names){
  return new Promise((resolve,reject)=>{
   let tx,timer=null,settled=false,remaining=names.length;
   const rows=new Array(names.length),token={};
-  const release=()=>{if(retiringReads.get(key)===token)retiringReads.delete(key)};
+  const release=()=>{
+   const pending=retiringReads.get(key);
+   if(pending){pending.delete(token);if(!pending.size)retiringReads.delete(key)}
+  };
   const fail=error=>{
    if(settled)return;
    settled=true;clearTimeout(timer);reject(error);
@@ -78,7 +81,9 @@ function readOnlyRows(db,names){
    if(settled)return;
    // An abort request is not proof of completion. Until the native
    // terminal event, do not pile another snapshot onto this database.
-   retiringReads.set(key,token);
+   let pending=retiringReads.get(key);
+   if(!pending)retiringReads.set(key,pending=new Set());
+   pending.add(token);
    fail(error);
    try{tx.abort()}catch{}
   };

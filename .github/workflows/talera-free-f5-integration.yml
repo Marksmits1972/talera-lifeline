@@ -3481,3 +3481,137 @@ jobs:
           F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
           F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
         run: node candidate/r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --release
+
+  # A release selection names an immutable, previously tested artifact, not
+  # the moving development HEAD. This job has no deployment credential.
+  f5_pinned_release_package:
+    name: Verify the exact selected TALERA historical package and forward lineage
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && startsWith(github.event.head_commit.message, 'Prepare TALERA QA pinned release ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source: ${{ steps.lock.outputs.candidateSha }}
+      archive: ${{ steps.lock.outputs.archiveSha256 }}
+      zip: ${{ steps.lock.outputs.zipSha256 }}
+      run: ${{ steps.lock.outputs.runId }}
+      artifact: ${{ steps.lock.outputs.artifactId }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run existing and pinned release security contracts
+        run: |
+          set -euo pipefail
+          node --check r20-dev/free-10m-f5/f5-existing-r2-upload.mjs
+          node --test r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
+      - id: lock
+        name: Lock the previous exact green test evidence and live baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,appendFileSync} from 'node:fs';
+          import {parsePinnedReleaseSelection,verifyGreenCandidate,verifySelectedReleaseLineage,CANDIDATE_BRANCH} from './r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.mjs';
+          const e=process.env;
+          const event=JSON.parse(readFileSync(e.GITHUB_EVENT_PATH,'utf8'));
+          assert.equal(e.GITHUB_REPOSITORY,'Marksmits1972/talera-lifeline');
+          assert.equal(event.ref,'refs/heads/'+CANDIDATE_BRANCH);
+          assert.equal(event.after,e.GITHUB_SHA);
+          const pinned=parsePinnedReleaseSelection(event.head_commit?.message);
+          const get=async(path,raw=false)=>{
+           const r=await fetch('https://api.github.com/repos/'+e.GITHUB_REPOSITORY+path,{headers:{Authorization:'Bearer '+e.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(60000)});
+           assert.equal(r.status,200,'GitHub evidence read failed');
+           return raw?r.text():r.json();
+          };
+          const lineage=await verifySelectedReleaseLineage(get,{...pinned,controlSha:e.GITHUB_SHA});
+          const proof=await verifyGreenCandidate(get,{...pinned,selectedRelease:true});
+          for(const [k,v] of Object.entries(pinned))appendFileSync(e.GITHUB_OUTPUT,k+'='+v+'\n');
+          console.log('TALERA_PINNED_RELEASE_CANDIDATE_PASS',JSON.stringify({proof,lineage,expectedDeploymentId:pinned.expectedDeploymentId}));
+          JS
+      - name: Verify the existing exact artifact bytes without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          F5_TESTED_SOURCE_SHA: ${{ steps.lock.outputs.candidateSha }}
+          F5_TESTED_ARCHIVE_SHA256: ${{ steps.lock.outputs.archiveSha256 }}
+          F5_TESTED_ZIP_SHA256: ${{ steps.lock.outputs.zipSha256 }}
+          F5_TESTED_ARTIFACT_ID: ${{ steps.lock.outputs.artifactId }}
+        run: |
+          set -euo pipefail
+          [[ "$F5_TESTED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$F5_TESTED_SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$F5_TESTED_ZIP_SHA256" =~ ^[a-f0-9]{64}$ && "$F5_TESTED_ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip" > "$RUNNER_TEMP/talera.zip"
+          echo "$F5_TESTED_ZIP_SHA256  $RUNNER_TEMP/talera.zip" | sha256sum -c -
+          test "$(unzip -p "$RUNNER_TEMP/talera.zip" source.sha)" = "$F5_TESTED_SOURCE_SHA"
+          test "$(unzip -p "$RUNNER_TEMP/talera.zip" candidate.tar.gz | sha256sum | cut -d' ' -f1)" = "$F5_TESTED_ARCHIVE_SHA256"
+
+  f5_pinned_approval_release:
+    name: Publish the verified pinned TALERA package to the existing test link
+    needs: f5_pinned_release_package
+    if: ${{ github.event_name == 'push' && github.ref_name == 'feature/free-f5-library-boundary-20261117' && startsWith(github.event.head_commit.message, 'Prepare TALERA QA pinned release ') }}
+    environment: talera-free-release
+    concurrency:
+      group: talera-free-f5-storage-only-iphone-qa-20261109
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      F5_TESTED_RUN_ID: ${{ needs.f5_pinned_release_package.outputs.run }}
+      F5_TESTED_SOURCE_SHA: ${{ needs.f5_pinned_release_package.outputs.source }}
+      F5_TESTED_ARCHIVE_SHA256: ${{ needs.f5_pinned_release_package.outputs.archive }}
+      F5_TESTED_ZIP_SHA256: ${{ needs.f5_pinned_release_package.outputs.zip }}
+      F5_TESTED_ARTIFACT_ID: ${{ needs.f5_pinned_release_package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.f5_pinned_release_package.outputs.source }}
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Reverify the controller and exact protected package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$F5_TESTED_SOURCE_SHA"
+          [[ "$F5_TESTED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$F5_TESTED_ZIP_SHA256" =~ ^[a-f0-9]{64}$ && "$F5_TESTED_ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$F5_TESTED_ARTIFACT_ID/zip" > "$RUNNER_TEMP/talera.zip"
+          echo "$F5_TESTED_ZIP_SHA256  $RUNNER_TEMP/talera.zip" | sha256sum -c -
+          test "$(unzip -p "$RUNNER_TEMP/talera.zip" source.sha)" = "$F5_TESTED_SOURCE_SHA"
+          unzip -p "$RUNNER_TEMP/talera.zip" candidate.tar.gz > "$RUNNER_TEMP/candidate.tar.gz"
+          echo "$F5_TESTED_ARCHIVE_SHA256  $RUNNER_TEMP/candidate.tar.gz" | sha256sum -c -
+          node --test control/r20-dev/free-10m-f5/f5-whatsapp-r2-release-preflight.test.mjs
+          cd candidate
+          rm -rf r20-dev/free-10m-delivery/public r20-dev/free-10m-delivery/generated r20-dev/free-10m-f5/generated
+          tar -xzf "$RUNNER_TEMP/candidate.tar.gz"
+          npm ci
+      - name: Upload once and verify activation using the existing protected release transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TALERA_CLOUDFLARE_RELEASE_TOKEN: ${{ secrets.TALERA_CLOUDFLARE_RELEASE_TOKEN }}
+          F5_EXPECTED_DEPLOYMENT_ID: ${{ vars.TALERA_EXPECTED_DEPLOYMENT_ID }}
+          F5_EXPECTED_ACTIVE_VERSION: ${{ vars.TALERA_EXPECTED_ACTIVE_VERSION }}
+          F5_EXPECTED_ACTIVE_SOURCE_SHA: ${{ vars.TALERA_EXPECTED_ACTIVE_SOURCE_SHA }}
+          F5_EXPECTED_ACTIVE_ARCHIVE_SHA256: ${{ vars.TALERA_EXPECTED_ACTIVE_ARCHIVE_SHA256 }}
+          F5_COMPATIBLE_RECOVERY_VERSION: ${{ vars.TALERA_COMPATIBLE_RECOVERY_VERSION }}
+          F5_COMPATIBLE_RECOVERY_SOURCE_SHA: ${{ vars.TALERA_COMPATIBLE_RECOVERY_SOURCE_SHA }}
+          F5_COMPATIBLE_RECOVERY_ARCHIVE_SHA256: ${{ vars.TALERA_COMPATIBLE_RECOVERY_ARCHIVE_SHA256 }}
+        run: node control/r20-dev/free-10m-f5/f5-existing-r2-upload.mjs --release-selected

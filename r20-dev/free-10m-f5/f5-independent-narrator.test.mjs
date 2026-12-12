@@ -229,11 +229,11 @@ const ctx={
 vm.runInNewContext(source+
   '\nthis.create=taleraCreateIndependentNarrator;',ctx);
 permanentAudio.ownerDocument=ctx.document;
-let fetchedMedia=[],deferredVoice=null,failVoiceRead=false,missingVideo=false;
+let fetchedMedia=[],deferredVoice=null,failVoiceRead=false,missingVideo=false,deferredOriginal=null;
 const motor=ctx.create({
  stage,store:{
   blob:async id=>{assert.equal(id,'voice-original');if(failVoiceRead)throw Error('Missing local voice');return deferredVoice||new FakeBlob()},
-  mediaUrl:async id=>{fetchedMedia.push(id);return missingVideo&&id==='video-C'?null:'blob:synthetic-'+id}
+  mediaUrl:async id=>{fetchedMedia.push(id);if(id==='video-C'&&deferredOriginal)return deferredOriginal;return missingVideo&&id==='video-C'?null:'blob:synthetic-'+id}
  },runtime:{currentMemory:()=>({id:current})}
 });
 await motor.open(memory);
@@ -449,6 +449,23 @@ tapSurface.tap();await new Promise(resolve=>setImmediate(resolve));
 assert.equal(firstNative.paused,false,'Only real policy denial permits a recovery tap');
 assert.equal(firstNative.muted,false);
 assert.equal(permanentAudio.src,'');motor.stop();
+
+// A cancelled swipe during a cold original read must not play an empty node.
+let resolveOriginal;
+deferredOriginal=new Promise(resolve=>{resolveOriginal=resolve});
+await enterOriginals();
+let pendingNative=made.filter(x=>x.tag==='video').at(-1);
+assert.ok(!pendingNative.src&&pendingNative.paused);
+dispatch('pointerdown',{pointerId:45,pointerType:'touch',isPrimary:true,clientX:200,clientY:210,target:validPhotoTarget});
+dispatch('pointermove',{pointerId:45,clientX:163,clientY:210});
+dispatch('pointerup',{pointerId:45});
+dispatch('talera:wheel-motion',{detail:{active:false}});
+assert.ok(!pendingNative.src&&pendingNative.paused,'Cancelled swipe must not start an empty decoder');
+resolveOriginal('blob:synthetic-video-C');deferredOriginal=null;
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(pendingNative.src,'blob:synthetic-video-C');
+assert.equal(pendingNative.paused,false);
+motor.stop();
 
 failVoiceRead=true;current=memory.id;await motor.open(memory);failVoiceRead=false;
 assert.ok(stage.children.every(x=>x.removed||!x.className?.includes('talera-independent-narrator-layer')));

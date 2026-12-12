@@ -374,6 +374,16 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   }
   const oldAudibleSource=await videoFrame.evaluate(()=>{
    const v=document.querySelector('#photoStage video.talera-v61-inline-video');
+   // Observe the actual live presenting realm, not its initial about:blank
+   // document. Capture the parent recorder while this frame is attached,
+   // so the pagehide callback never has to resolve window.parent again.
+   const observed=window.parent.__taleraTvTestRevoked;
+   if(!(observed&&typeof observed.add==='function'))throw Error('TV revoke recorder missing');
+   const revoke=URL.revokeObjectURL;
+   URL.revokeObjectURL=function(value){
+    const result=revoke.call(this,value);
+    observed.add(value);return result;
+   };
    window.parent.__taleraTvTestNativeVideo=v;
    return v.currentSrc;
   });
@@ -417,7 +427,12 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.equal(audioHandoff.oldSource,null,'Previous player source attribute was cleared');
   assert.match(audioHandoff.narratorSource,/^blob:/,'Narrator plays a native Blob URL on its own element');
   assert.notEqual(audioHandoff.narratorSource,oldAudibleSource,'Narrator uses a different audio source');
-  assert.equal(await tv.evaluate(url=>window.__taleraTvTestRevoked.has(url),oldAudibleSource),true,'Previous native video Blob URL was explicitly revoked');
+  const retiredVideo=await tv.evaluate(async url=>({
+   revoked:window.__taleraTvTestRevoked.has(url),
+   readable:await fetch(url).then(()=>true,()=>false)
+  }),oldAudibleSource);
+  assert.deepEqual(retiredVideo,{revoked:true,readable:false},
+   'Previous native video URL must be explicitly revoked AND no longer readable');
   assert.equal(await narrated.evaluate(async()=>{
    const a=window.parent.document.getElementById('talera-f5-narrator-audio');
    const bytes=await (await fetch(a.currentSrc)).arrayBuffer();

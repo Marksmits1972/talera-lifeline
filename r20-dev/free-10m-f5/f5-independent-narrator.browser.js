@@ -110,8 +110,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   // A cold iOS document can interrupt its very first play() while the
   // underlying source is being prepared. The original implementation ignored
   // AbortError forever; with a voice-driven clock that also freezes all photos.
-  // Re-try at most twice on the SAME audio node, never on a swipe, page hide,
-  // memory change or intentional pause. Then offer the existing tap unlock.
+  // Re-try at most twice on the SAME media node, never during a swipe or hide.
+  // Only a genuine policy refusal offers the existing sound-activation hint.
   function recoverInterruptedStart(s,media){
     if(!isCurrent(s)||!ownsMedia(s,media)||!media.paused||media.ended||
        s.swipeSuspended||document.hidden)return;
@@ -343,27 +343,31 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     else s.photo.hidden=true;
     s.layer.appendChild(video);s.video=video;s.videoId=frame.key;
     const current=()=>isCurrent(s)&&s.phase==='originals'&&s.video===video;
-    const finish=()=>{
-      if(!current())return;
+    let settled=false;
+    const finish=(failed=false)=>{
+      if(settled||!current())return;
+      settled=true;
       clearStart(s);
       clearButton(s);s.failPlayback=null;
       if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
       s.interruptedRetries=0;
-      removeVideo(s);done();
+      video.onended=video.onerror=null;
+      if(failed)removeVideo(s);
+      done();
     };
-    s.failPlayback=finish;
-    video.onended=finish;video.onerror=finish;
+    s.failPlayback=()=>finish(true);
+    video.onended=()=>finish();video.onerror=s.failPlayback;
     video.onplaying=()=>{if(current()){clearStart(s);video.style.opacity='1'}};
     // Bound a missing/non-settling local read; never time-limit healthy playback.
-    s.startTimer=setTimeout(finish,30000);
+    s.startTimer=setTimeout(s.failPlayback,30000);
     try{
       const url=await urlFor(s,frame,true);
       if(!current()){if(url&&s.createdUrls.delete(url))URL.revokeObjectURL(url);return}
-      if(!url){finish();return}
+      if(!url){finish(true);return}
       s.videoUrl=url;video.src=url;video.load();
       clearStart(s);
       attemptPlay(s,video);
-    }catch(error){if(current()){console.warn('TALERA oorspronkelijke vertelvideo niet bereikbaar',error);finish()}}
+    }catch(error){if(current()){console.warn('TALERA oorspronkelijke vertelvideo niet bereikbaar',error);finish(true)}}
   }
   function nextAfterVoice(s){
     if(!isCurrent(s)||s.phase!=='voice')return;

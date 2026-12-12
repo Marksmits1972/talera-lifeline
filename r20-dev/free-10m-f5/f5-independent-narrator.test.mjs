@@ -431,7 +431,7 @@ assert.notEqual(firstNative,nextNative);
 assert.equal(nextNative.src,'blob:synthetic-video-E');
 assert.equal(firstNative.removed,true);
 assert.equal(permanentAudio.src,'');
-nextNative.onended();assert.equal(nextNative.removed,true);motor.stop();
+nextNative.onended();assert.notEqual(nextNative.removed,true,'Final picture remains visible until leaving the memory');motor.stop();assert.equal(nextNative.removed,true);
 
 missingVideo=true;await enterOriginals();missingVideo=false;
 nextNative=made.filter(x=>x.tag==='video').at(-1);

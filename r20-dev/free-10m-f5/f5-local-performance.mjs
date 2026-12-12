@@ -567,7 +567,14 @@ window.__taleraFreePauseForShare=active=>{
  window.__taleraSharePauseActive=Boolean(active);
  if(!active)return;
  f5ClearPreparedOrdinaryOriginal();`,'ORDINARY_ORIGINAL_SHARE_PAUSE');
- one('try{blob=await presentationLibrary.blob(voice.key)','try{blob=await f5ReadActiveVoice(memory,voice.key)','ACTIVE_VOICE_READ');
+ // Only the active independent narrator is the owner of the prepared voice.
+ // Historical upstream code is still present until the final retirement pass.
+ const narratorStart='function taleraCreateIndependentNarrator({stage,store,runtime}){';
+ const narratorEnd='const taleraIndependentNarrator=taleraCreateIndependentNarrator(';
+ const from=html.indexOf(narratorStart),to=html.indexOf(narratorEnd,from);
+ assert.ok(from>=0&&to>from&&html.indexOf(narratorStart,from+1)<0,'F5_ACTIVE_NARRATOR_BOUNDARY');
+ const narrator=replaceOnce(html.slice(from,to),'try{blob=await presentationLibrary.blob(voice.key)','try{blob=await f5ReadActiveVoice(memory,voice.key)','ACTIVE_VOICE_READ');
+ html=html.slice(0,from)+narrator+html.slice(to);
  one(' function activate(memory){\n   if(window.__taleraSharePauseActive)return;',String.raw` function activate(memory){
    if(f5VoiceRead&&f5VoiceRead.id!==memory?.id)f5VoiceRead=null;
    f5ClearPreparedOrdinaryOriginal(memory?.id??null);

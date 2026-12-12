@@ -445,6 +445,14 @@ const ANONYMOUS_HOME_SCRIPT_SRC=[
   "'sha256-XpDXRa2pZZke6Ga0n6XE0CNQJjl9e5PESDJGwzjS7xI='",
   "'sha256-lmOnQaTPPJKINNhlO0LkzybDXCu1sCDaj/nNUm6UvU0='",
   "'sha256-IxJ39GgrJPpIN6Lpzg+1Zks3lYF3XTRvFV0T64Z7T08='",
+  // Exact pinned build fingerprints verified by NL acceptance run 48942700407.
+  "'sha256-gYCh2uiQS6pi9aihQQSiNHlnT7Suza81QJiV7cgcvRQ='",
+  "'sha256-hbowSp/0r3bxnwQQSJ00p6++WQqgtGHHCVSty0wDE6U='",
+  "'sha256-J0l8xK6PUy0lZKdYy+8wu2qwpFW1CYpNsz7IitpKC2w='",
+  "'sha256-sO/aywkllzlUtSI7/RvlsijNuFqw8TE5xfDP7wh07Hw='",
+  "'sha256-M+RSIzsjPVv0LWtVvWeeL0f2lGaAkcyBnM2p2z2kyCU='",
+  "'sha256-/ldwn+coNTHjngr+t/gT2lA5QlDzEd22hX0AagvVwTM='",
+  "'sha256-Ty0JKwCJBwkkqmxED6EH0U8V4flD2412PNEJ37TBY88='",
 ].join(' ');
 const HOME_MENU_SCRIPT="'sha256-46alyAOGg3JXCT9H+CkSyn02UoART5MMpHghG6bsg/I='";
 const ANONYMOUS_PRESENT_SCRIPT_SRC=[
@@ -506,6 +514,14 @@ const AUTHENTICATED_HOME_SCRIPT_SRC=[
   "'sha256-XpDXRa2pZZke6Ga0n6XE0CNQJjl9e5PESDJGwzjS7xI='",
   "'sha256-lmOnQaTPPJKINNhlO0LkzybDXCu1sCDaj/nNUm6UvU0='",
   "'sha256-IxJ39GgrJPpIN6Lpzg+1Zks3lYF3XTRvFV0T64Z7T08='",
+  // Exact pinned build fingerprints verified by NL acceptance run 48942700407.
+  "'sha256-1rKFWrItqynWrWV8lIi8WCm/Ewspl0nakfIByjDSU1k='",
+  "'sha256-Aa5jOzWxBGjzcHb3DAkLzBNXSPvvyuqfZWzs/B1xRB8='",
+  "'sha256-nFYN/lIV/gH7PBJUszNnWEs7eNB4vASV7CDmfCKE7gc='",
+  "'sha256-sO/aywkllzlUtSI7/RvlsijNuFqw8TE5xfDP7wh07Hw='",
+  "'sha256-M+RSIzsjPVv0LWtVvWeeL0f2lGaAkcyBnM2p2z2kyCU='",
+  "'sha256-/ldwn+coNTHjngr+t/gT2lA5QlDzEd22hX0AagvVwTM='",
+  "'sha256-Ty0JKwCJBwkkqmxED6EH0U8V4flD2412PNEJ37TBY88='",
 ].join(' ');
 const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "script-src 'self'",
@@ -551,6 +567,15 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-7mszhi1Ay8c8YB6wxr3rhP58TaS5CsbbyqIbRw9d0oI='",
   "'sha256-nQzsFQMu/5C7jFSOkfavtp2M3ZKTYkqHr8ZS0jHaY1k='",
   "'sha256-QchUu0TkpoJAvlGXMVq9wRjgPVoZdogr3czVXSIPejQ='",
+  // Exact pinned build fingerprints verified by NL acceptance run 48942700407.
+  "'sha256-1rKFWrItqynWrWV8lIi8WCm/Ewspl0nakfIByjDSU1k='",
+  "'sha256-ZPXfCvpVXNBjAUufEGsVSzlmZPRDHw20CX/g5wZkaTM='",
+  "'sha256-4oZcmQasAKXfYvXsxK2RO1p6ChQNemwjGRTaXgXdVyY='",
+  "'sha256-lh7LKzKp/gt3i/PGQkKD57uBR+s9y26sgHXyTHXK7FM='",
+  "'sha256-Xubs+c+2r8vSfRG5Wx6t4yTj7vGxrd5DKoX2gLC4BDQ='",
+  "'sha256-WIQCoGXbHiPlNnc4qjodNdjeP84tMLlXHrTwgaggE/Q='",
+  "'sha256-Djfo355FOmblnaZ7xgID5wKUJSArZTFK/9I7Uk325UM='",
+  "'sha256-/B/xE1ZvoFHqWLq3z5p/Pin+60SO3LHJkpp35MR5IZc='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",
@@ -578,6 +603,9 @@ const ANONYMOUS_TELL_SCRIPT_SRC=[
   "'sha256-Y39ZQaLwDV2nlNSdQGZvPe0SXsaKy4nTqXtCkneB89w='",
   "'sha256-3yFnrxqo6ZBNx4NFzK3Y3c//k9qiWU9d9J6J+T79hB0='",
   "'sha256-u34OFRnhOiHOB8mQIlu1BsH7POo++6/Oi1uPeYOyTrk='",
+  // Exact pinned build fingerprints verified by NL acceptance run 48942700407.
+  "'sha256-gYCh2uiQS6pi9aihQQSiNHlnT7Suza81QJiV7cgcvRQ='",
+  "'sha256-oDmw/HnCg8RPc6fgLQ4R/ISgXYBVX1mR41XQpDvjmas='",
 ].join(' ');
 const BACKUP_SCRIPT_SRC="script-src 'self' 'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g=' 'sha256-VDEUZOEuyMqZw0TEeV+NIwSJWhNVP6XcxroLu+0td0k='";
 const encoder=new TextEncoder();

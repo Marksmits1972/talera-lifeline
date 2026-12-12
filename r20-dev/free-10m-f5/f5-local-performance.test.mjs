@@ -133,7 +133,7 @@ finished.forEach(r=>r());await Promise.resolve();
 console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');
 
 
-const hydrationHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let currentPresentation=null');
+const hydrationHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' const wanted=');
 const hydration=slice(present,' async function hydrate(memory){','// TALERA Free F5: zelfstandige VERTELmotor.');
 const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0,covers:0};
 const hydrationApi=new Function('control','URL','Blob',`
@@ -320,6 +320,53 @@ function startupFixture(){
  assert.equal(f.timers.size,0);
 }
 console.log('TALERA_NATIVE_STARTUP_RETRY_PASS: one original read, one attached player, at most one startup retry, safe URL release, late play ignored, no restart after first frame');
+
+
+// Execute the actual packaged queue selector. A broken or stalled photo
+// must not block a healthy successor; an entirely broken list terminates.
+{
+ const failureHelpers=slice(present,'  let ordinaryFailureId=null,ordinaryFailures=0,ordinaryPendingPhoto=null;',
+  '  // Visual-only handoff and best-effort poster cache.');
+ const selection=slice(present,'  function showPhoto(memory,index,manual=false){','  // Explicitly private ordinary entry.');
+ function queueFixture(photos){
+  const memory={id:'queue',photos,_photoIndex:0,_zeroFrames:photos.map(()=>({kind:'photo'}))};
+  const state={paints:[],loads:[],scheduled:0,timers:new Map(),serial:0};
+  class TestImage{
+   set src(v){state.loads.push(v);if(v==='stall')return;
+    queueMicrotask(()=>{if(v.startsWith('bad'))this.onerror?.();else{this.naturalWidth=20;this.onload?.()}});
+   }
+   decode(){return Promise.resolve()}
+  }
+  const api=new Function('memory','state','Image','setTimeout','clearTimeout','queueMicrotask','CustomEvent',`
+    const window={},document={dispatchEvent(){}},runtime={currentMemory:()=>memory};
+    let ownSerial=0,ordinaryHeldPhotoId=null,ordinaryPausedPhotoId=null,ordinaryVideoOwner='';
+    const ordinaryMemory=()=>true,clearAuto=()=>{},closeOrdinaryVideo=()=>{};
+    const settleVisiblePhoto=m=>state.paints.push(m._photoIndex),renderDots=()=>{};
+    const playOrdinaryVideo=()=>{},scheduleAuto=()=>{state.scheduled++};
+    ${failureHelpers}
+    ${selection}
+    return {select:i=>showPhoto(memory,i,true),failures:()=>ordinaryFailures,pending:()=>ordinaryPendingPhoto};
+  `)(memory,state,TestImage,fn=>{const id=++state.serial;state.timers.set(id,fn);return id},
+    id=>state.timers.delete(id),queueMicrotask,class{});
+  return {api,state,memory};
+ }
+ const drain=()=>new Promise(r=>setImmediate(r));
+ const healthy=queueFixture(['good-first','bad-middle','good-third']);
+ healthy.api.select(1);await drain();
+ assert.deepEqual(healthy.state.paints,[2]);assert.equal(healthy.state.scheduled,1);
+ assert.equal(healthy.api.failures(),0);
+ const broken=queueFixture(['bad-1','bad-2','bad-3']);broken.api.select(0);await drain();
+ assert.deepEqual(broken.state.loads,['bad-1','bad-2','bad-3']);
+ assert.equal(broken.state.scheduled,0);assert.equal(broken.api.pending(),null);
+ assert.equal(broken.state.timers.size,0);
+ const stalled=queueFixture(['stall','good-next']);stalled.api.select(0);
+ assert.equal(stalled.state.timers.size,1);[...stalled.state.timers.values()][0]();await drain();
+ assert.deepEqual(stalled.state.paints,[1]);assert.equal(stalled.state.scheduled,1);
+ const stale=queueFixture(['stall','good-next']);stale.api.select(0);
+ const oldTimeout=[...stale.state.timers.values()][0];stale.api.select(1);await drain();oldTimeout();await drain();
+ assert.deepEqual(stale.state.paints,[1]);assert.equal(stale.state.scheduled,1);
+ console.log('TALERA_ORDINARY_BOUNDED_FAILURE_QUEUE_PASS');
+}
 
 // Use the actual emitted ordinary-player predicate, not a generic DOM
 // readiness check. It must only reveal the current native original.

@@ -1426,6 +1426,100 @@ window.__taleraFreePauseForShare=active=>{
 // The existing taleraInline ordinary presenter is unchanged and never starts
 // for a recorded memory. Only store (original media-ID library), stage (the
 // existing visible surface) and runtime.currentMemory (router) cross this edge.
+function finishOrdinaryPresentation(html){
+ const once=(a,b)=>{if(html.split(a).length!==2)throw Error('ORDINARY_FINAL_SOURCE_DRIFT: '+a.slice(0,100));html=html.replace(a,()=>b)};
+ // A single, bounded media-error path. A successful frame or a new explicit
+ // selection starts a fresh cycle; a completely unreadable list stops safely.
+ once('  function playOrdinaryVideo(memory,index){',String.raw`  let ordinaryFailureId=null,ordinaryFailures=0,ordinaryPendingPhoto=null;
+  function ordinaryMediaSucceeded(memory){ordinaryFailureId=memory.id;ordinaryFailures=0}
+  function skipOrdinaryFailure(memory,index){
+    if(!ordinaryMemory(memory)||runtime.currentMemory()?.id!==memory.id)return;
+    if(ordinaryFailureId!==memory.id)ordinaryMediaSucceeded(memory);
+    const token=++ownSerial;
+    ordinaryPendingPhoto=null;clearAuto();closeOrdinaryVideo(true);
+    if(++ordinaryFailures>=memory.photos.length)return;
+    queueMicrotask(()=>{if(token===ownSerial)showPhoto(memory,index+1,false)});
+  }
+  function playOrdinaryVideo(memory,index){`);
+ once("    if(frame?.kind!=='video'||!frame.key)return;\n    if(ordinaryVideoOwner", "    if(frame?.kind!=='video')return;\n    if(!frame.key){skipOrdinaryFailure(memory,index);return}\n    if(ordinaryVideoOwner");
+ once('          if(memory.photos.length>1)showPhoto(memory,(index+1)%memory.photos.length,false);\n          else {closeOrdinaryVideo();window.__taleraTryMissingPosterAfterFailure?.(memory,index)}', '          if(memory.photos.length>1)skipOrdinaryFailure(memory,index);\n          else {closeOrdinaryVideo();window.__taleraTryMissingPosterAfterFailure?.(memory,index)}');
+ once('video.onplaying=()=>{startup.ready();settleVideoBridge();requestPoster()};','video.onplaying=()=>{if(!valid())return;ordinaryMediaSucceeded(memory);startup.ready();settleVideoBridge();requestPoster()};');
+ once("        if(token===ordinaryVideoToken){closeOrdinaryVideo();console.warn('TALERA gewone video niet beschikbaar',error)}", "        if(token===ordinaryVideoToken){console.warn('TALERA gewone video niet beschikbaar',error);\n          if(memory.photos.length>1)skipOrdinaryFailure(memory,index);else closeOrdinaryVideo()} ");
+ const a=html.indexOf('  function showPhoto(memory,index,manual=false){'),b=html.indexOf('  // Explicitly private ordinary entry.',a);
+ if(a<0||b<=a)throw Error('ORDINARY_FINAL_SELECTION_DRIFT');
+ html=html.slice(0,a)+String.raw`  function showPhoto(memory,index,manual=false){
+    if(window.__taleraSharePauseActive||ordinaryHeldPhotoId===memory?.id||ordinaryPausedPhotoId===memory?.id)return;
+    if(!ordinaryMemory(memory)||runtime.currentMemory()?.id!==memory.id)return;
+    const own=Array.isArray(memory.photos)?memory.photos:[];
+    if(!own.length)return;
+    if(manual||ordinaryFailureId!==memory.id)ordinaryMediaSucceeded(memory);
+    if(ordinaryFailures>=own.length)return;
+    const next=((index%own.length)+own.length)%own.length,src=own[next];
+    const frame=memory._zeroFrames?.[next],id=memory.id,token=++ownSerial;
+    clearAuto();ordinaryPendingPhoto=token;
+    if(manual&&next!==memory._photoIndex&&frame?.kind!=='video'&&ordinaryVideoOwner===id)closeOrdinaryVideo(true);
+    let completed=false,timer=null;
+    const current=()=>token===ownSerial&&runtime.currentMemory()?.id===id&&
+      ordinaryHeldPhotoId!==id&&ordinaryPausedPhotoId!==id&&ordinaryMemory(memory)&&
+      !window.__taleraSharePauseActive;
+    const finish=()=>{
+      if(completed)return false;
+      completed=true;clearTimeout(timer);
+      if(ordinaryPendingPhoto===token)ordinaryPendingPhoto=null;
+      return current();
+    };
+    const failed=()=>{if(finish())skipOrdinaryFailure(memory,next)};
+    const commit=()=>{
+      if(!finish()||memory.photos[next]!==src)return;
+      if(frame?.kind!=='video'){closeOrdinaryVideo(true);ordinaryMediaSucceeded(memory)}
+      memory._photoIndex=next;memory.image=src;
+      settleVisiblePhoto(memory);renderDots(memory);
+      document.dispatchEvent(new CustomEvent('talera:photo-text-frame'));
+      if(frame?.kind==='video')playOrdinaryVideo(memory,next);
+      scheduleAuto(memory);
+    };
+    if(frame?.kind==='video'){commit();return}
+    if(typeof src!=='string'||!src){failed();return}
+    const image=new Image();image.decoding='async';
+    // One deadline for the selected photo, including a non-settling decode.
+    // No global queue waits for this image; a new selection invalidates it.
+    timer=setTimeout(failed,15000);
+    image.onload=()=>{
+      if(typeof image.decode==='function')image.decode().then(commit,()=>{if(image.naturalWidth)commit();else failed()});
+      else if(image.naturalWidth)commit();else failed();
+    };
+    image.onerror=failed;image.src=src;
+    if(image.complete&&image.naturalWidth)image.onload();
+  }
+`+html.slice(b);
+ once("  function scheduleAuto(memory){\n    clearAuto();\n    if(window.__taleraSharePauseActive", "  function scheduleAuto(memory){\n    clearAuto();\n    if(ordinaryPendingPhoto===ownSerial||ordinaryFailureId===memory?.id&&ordinaryFailures>=memory.photos?.length)return;\n    if(window.__taleraSharePauseActive");
+ // The existing visual handoff and sidecar generation retain their exact
+ // logic. They are visual/cache responsibilities, not the playback clock.
+ const p=html.indexOf('  function playOrdinaryVideo(memory,index){');
+ const bridgeA=html.indexOf('        // The existing video still is decoded at ~0.15s.',p),bridgeB=html.indexOf('        // Keep the original Back link',bridgeA);
+ const effectA=html.indexOf('        // Aim for 0.10s of still VIDEO time',p),effectB=html.indexOf('        video.onplaying=',effectA);
+ if(bridgeA<0||bridgeB<=bridgeA||effectA<bridgeB||effectB<=effectA)throw Error('ORDINARY_VISUAL_EFFECT_BOUNDARY');
+ const bridge=html.slice(bridgeA,bridgeB),effects=html.slice(effectA,effectB);
+ html=html.slice(0,effectA)+"        const {settleVideoBridge,requestPoster}=ordinaryVideoEffects(memory,index,key,video,stage,valid);\n"+html.slice(effectB);
+ html=html.slice(0,bridgeA)+html.slice(bridgeB);
+ html=html.slice(0,p)+"  // Visual-only handoff and best-effort poster cache. Never awaits playback.\n  function ordinaryVideoEffects(memory,index,key,video,stage,valid){\n"+bridge+effects+"    return {settleVideoBridge,requestPoster};\n  }\n"+html.slice(p);
+ return html;
+}
+function retireAnonymousPresentation(html){
+ const once=(a,b)=>{if(html.split(a).length!==2)throw Error('ANON_PRESENT_SOURCE_DRIFT '+a.slice(0,100));html=html.replace(a,()=>b)};
+ // Signed-out /present is an empty shell. It must not install a third player,
+ // local library hydrator or local-photo listeners that can never be used.
+ const adapter=/<script id="talera-zero-memory-adapter">[\s\S]*?<\/script>/g;
+ const legacyTap=/<script id="talera-v61-presentation-photo-r20">[\s\S]*?<\/script>/g;
+ if([...html.matchAll(adapter)].length!==1||[...html.matchAll(legacyTap)].length!==1)throw Error('ANON_PRESENT_ADAPTER_DRIFT');
+ html=html.replace(adapter,'<script id="talera-zero-memory-adapter">\nwindow.__taleraTimelineRuntime?.registerMemories([]);\n</script>').replace(legacyTap,'');
+ once('    if(memory._taleraLocal&&window.__taleraLocalFrameChanged)window.__taleraLocalFrameChanged(memory);\n','');
+ once('  window.__taleraV31SelectPhoto=(memoryId,index,manual=false)=>{const m=currentMemory();if(m&&m.id===memoryId&&m._taleraLocal)showPhoto(m,index,Boolean(manual))};\n','');
+ once('enable(){write(true);window.__taleraInlineTryAutoPlay?.(true)},\n    disable(){write(false);window.__taleraInlineStopAudio?.()}','enable(){write(true)},\n    disable(){write(false)}');
+ if(/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/.test(html))throw Error('ANON_LEGACY_MOTOR_REMAINS');
+ return html;
+}
+
 function retireUnusedPresentationMotor(html){
  const once=(a,b)=>{assert.equal(html.split(a).length,2,'RETIRED_PRESENT_SOURCE_DRIFT: '+a.slice(0,100));html=html.replace(a,()=>b)};
  const cut=(a,b,replacement='')=>{assert.equal(html.split(a).length,2,'RETIRED_PRESENT_START_DRIFT: '+a);assert.equal(html.split(b).length,2,'RETIRED_PRESENT_END_DRIFT: '+b);const start=html.indexOf(a),end=html.indexOf(b,start+a.length);assert.ok(end>start);html=html.slice(0,start)+replacement+html.slice(end)};
@@ -2313,6 +2407,7 @@ for(const [route,filename] of Object.entries(routes)){
  guest=localizeCore(guest,route);
  guest=improveExistingHomeSheet(guest,route);
  if(route==='/tell')guest=retireLegacyTellPrototype(installMemoryFirstEditor(guest,{authenticated:false}));
+ if(route==='/present')guest=retireAnonymousPresentation(guest);
  const guestFile=sha(guest)+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',guestFile),guest,'utf8');
  guestPages[route]='/__talera_free/f5references/'+guestFile;
@@ -2408,7 +2503,7 @@ for(const [route,filename] of Object.entries(routes)){
      "WHEEL_NEW_NATIVE_GESTURE");
  }
  if(route==='/tell')html=retireLegacyTellPrototype(html);
- if(route==='/present')html=retireUnusedPresentationMotor(installPresentationPhotoText(html));
+ if(route==='/present')html=finishOrdinaryPresentation(retireUnusedPresentationMotor(installPresentationPhotoText(html)));
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
  refs[route]='/__talera_free/f5references/'+file;

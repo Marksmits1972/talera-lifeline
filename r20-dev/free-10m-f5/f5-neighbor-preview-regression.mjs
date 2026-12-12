@@ -60,7 +60,7 @@ assert.ok(validated>2);
 // The owner has ordered removal of all 500 built-in presentation memories.
 // The ORIGINAL anonymous baseline stays available solely for existing
 // animation/voice source comparison; shipped code must have no sample records.
-const {referencePages}=await import('./generated/public-template-map.mjs');
+const {referencePages,guestPages}=await import('./generated/public-template-map.mjs');
 const actualPresent=referencePages['/present'];
 assert.match(actualPresent||'',/^\/__talera_free\/f5references\/[a-f0-9]{64}\.html$/);
 const shipped=readFileSync('r20-dev/free-10m-delivery/public'+actualPresent,'utf8');
@@ -131,17 +131,16 @@ for(const name of ['list','get','blob','mediaUrl','displayUrl']){
   'The presentation may not bypass the library for '+name);
 }
 
-const narratorMarkers=['function taleraInlineSync(s){','function taleraInlineVoiceEnded(s){',
-  'function taleraInlinePlayMedia(s,frame,muted,finished){'];
-for(const marker of narratorMarkers){
-  const i=raw.indexOf(marker);
-  assert.ok(i>=0,'Approved narrator marker missing');
-  assert.ok(shipped.includes(raw.slice(i,i+260)),
-    'Do not modify narrator functions during phase one: '+marker);
-}
-assert.ok(shipped.includes('function taleraInlineSync(')&&
-  shipped.includes('function taleraInlineVoiceEnded('),
-  'Original narrator and cue engine remain present and separate');
+const narratorMarkers=['function taleraCreateIndependentNarrator({stage,store,runtime})',
+  "const narratorAudible=window.__taleraCreateMotorAudio('talera-f5-narrator-audio')",
+  'const taleraIndependentNarrator=taleraCreateIndependentNarrator'];
+for(const marker of narratorMarkers)assert.ok(shipped.includes(marker),'Independent narrator marker missing: '+marker);
+const legacy=/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/;
+assert.ok(!legacy.test(shipped),'No obsolete third runtime engine in the private/shared presenter');
+const anonymous=readFileSync('r20-dev/free-10m-delivery/public'+guestPages['/present'],'utf8');
+assert.ok(!legacy.test(anonymous)&&anonymous.includes('window.__taleraTimelineRuntime?.registerMemories([]);')&&
+ anonymous.includes('TALERA_GUEST_LIBRARY_OWNER_MISSING'),
+ 'Signed-out presenter retains an empty gated library and no obsolete runtime motor');
 const shippedScripts=[...shipped.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(x=>x[1]);
 let compiled=0;
 for(const content of shippedScripts){

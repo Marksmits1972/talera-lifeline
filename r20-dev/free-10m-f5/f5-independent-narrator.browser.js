@@ -36,7 +36,7 @@ function taleraIndependentNarrationPlan(memory){
 }
 function taleraCreateIndependentNarrator({stage,store,runtime}){
   let active=null,generation=0;
-  // Retain the narrator output for voice and the narrator’s own video cues.
+  // This persistent audio output belongs exclusively to the recorded voice.
   const narratorAudible=window.__taleraCreateMotorAudio('talera-f5-narrator-audio');
   // TALERA narrator has its OWN audible playback policy. Reading the
   // presenter's global listening switch can silently mute BOTH the original
@@ -81,6 +81,9 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   }
   const isCurrent=s=>active===s&&s.generation===generation&&
     runtime.currentMemory()?.id===s.id;
+  const playingMedia=s=>s.phase==='originals'?s.video:s.audio;
+  const ownsMedia=(s,m)=>!!m&&playingMedia(s)===m&&
+    (s.phase==='originals'||s.phase==='voice'&&narratorAudible.isOwner(s));
   function clearButton(s){
     if(s.button){s.button.remove();s.button=null}
     s.retry=null;
@@ -98,7 +101,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       document.body.appendChild(hint);s.button=hint;
     }
     s.retry=()=>{
-      if(!isCurrent(s)||s.swipeSuspended||!narratorAudible.isOwner(s))return;
+      if(!isCurrent(s)||s.swipeSuspended||!ownsMedia(s,media))return;
       s.retry=null; // consume this gesture once while play() is pending
       attemptPlay(s,media); // play() executes synchronously in the gesture
     };
@@ -109,32 +112,31 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   // Re-try at most twice on the SAME audio node, never on a swipe, page hide,
   // memory change or intentional pause. Then offer the existing tap unlock.
   function recoverInterruptedStart(s,media){
-    if(!isCurrent(s)||s.audio!==media||!media.paused||media.ended||
+    if(!isCurrent(s)||!ownsMedia(s,media)||!media.paused||media.ended||
        s.swipeSuspended||document.hidden)return;
     if(s.interruptedRetries>=2){offerPlay(s,media);return} // retain existing explicit recovery if interrupted playback genuinely remains stopped
     s.interruptedRetries++;
     if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
     s.interruptedRetryTimer=setTimeout(()=>{
       s.interruptedRetryTimer=null;
-      if(isCurrent(s)&&s.audio===media&&media.paused&&!media.ended&&
+      if(isCurrent(s)&&ownsMedia(s,media)&&media.paused&&!media.ended&&
          !s.swipeSuspended&&!document.hidden)
         attemptPlay(s,media);
     },220);
   }
   function attemptPlay(s,media){
-    if(!isCurrent(s)||!media||s.audio!==media||s.swipeSuspended||
-       document.hidden||!narratorAudible.isOwner(s))return;
+    if(!isCurrent(s)||!ownsMedia(s,media)||s.swipeSuspended||document.hidden)return;
     if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
     const serial=s.playSerial=(s.playSerial||0)+1;
     const phase=s.phase,src=media.src;
-    const current=()=>isCurrent(s)&&s.audio===media&&narratorAudible.isOwner(s)&&
+    const current=()=>isCurrent(s)&&ownsMedia(s,media)&&
       s.playSerial===serial&&s.phase===phase&&media.src===src&&!s.swipeSuspended&&!document.hidden;
     prepareNativePlayback(s);setAudible(media);
     const failed=error=>{
       if(!current())return;
       if(error?.name==='NotAllowedError')offerPlay(s,media);
       else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
-      else {clearButton(s);console.warn('TALERA vertelgeluid niet gestart',error)}
+      else {clearButton(s);console.warn('TALERA vertelmedia niet gestart',error);s.failPlayback?.()}
     };
     try{Promise.resolve(media.play()).then(()=>{
       if(!current())return;
@@ -146,10 +148,10 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   function removeVideo(s){
     if(!s.video)return;
     const v=s.video;s.video=null;s.videoId='';
-    v.onloadedmetadata=v.oncanplay=v.onended=v.onerror=null;
+    v.onloadedmetadata=v.oncanplay=v.onplaying=v.onended=v.onerror=null;
     try{v.pause();v.removeAttribute('src');v.load()}catch(error){}
     v.remove();
-    if(s.videoUrl){URL.revokeObjectURL(s.videoUrl);s.videoUrl=null}
+    if(s.videoUrl){s.createdUrls.delete(s.videoUrl);URL.revokeObjectURL(s.videoUrl);s.videoUrl=null}
   }
   // Pause ONLY the independent narrator's active video as soon as an actual
   // horizontal swipe is recognized. The established RH19 strip still owns
@@ -171,7 +173,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       s.swipePointer=null;
       if(!s.video||s.swipeSuspended)return;
       s.swipeSuspended=true;
-      s.swipeWasPlaying=!!s.audio&&!s.audio.paused&&!s.audio.ended;
+      const media=playingMedia(s);
+      s.swipeWasPlaying=!!media&&!media.paused&&!media.ended;
       if(s.audio&&!s.audio.paused)s.audio.pause();
       if(s.video&&!s.video.paused)s.video.pause();
       s.layer.style.visibility='hidden';
@@ -184,7 +187,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       s.swipeSuspended=false;
       if(!isCurrent(s))return;
       s.layer.style.visibility='';
-      if(s.swipeWasPlaying)attemptPlay(s,s.audio);
+      if(s.swipeWasPlaying)attemptPlay(s,playingMedia(s));
       s.swipeWasPlaying=false;
     };
     document.addEventListener('pointerdown',s.onSwipePointerDown,{capture:true,passive:true});
@@ -204,11 +207,12 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     ])if(handler)document.removeEventListener(event,handler,event!=='talera:wheel-motion');
     if(s.timer)clearInterval(s.timer);
     if(s.postTimer)clearTimeout(s.postTimer);
+    if(s.startTimer)clearTimeout(s.startTimer);
     if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
     if(s.audio){
       s.audio.onplay=s.audio.onpause=s.audio.onended=null;
       s.audio.ontimeupdate=s.audio.onseeking=s.audio.onseeked=null;
-      s.audio.onplaying=null;
+      s.audio.onplaying=s.audio.onerror=null;
       narratorAudible.release(s);
       // Reparent the SAME existing node, never detach/destroy it.
       if(s.audio.parentElement!==document.body)document.body.appendChild(s.audio);
@@ -248,7 +252,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   function syncSilentVideo(s,cue,frame,audioMs){
     if(!isCurrent(s)||s.phase!=='voice')return;
     if(s.videoId!==frame.key){
-      removeVideo(s);
+      removeVideo(s);++s.frameSerial;
       s.photo.hidden=true;
       const video=document.createElement('video');
       video.className='talera-v61-inline-video talera-independent-narrator-video';
@@ -275,7 +279,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       video.oncanplay=()=>{if(!s.audio?.paused&&!video.ended)
         Promise.resolve(video.play()).catch(()=>{})};
       void urlFor(s,frame,true).then(url=>{
-        if(!isCurrent(s)||s.video!==video||!url)return;
+        if(!isCurrent(s)||s.video!==video||!url){if(url&&s.createdUrls.delete(url))URL.revokeObjectURL(url);return}
         s.videoUrl=url;video.src=url;video.load();
       }).catch(error=>console.warn('TALERA gedempte vertelvideo niet bereikbaar',error));
       return;
@@ -315,85 +319,62 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       if(s.audio.paused){if(!s.video.paused)s.video.pause()}
     }
   }
-  // Original soundtrack uses the SAME already-authorized audio element as the
-  // voice. iOS may refuse a new unmuted video element without another gesture.
+  // The original video is one native player: its own sound, picture and end.
+  // The recorded voice has already stopped. No second decoder or clock.
   async function playOriginalVideo(s,frame,done){
     if(!isCurrent(s))return;
-    removeVideo(s);clearButton(s);
+    removeVideo(s);clearButton(s);++s.frameSerial;
     highlightNarratorDot(s,s.plan.frames.findIndex(x=>x.key===frame.key));
-    s.photo.hidden=true;
     const video=document.createElement('video');
     video.className='talera-v61-inline-video talera-independent-original-video';
     video.setAttribute('playsinline','');
     video.setAttribute('webkit-playsinline','');
     video.playsInline=true;video.preload='auto';video.controls=false;
-    video.muted=true;video.defaultMuted=true;
+    setAudible(video);
     video.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none';
-    s.layer.appendChild(video);
-    s.video=video;s.videoId=frame.key;
-    const serial=++s.videoSerial;
-    const soundtrack=s.audio; // The original voice player, not a new element.
-    if(!soundtrack){
-      console.warn('TALERA oorspronkelijke vertel-audiospeler ontbreekt');
-      return;
-    }
-    const current=()=>isCurrent(s)&&s.phase==='originals'&&
-      s.video===video&&s.videoSerial===serial&&s.audio===soundtrack;
-    function syncPicture(){
-      if(!current()||video.readyState<1)return;
-      const seconds=Math.max(0,Number(soundtrack.currentTime)||0);
-      if(!video.seeking&&Math.abs((Number(video.currentTime)||0)-seconds)>0.3)
-        try{video.currentTime=Math.min(seconds,
-          Number.isFinite(video.duration)&&video.duration>0?
-          Math.max(0,video.duration-0.04):seconds)}catch(error){}
-      if(soundtrack.paused||soundtrack.ended){
-        if(!video.paused)video.pause();
-      }else if(video.paused&&!video.ended){
-        Promise.resolve(video.play()).catch(error=>{
-          if(current()&&error?.name!=='AbortError')
-            console.warn('TALERA gedempt videobeeld kon niet starten',error);
-        });
-      }
-    }
-    function finished(){
+    // Keep an existing poster visible until native playback begins. No decoder.
+    if(frame.url){s.photo.src=frame.url;s.photo.hidden=false;video.style.opacity='0';video.style.transition='opacity 50ms linear'}
+    else s.photo.hidden=true;
+    s.layer.appendChild(video);s.video=video;s.videoId=frame.key;
+    const current=()=>isCurrent(s)&&s.phase==='originals'&&s.video===video;
+    const finish=()=>{
       if(!current())return;
-      soundtrack.onended=soundtrack.ontimeupdate=soundtrack.onplaying=null;
-      try{soundtrack.pause()}catch(error){}
-      done();
-    }
-    soundtrack.onplay=syncPicture;
-    soundtrack.onpause=null;
-    soundtrack.ontimeupdate=syncPicture;
-    soundtrack.onplaying=syncPicture;
-    soundtrack.onended=finished;
-    video.onloadedmetadata=video.oncanplay=syncPicture;
-    video.onended=()=>{if(current()&&soundtrack.ended)finished()};
-    const url=await urlFor(s,frame,true);
-    if(!current()||!url)return;
-    s.videoUrl=url;video.src=url;video.load();
-    // The same narrator audio element plays the original soundtrack after voice.
-    narratorAudible.claim(s,url);setAudible(soundtrack);
-    // claim() resets old event handlers, so install original-video handlers after it.
-    soundtrack.onplay=syncPicture;
-    soundtrack.onpause=null;
-    soundtrack.ontimeupdate=syncPicture;
-    soundtrack.onplaying=syncPicture;
-    soundtrack.onended=finished;
-    // On supported iOS versions this continues automatically after voice.
-    // Preserve the fallback if an iOS version still demands another gesture.
-    attemptPlay(s,soundtrack);
+      clearTimeout(s.startTimer);s.startTimer=null;
+      clearButton(s);s.failPlayback=null;
+      if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
+      s.interruptedRetries=0;
+      removeVideo(s);done();
+    };
+    s.failPlayback=finish;
+    video.onended=finish;video.onerror=finish;
+    video.onplaying=()=>{if(current()){clearTimeout(s.startTimer);s.startTimer=null;video.style.opacity='1'}};
+    // Bound a missing/non-settling local read; never time-limit healthy playback.
+    s.startTimer=setTimeout(finish,30000);
+    try{
+      const url=await urlFor(s,frame,true);
+      if(!current()){if(url&&s.createdUrls.delete(url))URL.revokeObjectURL(url);return}
+      if(!url){finish();return}
+      s.videoUrl=url;video.src=url;video.load();
+      clearTimeout(s.startTimer);s.startTimer=null;
+      attemptPlay(s,video);
+    }catch(error){if(current()){console.warn('TALERA oorspronkelijke vertelvideo niet bereikbaar',error);finish()}}
   }
   function nextAfterVoice(s){
-    if(!isCurrent(s))return;
+    if(!isCurrent(s)||s.phase!=='voice')return;
     clearButton(s);
     s.voiceOrb?.playbackTick(s.audio,s.voiceDuration);
     if(s.timer){clearInterval(s.timer);s.timer=null}
     if(s.audio){
       s.audio.onplay=s.audio.onpause=s.audio.onended=null;
       s.audio.ontimeupdate=s.audio.onseeking=s.audio.onseeked=null;
-      s.audio.onplaying=null;
-      // Reuse the already-audible player for the later original videos.
+      s.audio.onplaying=s.audio.onerror=null;
+      narratorAudible.release(s);
+      // Preserve the node and its browser permission for a later voice.
+      if(s.audio.parentElement!==document.body&&s.audio.ownerDocument===document)document.body.appendChild(s.audio);
+      s.audio=null;
     }
+    if(s.voiceUrl){URL.revokeObjectURL(s.voiceUrl);s.voiceUrl=null}
+    s.failPlayback=null;
     removeVideo(s);
     s.phase='remaining';s.postIndex=0;
     function next(){
@@ -419,7 +400,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     if(!memory?._zeroItems?.some(item=>item.kind==='audio')){stop();return}
     if(active?.id===memory.id)return;
     stop();
-    const plan=taleraIndependentNarrationPlan(memory);
+    let plan;
+    try{plan=taleraIndependentNarrationPlan(memory)}catch(error){console.warn('TALERA ongeldige vertelcue',error);return}
     const voice=memory._zeroItems.find(item=>item.kind==='audio');
     const voiceOnly=!memory._zeroItems.some(item=>item.kind==='photo'||item.kind==='video')&&!plan.frames.length;
     const id=memory.id,run=++generation;
@@ -440,6 +422,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     const s={id,generation:run,plan,layer,photo,host,
       hostPosition:oldPosition,hostPositionChanged:changePosition,
       phase:'loading',audio:null,voiceUrl:null,video:null,videoId:'',videoUrl:null,
+      startTimer:null,failPlayback:null,
       nativeAudioSession:null,voiceOrb:null,voiceDuration:Math.max(0,Number(memory._taleraNarrationDurationMs)||0)/1000,
       videoSerial:0,frameSerial:0,currentId:'',timer:null,postTimer:null,
       postIndex:0,button:null,createdUrls:new Set(),
@@ -453,14 +436,16 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     s.visibilityChange=()=>{
       if(!isCurrent(s))return;
       if(document.hidden){
-        s.resumeOnVisible=!!s.audio&&!s.audio.paused&&!s.audio.ended&&
+        const media=playingMedia(s);
+        s.resumeOnVisible=!!media&&!media.paused&&!media.ended&&
           (s.phase==='voice'||s.phase==='originals');
         s.audio?.pause();s.video?.pause();
       }else if(s.resumeOnVisible){
         s.resumeOnVisible=false;
-        if(s.audio&&!s.audio.ended&&!s.swipeSuspended&&
+        const media=playingMedia(s);
+        if(media&&!media.ended&&!s.swipeSuspended&&
            (s.phase==='voice'||s.phase==='originals'))
-          attemptPlay(s,s.audio);
+          attemptPlay(s,media);
       }
     };
     document.addEventListener('visibilitychange',s.visibilityChange);
@@ -503,13 +488,12 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       try{s.voiceOrb=taleraMountVoiceOrb(layer)}
       catch(error){console.warn('TALERA voice visualization unavailable',error)}
     }
-    const blob=await store.blob(voice.key);
+    let blob;
+    try{blob=await store.blob(voice.key)}catch(error){if(isCurrent(s)){console.warn('TALERA stemopname niet bereikbaar',error);stop()}return}
     if(!isCurrent(s))return;
     if(!(blob instanceof Blob)||!blob.size){
       console.warn('TALERA: oorspronkelijke stemopname ontbreekt',id);
-      s.phase='missing';
-      if(plan.frames.length)displayPhoto(s,plan.frames[0]);
-      return;
+      stop();return;
     }
     if(s.voiceOrb)void s.voiceOrb.preparePlayback(blob);
     s.voiceUrl=URL.createObjectURL(blob);
@@ -518,6 +502,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     prepareNativePlayback(s);
     setAudible(audio);
     s.phase='voice';
+    s.failPlayback=()=>{if(isCurrent(s))stop()};
+    audio.onerror=s.failPlayback;
     audio.onplay=()=>{if(!isCurrent(s)||s.phase!=='voice')return;
       if(s.timer)clearInterval(s.timer);
       voiceTick(s);s.timer=setInterval(()=>voiceTick(s),90)};

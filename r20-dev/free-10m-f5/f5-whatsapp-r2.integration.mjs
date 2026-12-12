@@ -210,7 +210,7 @@ try {
   presentPolicy??=scriptPolicy;
   assert.equal(scriptPolicy,presentPolicy);
  }
- assert.equal(presentHashes.size,34);
+ assert.equal(presentHashes.size,33,'Signed-out presentation has one fewer inline script after obsolete motor removal');
  assert.deepEqual(new Set(presentPolicy.split(' ').slice(1)),new Set(["'self'",...presentHashes]));
  const entryGuards=[];
  for(const id of ['local-12345678','local-87654321','42','1031']){

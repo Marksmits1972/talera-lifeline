@@ -702,9 +702,11 @@ try{
    }else{
      assert.ok(html.includes('const MEMORIES = [];'),
        'Signed-out presentation must contain no 50+450 examples');
-     assert.ok(html.includes('const rows=[]; // Login required: no local media read.')&&
-       !html.includes('const rows=await store.list();'),
-       'Expired session must NEVER start a personal video in the unscoped V61 Beluister player');
+     assert.ok(html.includes('window.__taleraTimelineRuntime?.registerMemories([]);')&&
+       html.includes('TALERA_GUEST_LIBRARY_OWNER_MISSING')&&
+       !html.includes('const rows=await store.list();')&&
+       !/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/.test(html),
+       'Expired session must retain an empty gated library and never install an obsolete personal-media player');
    }
    assert.ok(html.includes('</head>')&&html.includes('</body>')&&
      (route!=='/mijn-leven'||html.includes('id="navMore"'))&&

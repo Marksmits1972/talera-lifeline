@@ -473,7 +473,7 @@ await motor.open(memory);assert.equal(permanentAudio.paused,false,'A failed voic
 
 assert.ok(!source.includes('syncPicture')&&!source.includes('narratorAudible.claim(s,url)'),'Obsolete soundtrack split must be absent');
 assert.doesNotMatch(source,/\bvideoSerial\b/,'The native cue video already has an object-identity lifetime guard');
-assert.doesNotMatch(page,/\bautoInterval\b/,'The ordinary queue must not retain an unused interval');
+assert.doesNotMatch(page,/\b(?:autoInterval|AUTO_STEP_MS)\b/,'The ordinary queue must not retain an unused interval or its timing constant');
 console.log('TALERA_NATIVE_NARRATOR_QUEUE_FAILURE_CONTRACT_PASS');
 
 

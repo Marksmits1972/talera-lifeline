@@ -1365,7 +1365,8 @@ function finishOrdinaryPresentation(html){
  // inactive inherited interval slot from the final authenticated controller.
  once('let autoStartTimer=0,autoInterval=0,savedTimer=0;','let autoStartTimer=0,savedTimer=0;');
  once('function clearAuto(){clearTimeout(autoStartTimer);clearInterval(autoInterval);autoStartTimer=0;autoInterval=0}','function clearAuto(){clearTimeout(autoStartTimer);autoStartTimer=0}');
- assert.ok(!/\\bautoInterval\\b/.test(html),'OBSOLETE_ORDINARY_INTERVAL_REMAINS');
+ once('  const AUTO_STEP_MS=2400;\n','');
+ assert.ok(!/\b(?:autoInterval|AUTO_STEP_MS)\b/.test(html),'OBSOLETE_ORDINARY_INTERVAL_REMAINS');
  // A single, bounded media-error path. A successful frame or a new explicit
  // selection starts a fresh cycle; a completely unreadable list stops safely.
  once('  function playOrdinaryVideo(memory,index){',String.raw`  let ordinaryFailureId=null,ordinaryFailures=0,ordinaryPendingPhoto=null;

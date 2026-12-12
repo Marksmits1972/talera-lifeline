@@ -16,8 +16,9 @@ const by=id=>document.getElementById(id);
 function receiverUi(){
  const t=labels(),status=by('talera-tv-status'),canvas=by('talera-tv-qr'),code=by('talera-tv-code'),confirm=by('talera-tv-confirm'),start=by('talera-tv-start'),stop=by('talera-tv-stop'),stage=by('talera-tv-stage'),wait=by('talera-tv-wait');
  let session=null,library=null,frame=null,epoch=0,confirmation=null,paused=[],photoTimer=null,photoNotice=null;
- // The receiver retains one native output per motor across projection frames.
- const audioIds=['talera-f5-present-audio','talera-f5-narrator-audio'];
+ // Only the independent narrator needs a retained receiver audio output.
+ // Ordinary video plays its own soundtrack in the native video element.
+ const audioIds=['talera-f5-narrator-audio'];
  const audioByMotor=new Map();
  function ensureAudible(id){
   if(!audioByMotor.has(id)){
@@ -130,7 +131,7 @@ function receiverUi(){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo'){
      const gesture=w.__taleraOrdinaryPhotoGesture;if(gesture?.begin(m.id)){gesture.pause(m.id);gesture.end(m.id)}
     }
-    paused=[...d.querySelectorAll('audio,video'),audioByMotor.get(audioIds[narrated?1:0])].filter(v=>v&&!v.paused&&!v.ended);
+    paused=[...d.querySelectorAll('audio,video'),(narrated?audioByMotor.get(audioIds[0]):null)].filter(v=>v&&!v.paused&&!v.ended);
     for(const media of paused)media.pause();
    }else if(name==='resume'){
     if(!narrated&&m._zeroFrames?.[m._photoIndex||0]?.kind==='photo')w.__taleraTvOrdinaryControl?.resume(m.id);

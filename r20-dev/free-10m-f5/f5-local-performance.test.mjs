@@ -134,7 +134,7 @@ console.log('TALERA_TOPIC_VISIBLE_QUEUE_AND_URL_OWNERS_PASS');
 
 
 const hydrationHelpers=slice(present,' let f5PreparedOrdinaryOriginal=null,f5OrdinaryOriginalBusy=false;',' let currentPresentation=null');
-const hydration=slice(present,' async function hydrate(memory){',' function disposePresentation(){');
+const hydration=slice(present,' async function hydrate(memory){','// TALERA Free F5: zelfstandige VERTELmotor.');
 const control={current:null,read:[],voiceReads:[],revoked:[],slow:null,voice:null,settled:0,covers:0};
 const hydrationApi=new Function('control','URL','Blob',`
  let f5PresentationClosed=false;

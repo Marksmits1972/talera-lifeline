@@ -204,7 +204,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   paired=true;
   const primed=await tv.evaluate(()=>{
    const nodes=[...document.querySelectorAll('#talera-f5-present-audio,#talera-f5-narrator-audio')];
-   window.__taleraTvTestAudible=document.getElementById('talera-f5-present-audio');
+   if(document.getElementById('talera-f5-present-audio'))throw Error('Obsolete TV audio element still present');
    window.__taleraTvTestNarratorAudio=document.getElementById('talera-f5-narrator-audio');
    return {count:nodes.length,paused:nodes.every(node=>node.paused),
     sourcesCleared:nodes.every(node=>!node.hasAttribute('src')),
@@ -212,8 +212,8 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
     trustedPrime:nodes.every(node=>window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-request'&&e.id===node.id&&e.active===true)),
     primePlayed:nodes.every(node=>window.__taleraTvTestMediaTrace?.some(e=>e.event==='play-resolved'&&e.id===node.id))};
   });
-  assert.deepEqual(primed,{count:2,paused:true,sourcesCleared:true,privateToFrame:true,trustedPrime:true,primePlayed:true},
-   'The receiver confirmation must activate both motor audio elements and clear their priming sources');
+  assert.deepEqual(primed,{count:1,paused:true,sourcesCleared:true,privateToFrame:true,trustedPrime:true,primePlayed:true},
+   'The receiver confirmation must activate only the independent narrator audio and clear its priming source');
   const target=tv.frameLocator('#talera-tv-stage iframe');
   // Check actually composited TV pixels, not merely a loaded DOM/Blob.
   // The two original synthetic photos have deliberately distinct saturated
@@ -355,8 +355,8 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   assert.equal(await videoFrame.evaluate(id=>window.TaleraLibrary.get(id),fixtures.id),null);
   try{
    await videoFrame.waitForFunction(()=>{
-    const v=document.querySelector('#photoStage video.talera-v61-inline-video'),a=window.parent.document.getElementById('talera-f5-present-audio');
-    return v&&a===window.parent.__taleraTvTestAudible&&a.paused&&!a.hasAttribute('src')&&
+    const v=document.querySelector('#photoStage video.talera-v61-inline-video');
+    return v&&!window.parent.document.getElementById('talera-f5-present-audio')&&
      !document.getElementById('talera-f5-present-audio')&&!v.paused&&!v.muted&&v.currentTime>.1&&
      v.readyState>=2&&v.videoWidth>0&&
      (typeof v.webkitAudioDecodedByteCount==='number'?v.webkitAudioDecodedByteCount>0:
@@ -365,7 +365,7 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   }catch(error){
    const media=await videoFrame.evaluate(()=>({
     trace:window.__taleraTvTestMediaTrace||[],receiverTrace:window.parent.__taleraTvTestMediaTrace||[],
-    nodes:[...document.querySelectorAll('audio,video'),window.parent.__taleraTvTestAudible].filter(Boolean).map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
+    nodes:[...document.querySelectorAll('audio,video'),window.parent.__taleraTvTestNarratorAudio].filter(Boolean).map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
     soundEnabled:window.__taleraAudioControls?.isEnabled?.(),authorized:window.__taleraTvFrameAuthorized,
     activation:navigator.userActivation?{active:navigator.userActivation.isActive,everActive:navigator.userActivation.hasBeenActive}:null
    })).catch(e=>({diagnosticError:e.message.slice(0,200)}));
@@ -401,12 +401,12 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   try{
    await narrated.waitForFunction(()=>{
     const a=window.parent.document.getElementById('talera-f5-narrator-audio');
-    return document.querySelector('.talera-independent-narrator-layer')&&a===window.parent.__taleraTvTestNarratorAudio&&window.parent.__taleraTvTestAudible.paused&&!window.parent.__taleraTvTestAudible.hasAttribute('src')&&a.ownerDocument===window.parent.document&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
+    return document.querySelector('.talera-independent-narrator-layer')&&a===window.parent.__taleraTvTestNarratorAudio&&!window.parent.document.getElementById('talera-f5-present-audio')&&a.ownerDocument===window.parent.document&&!a.paused&&!a.muted&&a.currentTime>.1&&a.currentTime<5.5;
    },null,{timeout:15000});
   }catch(error){
    const media=await narrated.evaluate(()=>({
     trace:window.__taleraTvTestMediaTrace||[],receiverTrace:window.parent.__taleraTvTestMediaTrace||[],
-    nodes:[...document.querySelectorAll('audio,video'),window.parent.__taleraTvTestAudible].filter(Boolean).map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
+    nodes:[...document.querySelectorAll('audio,video'),window.parent.__taleraTvTestNarratorAudio].filter(Boolean).map(m=>({tag:m.tagName,id:m.id,cls:m.className,paused:m.paused,muted:m.muted,defaultMuted:m.defaultMuted,ready:m.readyState,network:m.networkState,time:m.currentTime,duration:m.duration,error:m.error?.code||null,connected:m.isConnected,source:m.currentSrc?.startsWith('blob:')?'blob':m.currentSrc?'other':'none'})),
     soundEnabled:window.__taleraAudioControls?.isEnabled?.(),authorized:window.__taleraTvFrameAuthorized,
     activation:navigator.userActivation?{active:navigator.userActivation.isActive,everActive:navigator.userActivation.hasBeenActive}:null,
     currentStory:window.__taleraTimelineRuntime?.currentMemory?.()?.storyId,

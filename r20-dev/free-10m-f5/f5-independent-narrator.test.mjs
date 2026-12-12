@@ -31,8 +31,8 @@ assert.ok(page.includes(
 assert.ok(page.includes('if(d.ordinaryTap&&d.started&&!d.wheelOpened)'),
   'A tap may not reveal the wheel; a horizontal swipe must open it at the first threshold');
 assert.ok(page.includes('const taleraIndependentNarrator=taleraCreateIndependentNarrator'));
-assert.ok(page.includes("if(memory._zeroItems?.some(item=>item.kind==='audio'))"));
-assert.ok(page.includes('return; // No ordinary presentation functions for voice memories.'));
+assert.ok(page.includes("if(!memory._zeroItems?.some(item=>item.kind==='audio'))"));
+assert.ok(page.includes('void taleraIndependentNarrator.open(memory);'));
 // Verify the actual packaged activation router closes the outgoing narrator
 // before dispatching a fully hydrated ordinary memory. Engines stay unchanged.
 const routeStart=page.indexOf(' function activate(memory){');
@@ -46,13 +46,12 @@ vm.runInNewContext(page.slice(routeStart,routeEnd)+'\nactivate(routeMemory);',{
   window:{__taleraOrdinaryActivate:()=>routeCalls.push('ordinary')},
   f5PresentationClosed:false,loaded:new Map(),f5VoiceRead:null,
   f5CancelObsoletePosterWork:()=>{},f5ClearPreparedOrdinaryOriginal:()=>{},f5TouchFrames:()=>{},
-  disposePresentation:()=>routeCalls.push('dispose'),activeId:null,
-  hydrate:async()=>{},present:()=>routeCalls.push('present')
+  hydrate:async()=>{}
 });
 assert.deepEqual(routeCalls,['stop','ordinary'],'Outgoing narrator must stop before ordinary activation');
 console.log('TALERA_ROUTER_STOPS_NARRATOR_BEFORE_ORDINARY_PASS');
-assert.ok(page.includes('function taleraInlineOrdinaryStep(s,index)'),
-  'Existing ordinary presentation must remain unchanged');
+assert.ok(!/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/.test(page),
+  'No obsolete third playback engine or alias in the packaged presenter');
 assert.ok(!/taleraInline|__taleraV31SelectPhoto|scheduleAuto|showPhoto\(/.test(source),
   'Narrator must not execute ordinary presentation timers, event hooks or controls');
 assert.ok(source.includes('mediaId:frames[index].key'),'Narrator cues must use original media IDs');

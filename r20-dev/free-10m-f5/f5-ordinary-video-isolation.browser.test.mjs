@@ -57,23 +57,16 @@ try{
   const {referencePages}=await import('./generated/public-template-map.mjs');
   const built=readFileSync(path.join(home,'../free-10m-delivery/public'+
     referencePages['/present']),'utf8');
-  const oldMedia=built.indexOf('function taleraInlinePlayMedia(s,frame,muted,finished){');
-  const oldButton=built.indexOf("window.TaleraI18n.setText(button,'core.present.legacyListenButton')",oldMedia);
-  const oldHint=built.indexOf("window.TaleraI18n.setText(hint,'core.present.legacyListenHint')");
-  assert.ok(oldMedia>0&&oldButton>oldMedia&&oldHint>0,
-    'Keep historical media player and its two independently localized controls for regression');
-  const startPresent=built.indexOf('async function present(memory){');
-  const independentVoice=built.indexOf("if(memory._zeroItems?.some(item=>item.kind==='audio'))",startPresent);
-  const ordinaryGuard=built.indexOf('if(memory._taleraLocal){',independentVoice);
-  const oldPresentation=built.indexOf('if(activeId===memory.id){',ordinaryGuard);
-  assert.ok(startPresent>0&&independentVoice>startPresent&&
-    ordinaryGuard>independentVoice&&oldPresentation>ordinaryGuard&&
-    built.slice(ordinaryGuard,oldPresentation).includes('window.__taleraOrdinaryActivate?.(memory);'),
-    'Both voiced and plain account memories must bypass the old inline video motor');
+  assert.ok(!/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/.test(built),
+    'No third historical motor or obsolete select alias may be packaged');
+  const activate=built.indexOf(' function activate(memory){');
+  const directOrdinary=built.indexOf('window.__taleraOrdinaryActivate?.(memory);',activate);
+  const directNarrator=built.indexOf('void taleraIndependentNarrator.open(memory);',directOrdinary);
+  assert.ok(activate>=0&&directOrdinary>activate&&directNarrator>directOrdinary,
+    'The existing router must dispatch directly to the two independent motors');
   console.log('TALERA_NO_LEGACY_BELUISTER_ON_LOCAL_MEMORIES_SOURCE_PASS',
     JSON.stringify({approvedOrdinaryRoute:true,independentNarrator:true,
-      legacyButtonUnreachableForLocal:true,mediaOrAccountDataChanged:false,
-      realIphoneAccepted:false}));
+      legacyMotorRemoved:true,mediaOrAccountDataChanged:false,realIphoneAccepted:false}));
   const clip=path.join(generated,'ordinary-original-video.webm');
   // Browser-playable synthetic audio + video. iPhone MOV/HEVC still needs device acceptance.
   execFileSync('ffmpeg',['-y','-f','lavfi','-i','color=c=blue:s=160x120:d=1',
@@ -201,7 +194,7 @@ try{
       player:!!v,paused:v?.paused,ended:v?.ended,current:v?.currentTime,
       duration:v?.duration,ready:v?.readyState,network:v?.networkState,
       error:v?.error?.code,muted:v?.muted,src:v?.currentSrc?.startsWith('blob:'),
-      voiceAudio:!!window.__taleraInlineSharedAudio};
+      voiceAudio:!!document.querySelector('.talera-independent-narrator-layer')};
   });
   const immediate=await info();
   try{

@@ -4400,7 +4400,7 @@ async function testTimelineLoupe(){
   // A non-narrated ORIGINAL video has the same ownership rule: movement of
   // the time axis stops the video instead of leaving a competing presentation.
   await load(page,mixed,3);
-  await page.evaluate(()=>window.__taleraV31SelectPhoto?.(
+  await page.evaluate(()=>window.__taleraOrdinarySelectPhoto?.(
     window.__taleraTimelineRuntime.currentMemory().id,2,true));
   // A one-second synthetic video cannot reliably stay playing across
   // additional asynchronous diagnostic polls. Keep the original browser
@@ -4447,12 +4447,13 @@ async function testTimelineLoupe(){
     'Warm only two adjacent ORIGINAL photo images, never a second video or new app');
   assert.equal(await page.locator('#talera-f5-ordinary-video-mask').count(),0,
     'Ordinary video must never paint the obsolete blue inter-memory mask');
-  assert.ok(ordinarySource.includes('now-lastSoundSeekAt<5000')&&
-    ordinarySource.includes('Math.abs(audio.currentTime-video.currentTime)>1.5'),
-    'The first cold original audio must not repeatedly seek every 0.4 second');
+  assert.ok(!/\bordinaryAudible\b|\bsyncSound\b|\brecoverAudible\b|\blastSoundSeekAt\b|\bstartSound\b/.test(ordinaryMotor),
+    'The native ordinary video must not have a second audio clock or synchronization');
+  assert.equal(await page.locator('#talera-f5-present-audio').count(),0,
+    'Ordinary video must have no separate audio element');
   console.log('TALERA_VIDEO_STILL_STRIP_ONLY_AND_COLD_AUDIO_CONTRACT_PASS',
     JSON.stringify({wheelPreserved:true,originalPlayer:true,
-      coldAudioResyncCapped:true,narratorUntouched:true,iphoneAccepted:false}));
+      singleNativeAudioClock:true,narratorUntouched:true,iphoneAccepted:false}));
   const videoSurface=await page.locator('#surface').boundingBox();
   const videoY=videoSurface.y+videoSurface.height*.38;
   await page.mouse.move(videoSurface.x+videoSurface.width*.2,videoY);

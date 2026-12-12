@@ -1426,6 +1426,29 @@ window.__taleraFreePauseForShare=active=>{
 // The existing taleraInline ordinary presenter is unchanged and never starts
 // for a recorded memory. Only store (original media-ID library), stage (the
 // existing visible surface) and runtime.currentMemory (router) cross this edge.
+function retireUnusedPresentationMotor(html){
+ const once=(a,b)=>{assert.equal(html.split(a).length,2,'RETIRED_PRESENT_SOURCE_DRIFT: '+a.slice(0,100));html=html.replace(a,()=>b)};
+ const cut=(a,b,replacement='')=>{assert.equal(html.split(a).length,2,'RETIRED_PRESENT_START_DRIFT: '+a);assert.equal(html.split(b).length,2,'RETIRED_PRESENT_END_DRIFT: '+b);const start=html.indexOf(a),end=html.indexOf(b,start+a.length);assert.ok(end>start);html=html.slice(0,start)+replacement+html.slice(end)};
+ // Strip historical upstream playback code from the packaged app, not an
+ // additional runtime controller. Keep independent narrator bytes intact.
+ once(' let currentPresentation=null,localVideo=null,activeId=null,serial=0;\n','');
+ cut(' function disposePresentation(){','// TALERA Free F5: zelfstandige VERTELmotor.');
+ cut('async function present(memory){\n  if(!stage||!memory)return;',' function activate(memory){');
+ once('  taleraIndependentNarrator.stop();\n  if(taleraInline)disposePresentation();','  taleraIndependentNarrator.stop();');
+ once('if(!memory||!memory._taleraLocal){taleraIndependentNarrator.stop();disposePresentation();return}','if(!memory||!memory._taleraLocal){taleraIndependentNarrator.stop();return}');
+ once('     if(activeId!==null)disposePresentation();\n','');
+ once('   void present(memory);','   void taleraIndependentNarrator.open(memory);');
+ once('   taleraIndependentNarrator.stop();\n   disposePresentation();','   taleraIndependentNarrator.stop();');
+ cut('  // Old voice-facing hook kept inert for voiced memories until phase 2.','  function scheduleAuto(memory){');
+ once('window.__taleraV31SelectPhoto?.(memory.id,index,false);','window.__taleraOrdinarySelectPhoto?.(memory.id,index,false);');
+ once('enable(){write(true);window.__taleraInlineTryAutoPlay?.(true)},\n    disable(){write(false);window.__taleraInlineStopAudio?.()}','enable(){write(true)},\n    disable(){write(false)}');
+ // The ordinary gesture must not intercept narrated frames. The original
+ // global legacy listener is gone; the real ordinary entry owns this guard.
+ once('      if(!memory||memory._photoLoading||!Array.isArray(memory.photos)||memory.photos.length<=1)return;\n      e.preventDefault();e.stopPropagation();\n      showPhoto(memory,(memory._photoIndex||0)+1,true);','      if(!ordinaryMemory(memory)||!Array.isArray(memory.photos)||memory.photos.length<=1)return;\n      e.preventDefault();e.stopPropagation();\n      showPhoto(memory,(memory._photoIndex||0)+1,true);');
+ assert.ok(!/\btaleraInline\w*\b|\b__taleraInline\w*\b|\b__taleraV31SelectPhoto\b/.test(html),'LEGACY_PRESENTATION_RUNTIME_REMAINED');
+ return html;
+}
+
 function isolateNarratedMemories(html){
  const own=readFileSync(path.join(here,'f5-independent-narrator.browser.js'),'utf8');
  assert.ok(own.includes('function taleraCreateIndependentNarrator(')&&
@@ -2385,7 +2408,7 @@ for(const [route,filename] of Object.entries(routes)){
      "WHEEL_NEW_NATIVE_GESTURE");
  }
  if(route==='/tell')html=retireLegacyTellPrototype(html);
- if(route==='/present')html=installPresentationPhotoText(html);
+ if(route==='/present')html=retireUnusedPresentationMotor(installPresentationPhotoText(html));
  const hash=sha(html),file=hash+'.html';
  writeFileSync(path.join(publicDir,'__talera_free','f5references',file),html,'utf8');
  refs[route]='/__talera_free/f5references/'+file;

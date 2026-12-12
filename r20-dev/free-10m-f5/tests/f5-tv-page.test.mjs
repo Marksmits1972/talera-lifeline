@@ -23,7 +23,6 @@ const fixtureMotor=id=>{
       isOwner(who){return owner===who},
     };
 };
-const fixturePresent=fixtureMotor("talera-f5-present-audio");
 const fixtureNarrator=fixtureMotor("talera-f5-narrator-audio");
 function fixtureAudio(){return fixtureNarrator.get()}
   const ordinaryMemory=m=>!!(!document.hidden&&m&&!m._photoLoading&&true);
@@ -197,14 +196,12 @@ test('TV-only controls clear the existing ordinary pause and resume without skip
 
 
 test('TV frame uses only the approved receiver audio, leaves it in the parent and fails closed on drift',()=>{
- const audio={id:'talera-f5-narrator-audio'},present={id:'talera-f5-present-audio'},library={list:async()=>[],get:async()=>null,blob:async()=>null};
+ const audio={id:'talera-f5-narrator-audio'},library={list:async()=>[],get:async()=>null,blob:async()=>null};
  let accesses=0,current=true;
- const parent={retainedAudio:audio,__taleraTvTakeLibrary:()=>current?library:null,__taleraTvTakeAudible:(_caller,id)=>{accesses++;return current?[audio,present].find(node=>node.id===id):null}};
+ const parent={retainedAudio:audio,__taleraTvTakeLibrary:()=>current?library:null,__taleraTvTakeAudible:(_caller,id)=>{accesses++;return current&&audio.id===id?audio:null}};
  const paired=frame(parent).context;
  assert.equal(vm.runInContext('fixtureAudio()',paired),audio);
- assert.equal(vm.runInContext('fixturePresent.get()',paired),present);
- assert.notEqual(present,audio);
- assert.equal(accesses,2);
+ assert.equal(accesses,1);
  vm.runInContext('fixtureNarratorAttach(null,fixtureAudio(),{});fixtureNarratorDetach({audio:fixtureAudio()})',paired);
  // Revoking the current frame cannot clear or re-acquire the next frame's output.
  const callback=()=>{};audio.onplay=callback;current=false;
@@ -260,19 +257,18 @@ test('receiver retires audio and distinguishes missing, hidden and actually load
  callbacks.onVerification('123456',()=>{session.approved=true;callbacks.onReady(library);callbacks.onSelection()});
  await nodes['talera-tv-confirm'].fire('click');
  await new Promise(resolve=>setImmediate(resolve));
- const [audio,voice]=body.children,stage=nodes['talera-tv-stage'],first=stage.children[0];
+ const [audio]=body.children,stage=nodes['talera-tv-stage'],first=stage.children[0];
+ assert.equal(body.children.length,1,'No ordinary receiver audio element');
+ assert.equal(audio.id,'talera-f5-narrator-audio');
  assert.equal(audio.tagName,'audio');assert.equal(audio.plays,1);
- assert.equal(voice.tagName,'audio');assert.equal(voice.plays,1);
- assert.ok(revoked.has('blob:prime-2'));assert.equal(voice.hasAttribute('src'),false);
- assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,voice.id),voice);
- assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,'unknown'),null);
  assert.ok(revoked.has('blob:prime-1'));assert.equal(audio.hasAttribute('src'),false);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,'talera-f5-present-audio'),null);
+ assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,'unknown'),null);
  assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,audio.id),audio);
  audio.src='blob:memory-one';audio.paused=false;callbacks.onSelection();
  const second=stage.children[0];
  assert.notEqual(first,second);assert.equal(first.isConnected,false);
- assert.equal(body.children[0],audio,'Retain the presentation element across frames');
- assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow,voice.id),voice);
+ assert.equal(body.children[0],audio,'Retain only the independent narrator element across frames');
  assert.equal(ctx.__taleraTvTakeAudible(first.contentWindow,audio.id),null);
  assert.equal(ctx.__taleraTvTakeAudible(second.contentWindow,audio.id),audio);
  assert.ok(revoked.has('blob:memory-one'));assert.equal(audio.paused,true);assert.equal(audio.hasAttribute('src'),false);

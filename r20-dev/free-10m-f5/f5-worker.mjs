@@ -576,6 +576,10 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-WIQCoGXbHiPlNnc4qjodNdjeP84tMLlXHrTwgaggE/Q='",
   "'sha256-Djfo355FOmblnaZ7xgID5wKUJSArZTFK/9I7Uk325UM='",
   "'sha256-/B/xE1ZvoFHqWLq3z5p/Pin+60SO3LHJkpp35MR5IZc='",
+  // Verified pinned source + existing server transformations; two synthetic scopes and birth profiles (run 48943090901).
+  "'sha256-fpo0lVF1TH9blWTjv0uvh/z5dltnz8TcEoQD2+dpTvQ='",
+  "'sha256-U9+ZV3Dxvqd0Z7MQhM6oKyJaF9MgQeIpIURtZ4XETW4='",
+  "'sha256-TsrVx7Gl+SX7mK8iwsRXFl0rtrYdDrX0G5rAX8dGva4='",
 ].join(' ');
 const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "script-src 'self'",
@@ -590,6 +594,8 @@ const AUTHENTICATED_TELL_SCRIPT_SRC=[
   "'sha256-Y39ZQaLwDV2nlNSdQGZvPe0SXsaKy4nTqXtCkneB89w='",
   "'sha256-3yFnrxqo6ZBNx4NFzK3Y3c//k9qiWU9d9J6J+T79hB0='",
   "'sha256-u34OFRnhOiHOB8mQIlu1BsH7POo++6/Oi1uPeYOyTrk='",
+  // Verified pinned source + existing server transformations; two synthetic scopes and birth profiles (run 48943090901).
+  "'sha256-Tx2rGpCUx37w6pNj5L/FrJAgVZW/s/5RpAUqYeVvXVs='",
 ].join(' ');
 const ANONYMOUS_TELL_SCRIPT_SRC=[
   "script-src",

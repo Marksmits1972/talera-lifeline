@@ -271,7 +271,7 @@ function startupFixture(){
   __taleraTryMissingPosterAfterFailure:()=>events.push('fallback')};
  const api=new Function('window','document','URL','setTimeout','clearTimeout','runtime','navigator','Blob',`
  let ordinaryVideo=null,ordinaryVideoUrl=null,ordinaryVideoToken=0,ordinaryVideoOwner='',ordinaryVideoKey='',
-     ordinaryNativeAudioSession=null,ordinaryRecoverSound=null,ordinarySoundOwner=null,ordinaryVideoBridge=null;
+     ordinaryNativeAudioSession=null,ordinaryRecoverSound=null,ordinaryVideoBridge=null;
  const ordinaryMemory=()=>true,ordinarySoundHint=()=>{},clearOrdinaryVideoBridge=()=>{},showPhoto=()=>{};
  ${ordinaryStartup}
  return {play:playOrdinaryVideo,close:closeOrdinaryVideo};`)(window,document,{

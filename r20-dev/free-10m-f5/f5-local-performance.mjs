@@ -512,22 +512,9 @@ export function optimizeExistingPresentation(html){
      'ordinaryVideo.onplaying=ordinaryVideo.ontimeupdate=ordinaryVideo.onloadeddata=null;','CLEAR_STARTUP_HANDLER');
  one('const original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await window.TaleraLibrary?.blob?.(key);',
      'let original=memory._taleraReceived?await window.__taleraReceivedPresentationLibrary?.blob?.(key):await (window.__taleraF5ReadPreparedOrdinaryOriginal?window.__taleraF5ReadPreparedOrdinaryOriginal(memory,key):window.TaleraLibrary?.blob?.(key));','REUSE_ORIGINAL_BLOB_ONLY');
- one('if(!valid()||!video.paused||video.ended||playPending)return;',
-     'if(!startup.active()||!video.paused||video.ended||playPending)return;','NO_RESTART_AFTER_CANCEL');
- one('          playPending=true;\n          Promise.resolve(video.play()).then(()=>{\n            if(valid())startSound();\n          }).catch(error=>{\n            if(!valid())return;\n            if(error?.name===\'NotSupportedError\'){fail();return}',String.raw`          playPending=true;
-          const attempt=startup.attempt();
-          const same=()=>startup.active()&&attempt===startup.attempt();
-          Promise.resolve(video.play()).then(()=>{
-            if(same()){startup.ready();startSound()}
-          }).catch(error=>{
-            if(!same())return;
-            if(error?.name==='NotSupportedError'){startup.failed();return}`,'GUARD_OLD_PLAY_PROMISE');
- one('          }).finally(()=>{playPending=false});','          }).finally(()=>{if(same())playPending=false});','GUARD_OLD_PLAY_FINALLY');
- one('        video.onplaying=()=>{syncSound();settleVideoBridge();requestPoster()};',
-     '        video.onplaying=()=>{startup.ready();syncSound();settleVideoBridge();requestPoster()};','CONFIRMED_NATIVE_FRAME');
  one('        video.onerror=fail;\n        video.src=url;start();',String.raw`        const startup=f5OrdinaryStartupRetry({
           current:()=>valid()&&!window.__taleraSharePauseActive,
-          hasFrame:()=>video.readyState>=2&&video.videoWidth>0||video.currentTime>0||startedSound,
+          hasFrame:()=>video.readyState>=2&&video.videoWidth>0||video.currentTime>0,
           releaseOriginal:()=>{original=null},fallback:fail,
           retry:()=>{
             // No decoded picture/audio clock has started. Keep the existing

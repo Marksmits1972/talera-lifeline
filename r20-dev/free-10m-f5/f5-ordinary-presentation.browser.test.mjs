@@ -4085,7 +4085,7 @@ async function testTimelineLoupe(){
             const video=document.querySelector('video.talera-v61-inline-video');
             trace.removed++;trace.timeAtRemoval=video?.currentTime;
             trace.endedAtRemoval=video?.ended;
-            trace.hasOneSoundNode=document.querySelectorAll('#talera-f5-present-audio').length===1;
+            trace.hasOneSoundNode=document.querySelectorAll('#talera-f5-present-audio').length===0&&document.querySelectorAll('video.talera-v61-inline-video').length===1;
           }
         }
       }
@@ -4130,21 +4130,20 @@ async function testTimelineLoupe(){
   console.log('TALERA_NATIVE_VIDEO_FIRST_FRAME_HANDOFF_PASS',
     JSON.stringify({...exactHandoff,iPhoneAccepted:false}));
 
-  // Same original ordinary video and shared audible node: backgrounding
-  // must stop BOTH and invalidate a pending ordinary autoplay.
+  // The same native video carries sound: backgrounding must stop it
+  // and invalidate any pending ordinary autoplay.
   const backgroundVideo=await page.evaluate(async()=>{
     const video=document.querySelector('video.talera-v61-inline-video');
-    const audio=document.getElementById('talera-f5-present-audio');
-    if(!video||video.paused||!audio)throw Error('Ordinary video not active before background check');
+    if(!video||video.paused||document.getElementById('talera-f5-present-audio'))throw Error('Single native video not active before background check');
     Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
     try{
       document.dispatchEvent(new Event('visibilitychange'));
       await new Promise(resolve=>setTimeout(resolve,300));
-      return {videoPaused:video.paused,audioPaused:audio.paused,audioSource:audio.getAttribute('src'),
+      return {videoPaused:video.paused,videoSource:video.getAttribute('src'),separateAudio:document.querySelectorAll('#talera-f5-present-audio').length,
         activeVideos:[...document.querySelectorAll('video.talera-v61-inline-video')].filter(v=>!v.paused).length};
     }finally{delete document.hidden}
   });
-  assert.deepEqual(backgroundVideo,{videoPaused:true,audioPaused:true,audioSource:null,activeVideos:0});
+  assert.deepEqual(backgroundVideo,{videoPaused:true,videoSource:null,separateAudio:0,activeVideos:0});
   console.log('TALERA_ORDINARY_VIDEO_AND_SOUND_BACKGROUND_STOP_PASS');
 
   // Swipe FROM another photo memory. During the movement, the native RH19

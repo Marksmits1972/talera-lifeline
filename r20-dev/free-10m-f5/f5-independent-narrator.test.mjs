@@ -69,28 +69,22 @@ const audioContext={
     })
   }
 };
-const outputs=vm.runInNewContext(page.slice(audioFactoryStart,audioFactoryEnd)+
-  "({present:ordinaryAudible,narrator:window.__taleraCreateMotorAudio('talera-f5-narrator-audio')})",audioContext);
-const presentOwner={},narratorOwner={};
-const presentAudio=outputs.present.claim(presentOwner,'blob:present');
-const narratorAudio=outputs.narrator.claim(narratorOwner,'blob:narrator');
-assert.notEqual(presentAudio,narratorAudio);
-assert.equal(outputs.present.get(),presentAudio);
-assert.equal(outputs.narrator.get(),narratorAudio);
-assert.equal(presentAudio.id,'talera-f5-present-audio');
+const narratorOutput=vm.runInNewContext(page.slice(audioFactoryStart,audioFactoryEnd)+
+  "window.__taleraCreateMotorAudio('talera-f5-narrator-audio')",audioContext);
+const narratorOwner={};
+const narratorAudio=narratorOutput.claim(narratorOwner,'blob:narrator');
+assert.equal(narratorOutput.get(),narratorAudio);
 assert.equal(narratorAudio.id,'talera-f5-narrator-audio');
-narratorAudio.paused=false;
-outputs.present.release(presentOwner);
-assert.equal(presentAudio.src,undefined);
+assert.equal(narratorOutput.isOwner(narratorOwner),true);
 assert.equal(narratorAudio.src,'blob:narrator');
-assert.equal(narratorAudio.paused,false);
-assert.equal(outputs.narrator.isOwner(narratorOwner),true);
-assert.equal(outputs.present.claim(presentOwner,'blob:present-next'),presentAudio);
-presentAudio.paused=false;
-outputs.narrator.release(narratorOwner);
+assert.ok(!page.includes("taleraCreateMotorAudio('talera-f5-present-audio')"),
+  'Ordinary video must not instantiate a second audio element');
+narratorAudio.paused=false;
+narratorOutput.release(narratorOwner);
 assert.equal(narratorAudio.src,undefined);
-assert.equal(presentAudio.src,'blob:present-next');
-assert.equal(presentAudio.paused,false);
+assert.equal(narratorAudio.paused,true);
+assert.equal(narratorOutput.isOwner(narratorOwner),false);
+assert.equal(narratorOutput.claim(narratorOwner,'blob:narrator-next'),narratorAudio);
 
 const sandbox={};
 vm.runInNewContext(source+

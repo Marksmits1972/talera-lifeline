@@ -10,6 +10,15 @@ import {fileURLToPath} from 'node:url';
 import {chromium,devices} from 'playwright';
 import {languageCatalog} from './f5-language-catalog.mjs';
 import {referencePages,guestPages} from './generated/public-template-map.mjs';
+import {personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';
+import {privateAccountScope,scopeLocalMemories} from './f5-local-scope.mjs';
+import {alignEditedNarrationCueRefs} from './f5-edit-cue-rebind.mjs';
+import {connectCompactPhotoImport,retainEditorCanonicalMediaIds} from './f5-editor-canonical-refs.mjs';
+import {installLocationQueueWrites} from './f5-capture-place-enrichment.mjs';
+import {preserveOriginalMediaIdsOnEdit} from './f5-library-editor-stable-save.mjs';
+import {muteEditorOnlyVideo,restoreEditorVideoCover} from './f5-editor-video-mute-guard.mjs';
+import {exposeScopedStorageAsData,patchAuthenticatedEditReturn,returnStorageKey} from './f5-edit-return.mjs';
+import {editReturnBrowserSources} from './generated/f5-edit-return-browser.mjs';
 import {guestClientScript} from './f5-guest-experience.mjs';
 import {WELCOME_URL,LEGACY_DESIGN_OG_IMAGE} from './f5-domain-links.mjs';
 
@@ -75,6 +84,33 @@ function cspScriptInventory(html){
   return {index,id,hash:'sha256-'+createHash('sha256').update(normalized).digest('base64'),bytes:Buffer.byteLength(normalized)};
  });
 }
+// Replay only the deterministic transformations of the pinned, local build.
+// The two private helpers are read from the exact checked-out Worker source,
+// not from an HTTP response. This test never grants a hash at request time.
+const workerText=readFileSync(path.join(here,'f5-worker.mjs'),'utf8');
+const helperStart='function exposePresentBirthDateAsData(',helperEnd='const urlHasReceived=';
+assert.equal(workerText.split(helperStart).length,2,'CSP_REPLAY_HELPER_START');
+assert.equal(workerText.split(helperEnd).length,2,'CSP_REPLAY_HELPER_END');
+const helperFrom=workerText.indexOf(helperStart),helperTo=workerText.indexOf(helperEnd,helperFrom);
+assert.ok(helperTo>helperFrom,'CSP_REPLAY_HELPER_BOUNDARY');
+const {exposePresentBirthDateAsData,exposePresentScopeAsData}=new Function('returnStorageKey',
+ workerText.slice(helperFrom,helperTo)+'\nreturn {exposePresentBirthDateAsData,exposePresentScopeAsData};')(returnStorageKey);
+function replayPinnedAuthenticated(pinned,route,scope,birthDate,birthYear){
+ assert.ok(route==='/present'||route==='/tell');
+ const timelineStart=birthDate??birthYear+'-01-01';
+ let scoped=scopeLocalMemories(route==='/present'?personalizePresent(pinned,timelineStart):pinned,scope);
+ if(route==='/tell')scoped=connectCompactPhotoImport(scoped);
+ if(route==='/present'){
+  assert.equal(scoped.split('__TALERA_RECEIVED_SCOPE__').length,2,'CSP_REPLAY_RECEIVED_MARKER');
+  scoped=scoped.replace('__TALERA_RECEIVED_SCOPE__',scope);
+ }
+ const stable=installLocationQueueWrites(route==='/tell'?preserveOriginalMediaIdsOnEdit(retainEditorCanonicalMediaIds(alignEditedNarrationCueRefs(scoped),editReturnBrowserSources.editorLibrary.poster),editReturnBrowserSources.editorLibrary):scoped);
+ const silenced=route==='/tell'?restoreEditorVideoCover(muteEditorOnlyVideo(stable)):stable;
+ const edited=patchAuthenticatedEditReturn(silenced,route,scope,editReturnBrowserSources);
+ const birth=route==='/present'?exposePresentBirthDateAsData(edited,timelineStart,!birthDate):edited;
+ const storage=exposeScopedStorageAsData(birth,scope,{homeScreen:false,presentation:route==='/present'});
+ return route==='/present'?exposePresentScopeAsData(storage,scope):storage;
+}
 async function reportLanguageCsp(request,cookie){
  for(const [variant,session,pages] of [['reference',cookie,referencePages],['guest',null,guestPages]]){
   for(const route of ['/mijn-leven','/present','/tell']){
@@ -90,6 +126,28 @@ async function reportLanguageCsp(request,cookie){
    const missing=actual.filter(x=>!scriptPolicy.includes("'"+x.hash+"'")).map(x=>({...x,exactTemplateMatch:original.some(y=>y.hash===x.hash&&y.id===x.id),sameIdTemplateHashes:x.id?original.filter(y=>y.id===x.id).map(y=>y.hash):[]}));
    console.log('TALERA_NL_PINNED_CSP_REPORT',JSON.stringify({variant,route,templateDigest:path.basename(sourcePath,'.html'),inline:actual.length,missing}));
   }
+ }
+}
+async function reportTransformedLanguageCsp(request,profiles){
+ const scopes=await Promise.all(profiles.map(p=>privateAccountScope(p.account.id)));
+ assert.equal(new Set(scopes).size,profiles.length,'CSP_REPLAY_DISTINCT_SYNTHETIC_ACCOUNTS');
+ for(const route of ['/present','/tell']){
+  const sourcePath=referencePages[route];
+  assert.match(sourcePath,/^\/__talera_free\/f5references\/[a-f0-9]{64}\.html$/);
+  const pinned=readFileSync(path.join(here,'../free-10m-delivery/public',sourcePath.slice(1)),'utf8');
+  assert.equal(createHash('sha256').update(pinned).digest('hex'),path.basename(sourcePath,'.html'),'CSP_REPLAY_PINNED_DIGEST');
+  const results=[];
+  for(const [i,p] of profiles.entries()){
+   const response=await request(route,{cookie:p.cookie});
+   assert.equal(response.status,200,'CSP_REPLAY_ROUTE '+route);
+   const html=await response.text();
+   const policy=(response.headers.get('content-security-policy')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('script-src '))||'';
+   const predicted=cspScriptInventory(replayPinnedAuthenticated(pinned,route,scopes[i],p.account.birthDate,p.account.birthYear));
+   const other=cspScriptInventory(replayPinnedAuthenticated(pinned,route,scopes[(i+1)%scopes.length],p.account.birthDate,p.account.birthYear));
+   const missing=cspScriptInventory(html).filter(x=>!policy.includes("'"+x.hash+"'")).map(x=>({...x,replayed:predicted.some(y=>y.hash===x.hash&&y.id===x.id),scopeInvariant:other.some(y=>y.hash===x.hash&&y.id===x.id)}));
+   results.push({profile:p.account.birthDate?'exact':'year',missing});
+  }
+  console.log('TALERA_NL_TRANSFORM_CSP_REPORT',JSON.stringify({route,templateDigest:path.basename(sourcePath,'.html'),results}));
  }
 }
 async function checkBirthYearProfile(){
@@ -135,6 +193,7 @@ async function checkBirthYearProfile(){
  assert.equal(legacyProfile.status,200);
  assert.deepEqual(await legacyProfile.json(),{birthDate:'1974-04-02'});
  await reportLanguageCsp(request,exact.cookie);
+ await reportTransformedLanguageCsp(request,[exact,{cookie,account}]);
  console.log('TALERA_F5_BIRTH_YEAR_PROFILE_PASS');
 }
 async function checkDutchOnboarding(browser){

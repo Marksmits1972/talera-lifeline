@@ -472,6 +472,8 @@ assert.ok(stage.children.every(x=>x.removed||!x.className?.includes('talera-inde
 await motor.open(memory);assert.equal(permanentAudio.paused,false,'A failed voice read can be reopened');motor.stop();
 
 assert.ok(!source.includes('syncPicture')&&!source.includes('narratorAudible.claim(s,url)'),'Obsolete soundtrack split must be absent');
+assert.doesNotMatch(source,/\bvideoSerial\b/,'The native cue video already has an object-identity lifetime guard');
+assert.doesNotMatch(page,/\bautoInterval\b/,'The ordinary queue must not retain an unused interval');
 console.log('TALERA_NATIVE_NARRATOR_QUEUE_FAILURE_CONTRACT_PASS');
 
 

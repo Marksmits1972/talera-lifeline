@@ -1357,11 +1357,15 @@ window.__taleraFreePauseForShare=active=>{
 }
 
 // Each recorded memory is controlled by an entirely separate motor.
-// The existing taleraInline ordinary presenter is unchanged and never starts
-// for a recorded memory. Only store (original media-ID library), stage (the
-// existing visible surface) and runtime.currentMemory (router) cross this edge.
+// The native ordinary and independent narration engines share only the
+// original media-ID library, visible surface and selected-memory router.
 function finishOrdinaryPresentation(html){
  const once=(a,b)=>{if(html.split(a).length!==2)throw Error('ORDINARY_FINAL_SOURCE_DRIFT: '+a.slice(0,100));html=html.replace(a,()=>b)};
+ // The ordinary queue only uses one-shot photo deadlines. Remove the
+ // inactive inherited interval slot from the final authenticated controller.
+ once('let autoStartTimer=0,autoInterval=0,savedTimer=0;','let autoStartTimer=0,savedTimer=0;');
+ once('function clearAuto(){clearTimeout(autoStartTimer);clearInterval(autoInterval);autoStartTimer=0;autoInterval=0}','function clearAuto(){clearTimeout(autoStartTimer);autoStartTimer=0}');
+ assert.ok(!/\\bautoInterval\\b/.test(html),'OBSOLETE_ORDINARY_INTERVAL_REMAINS');
  // A single, bounded media-error path. A successful frame or a new explicit
  // selection starts a fresh cycle; a completely unreadable list stops safely.
  once('  function playOrdinaryVideo(memory,index){',String.raw`  let ordinaryFailureId=null,ordinaryFailures=0,ordinaryPendingPhoto=null;

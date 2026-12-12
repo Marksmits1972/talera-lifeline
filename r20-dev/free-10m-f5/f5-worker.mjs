@@ -18,7 +18,7 @@ import {
   validatedBirthYear,
 } from '../free-10m-auth-pilot/auth-util.mjs';
 import {validatedDate} from '../free-10m-delivery/free-account-router.mjs';
-import {approvedAssets,anonymousShells} from '../free-10m-delivery/generated/approved-assets.mjs';
+import {approvedAssets} from '../free-10m-delivery/generated/approved-assets.mjs';
 import {assetizeHtml} from '../free-10m-delivery/rewrite.mjs';
 import {personalizeHome,personalizePresent} from '../free-10m-delivery/free-birthdate-worker.mjs';
 import {referencePages,guestPages,verifiedPublicScripts,verifiedPublicSupport,languageAssets} from './generated/public-template-map.mjs';
@@ -397,7 +397,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-5552kTdX/EENcF0KJyh0SUER6CJvp3TPof6OVji1Kz0='",
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-UCGPlstFYVTrO1KKC3rdWn5nYRRVmQc+0TmxtUIseFI='",
-  "'sha256-KVULQ1/4NPkIyr6ELuoJVRBxXni4eph+TYg96TAMZeE='",
+  "'sha256-FhaLfLpNpFzw1iShYXPpoLbvzaWi7BFBE9aV8B15v0Q='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -408,7 +408,7 @@ const SHARED_PRESENT_SCRIPT_SRC=[
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
   "'sha256-tE9J8C6x6ybFmp7FoW86aLVV6X0BYvhOnWxNmlu/LuQ='",
-  "'sha256-71ekuhN/hJzSWsOjizpl35Kahprgl6E2+iZPf8v6Usw='",
+  "'sha256-3ZoiGVBK59lBMLfdMWEMYHNt+xcbri1lEYzDPUIrXew='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",
@@ -520,7 +520,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-cAvkMI7cnbWeE5QSMwySMtk1F3ezrx7td0xHCEDJpFc='",
   "'sha256-TlnKlZSDP7hlk/KYt76PD8zwhi8a89BYXd1YskWb76g='",
   "'sha256-WsungwaVwT7K2T1LlZ5BHlYUc1raQBlqTeE5XROkrAE='",
-  "'sha256-KVULQ1/4NPkIyr6ELuoJVRBxXni4eph+TYg96TAMZeE='",
+  "'sha256-FhaLfLpNpFzw1iShYXPpoLbvzaWi7BFBE9aV8B15v0Q='",
   "'sha256-xIo1c4S9Ec3RBI8tYpFlG7oFvN2BTZ/v/EXl0KzXm4Y='",
   "'sha256-VQegSBkPWuaMPz2J5B0VVXarhuloc8hFpAnSef7WwmE='",
   "'sha256-B9zNv1JHwQyKCctFb8LZgZ4N+ifpH4vEU2qQqfxgIeM='",
@@ -531,7 +531,7 @@ const AUTHENTICATED_PRESENT_SCRIPT_SRC=[
   "'sha256-rUuLt5kjpVCzBt6X6P/l5rCvi7Cj0/FU1QW3rdL7fiU='",
   "'sha256-37zW6Rv9lRYEaZ4zb8kYKZEBn/UubfHDaH6+/7FhRkg='",
   "'sha256-Ai7OGdClEUYsqfU3bDMDt6/+h4vcPoA/oxE1+/V7lOw='",
-  "'sha256-aZf5Hb0GTqAq1TaFFSwoSfBxlIQdZJdFkNcO4Mn97wE='",
+  "'sha256-Oz2Upfxld8uf1TbqKfxZveKFS2g5H3JjWzEm6GSK74k='",
   "'sha256-vRv2vfYvFISjMUAk2O30XiTix6UYWHCMpHcKxqkuUPs='",
   "'sha256-+HELwel54Hg/FC+1fOkIAOy7FNKwoatqpiwwZRiofz8='",
   "'sha256-IewXCKDmQX2iJtXbyPa1f1o5GpZY1AxBnZf0n3mzO4A='",

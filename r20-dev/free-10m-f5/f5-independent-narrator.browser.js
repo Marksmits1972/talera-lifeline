@@ -269,9 +269,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       video.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none';
       s.layer.appendChild(video);
       s.video=video;s.videoId=frame.key;
-      const serial=++s.videoSerial;
       const syncStart=()=>{
-        if(!isCurrent(s)||s.video!==video||s.videoSerial!==serial)return;
+        if(!isCurrent(s)||s.video!==video)return;
         const now=Math.max(0,(Number(s.audio?.currentTime)||0)*1000);
         const offset=(Number(cue.videoAtMs)||0)+Math.max(0,now-cue.t);
         const wanted=Math.max(0,offset/1000);
@@ -439,7 +438,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       phase:'loading',audio:null,voiceUrl:null,video:null,videoId:'',videoUrl:null,
       startTimer:null,failPlayback:null,
       nativeAudioSession:null,voiceOrb:null,voiceDuration:Math.max(0,Number(memory._taleraNarrationDurationMs)||0)/1000,
-      videoSerial:0,frameSerial:0,currentId:'',timer:null,postTimer:null,
+      frameSerial:0,currentId:'',timer:null,postTimer:null,
       postIndex:0,postNext:null,postRemaining:0,postDeadline:0,button:null,createdUrls:new Set(),
       interruptedRetries:0,interruptedRetryTimer:null,
       swipePointer:null,swipeSuspended:false,swipeWasPlaying:false,

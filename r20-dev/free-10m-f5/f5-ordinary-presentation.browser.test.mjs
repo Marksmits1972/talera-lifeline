@@ -3168,24 +3168,26 @@ async function testTimelineLoupe(){
   await page.waitForFunction(()=>{
     const layer=document.querySelector('.talera-independent-narrator-layer');
     const video=layer?.querySelector('video.talera-independent-original-video');
-    const sound=layer?.querySelector('audio');
-    return video&&sound&&sound.currentSrc===video.currentSrc&&
-      !sound.paused&&!sound.muted&&sound.currentTime>.02;
+    const voice=document.getElementById('talera-f5-narrator-audio');
+    return video&&!video.paused&&!video.muted&&video.currentTime>.02&&
+      voice?.paused&&!voice.hasAttribute('src');
   },null,{timeout:12000});
   const soundtrack=await page.evaluate(()=>{
     const layer=document.querySelector('.talera-independent-narrator-layer');
     const video=layer.querySelector('video.talera-independent-original-video');
-    const sound=layer.querySelector('audio');
-    return {pictureMuted:video?.muted,audioMuted:sound?.muted,
-      audioPlaying:!sound.paused&&sound.currentTime>0,
-      sameOriginalSource:sound.currentSrc===video.currentSrc,
+    const voice=document.getElementById('talera-f5-narrator-audio');
+    return {pictureMuted:video.muted,videoPlaying:!video.paused&&video.currentTime>0,
+      originalSource:video.currentSrc.startsWith('blob:'),
+      voiceReleased:voice.paused&&!voice.hasAttribute('src'),
+      decodedAudio:typeof video.webkitAudioDecodedByteCount==='number'?video.webkitAudioDecodedByteCount>0:video.audioTracks?video.audioTracks.length>0:true,
       secondListen:!!document.querySelector('button.talera-v61-audio-permission-hint'),
       narratorCount:document.querySelectorAll('.talera-independent-narrator-layer').length};
   });
-  assert.equal(soundtrack.pictureMuted,true);
-  assert.equal(soundtrack.audioMuted,false);
-  assert.equal(soundtrack.audioPlaying,true);
-  assert.equal(soundtrack.sameOriginalSource,true);
+  assert.equal(soundtrack.pictureMuted,false);
+  assert.equal(soundtrack.videoPlaying,true);
+  assert.equal(soundtrack.originalSource,true);
+  assert.equal(soundtrack.voiceReleased,true);
+  assert.equal(soundtrack.decodedAudio,true);
   assert.equal(soundtrack.secondListen,false);
   assert.equal(soundtrack.narratorCount,1);
   await load(page,plain,3);
@@ -3252,22 +3254,20 @@ async function testTimelineLoupe(){
   await page.waitForFunction(()=>{
     const layer=document.querySelector('.talera-independent-narrator-layer');
     const video=layer?.querySelector('video.talera-independent-original-video');
-    const sound=layer?.querySelector('audio');
-    return video&&sound&&sound.currentSrc===video.currentSrc&&
-      !sound.paused&&!sound.muted&&sound.currentTime>.02;
+    const voice=document.getElementById('talera-f5-narrator-audio');
+    return video&&!video.paused&&!video.muted&&video.currentTime>.02&&
+      voice?.paused&&!voice.hasAttribute('src');
   },null,{timeout:12000});
   const independentVideo=await page.evaluate(()=>{
     const layer=document.querySelector('.talera-independent-narrator-layer');
     const video=layer.querySelector('video.talera-independent-original-video');
-    const sound=layer.querySelector('audio');
-    return {pictureMuted:video?.muted,soundMuted:sound?.muted,
-      soundPlaying:!!sound&&!sound.paused&&sound.currentTime>0,
-      volume:sound?.volume,sameSource:sound?.currentSrc===video?.currentSrc};
+    const voice=document.getElementById('talera-f5-narrator-audio');
+    return {pictureMuted:video.muted,videoPlaying:!video.paused&&video.currentTime>0,
+      volume:video.volume,voiceReleased:voice.paused&&!voice.hasAttribute('src')};
   });
-  assert.equal(independentVideo.pictureMuted,true);
-  assert.equal(independentVideo.soundMuted,false);
-  assert.equal(independentVideo.soundPlaying,true);
-  assert.ok(independentVideo.volume>0&&independentVideo.sameSource);
+  assert.equal(independentVideo.pictureMuted,false);
+  assert.equal(independentVideo.videoPlaying,true);
+  assert.ok(independentVideo.volume>0&&independentVideo.voiceReleased);
   await page.evaluate(()=>localStorage.setItem('talera-v61-listening-intent-r8','on'));
   await load(page,plain,3);
   assert.equal(await page.locator('.talera-independent-narrator-layer').count(),0);
@@ -3806,8 +3806,8 @@ async function testTimelineLoupe(){
 
   // iPhone-style autoplay rejection in the REAL F5 PWA DOM. Previous tests
   // enabled a Chromium flag allowing audio autoplay, masking this case.
-  // Reject the first voice play and all newly-created audible video plays.
-  // The narrator must reuse its unlocked voice audio element instead.
+  // Reject the first voice play and first native original video play.
+  // Only an actual policy rejection may offer the existing surface recovery.
   await page.addInitScript(()=>{
     const originalPlay=HTMLMediaElement.prototype.play;
     let refusedVoice=false,refusedVideo=false;
@@ -3886,28 +3886,16 @@ async function testTimelineLoupe(){
   await page.locator('.talera-independent-narrator-layer .talera-independent-original-video')
     .waitFor({state:'attached',timeout:18000});
 
-  // The first voice gesture unlocks the audio element; the video soundtrack
-  // reuses that SAME element without another user interaction.
+  // A real policy refusal of the native original can use the same existing
+  // temporary hint, never a second soundtrack player or a photo-advance tap.
+  await voiceHint.waitFor({state:'visible',timeout:12000});
+  await page.locator('#memoryStoryScroll').tap({timeout:6000});
   await page.waitForFunction(()=>{
-    const layer=document.querySelector('.talera-independent-narrator-layer');
-    const v=layer?.querySelector('video.talera-independent-original-video');
-    const a=layer?.querySelector('audio');
-    return v&&a&&v.currentSrc===a.currentSrc&&!a.muted&&
-      !a.paused&&a.currentTime>.04;
+    const v=document.querySelector('.talera-independent-original-video');
+    const a=document.getElementById('talera-f5-narrator-audio');
+    return v&&!v.muted&&!v.paused&&v.currentTime>.04&&a?.paused&&!a.hasAttribute('src');
   },null,{timeout:12000});
-  assert.equal(await voiceHint.count(),0,
-    'The original video soundtrack must not request a second sound-activation hint');
-  const finalSound=await page.evaluate(()=>{
-    const layer=document.querySelector('.talera-independent-narrator-layer');
-    const v=layer.querySelector('video.talera-independent-original-video');
-    const a=layer.querySelector('audio');
-    return {pictureMuted:v.muted,soundMuted:a.muted,
-      soundPlaying:!a.paused&&a.currentTime>.04,
-      sameMedia:a.currentSrc===v.currentSrc};
-  });
-  assert.equal(finalSound.pictureMuted,true);
-  assert.equal(finalSound.soundMuted,false);
-  assert.ok(finalSound.soundPlaying&&finalSound.sameMedia);
+  assert.equal(await voiceHint.count(),0,'Recovered native video clears the temporary hint');
   console.log('TALERA_IOS_GESTURE_NARRATOR_AUDIO_AND_VIDEO_PLAYBACK_PASS');
   await load(page,plain,3);
 

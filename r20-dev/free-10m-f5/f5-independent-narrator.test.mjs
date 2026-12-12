@@ -136,7 +136,7 @@ const dispatch=(type,event={})=>{
   for(const handler of [...(documentListeners.get(type)||[])])handler(event);
 };
 class FakeBlob{constructor(size=17){this.size=size}}
-let blockNextVoice=false;
+let blockNextVoice=false,blockNextOriginal=false,failNextOriginal=false;
 class FakeElement{
  constructor(tag){this.tag=tag;this.style={position:'relative'};this.children=[];
   this.hidden=false;this.paused=true;this.currentTime=0;this.readyState=4;this.duration=90;
@@ -150,11 +150,15 @@ class FakeElement{
  load(){}
  pause(){this.paused=true;this.onpause?.()}
  play(){
+  if(this.tag==='video'&&this.className?.includes('talera-independent-original-video')){
+    if(failNextOriginal){failNextOriginal=false;return Promise.reject(Object.assign(new Error('Decode refused'),{name:'NotSupportedError'}))}
+    if(blockNextOriginal){blockNextOriginal=false;return Promise.reject(Object.assign(new Error('iOS gesture required'),{name:'NotAllowedError'}))}
+  }
   if(this.blockOnce){
     this.blockOnce=false;
     return Promise.reject(Object.assign(new Error('iOS gesture required'),{name:'NotAllowedError'}));
   }
-  this.paused=false;this.onplay?.();return Promise.resolve()}
+  this.paused=false;this.onplay?.();this.onplaying?.();return Promise.resolve()}
 }
 const host=new FakeElement('host');const stage=new FakeElement('stage');
 const permanentAudio=new FakeElement('audio');
@@ -202,7 +206,7 @@ const fakeDots=Array.from({length:memory._zeroFrames.length},()=>({
 const ctx={
  window:{TaleraI18n:{setText(el,key,params){assert.equal(key,'core.media.narratorSoundHint');el.textContent=translate('nl',key,params)}},__taleraAudioControls:{isEnabled:()=>false},__taleraCreateMotorAudio(id){assert.equal(id,'talera-f5-narrator-audio');return sharedAudible}},
  navigator:{audioSession:{type:'ambient'}},
- document:{createElement(tag){const el=new FakeElement(tag);made.push(el);return el},
+ document:{createElement(tag){const el=new FakeElement(tag);el.ownerDocument=this;made.push(el);return el},
   getElementById(id){return id==='memoryStoryScroll'?tapSurface:null},
   querySelectorAll(selector){assert.equal(selector,'.talera-photo-dot');return fakeDots},
   body:{children:[],appendChild(node){this.children.push(node);node.parentElement=this;return node},
@@ -224,11 +228,12 @@ const ctx={
 };
 vm.runInNewContext(source+
   '\nthis.create=taleraCreateIndependentNarrator;',ctx);
-let fetchedMedia=[],deferredVoice=null;
+permanentAudio.ownerDocument=ctx.document;
+let fetchedMedia=[],deferredVoice=null,failVoiceRead=false,missingVideo=false;
 const motor=ctx.create({
  stage,store:{
-  blob:async id=>{assert.equal(id,'voice-original');return deferredVoice||new FakeBlob()},
-  mediaUrl:async id=>{fetchedMedia.push(id);return 'blob:synthetic-'+id}
+  blob:async id=>{assert.equal(id,'voice-original');if(failVoiceRead)throw Error('Missing local voice');return deferredVoice||new FakeBlob()},
+  mediaUrl:async id=>{fetchedMedia.push(id);return missingVideo&&id==='video-C'?null:'blob:synthetic-'+id}
  },runtime:{currentMemory:()=>({id:current})}
 });
 await motor.open(memory);
@@ -295,15 +300,13 @@ assert.equal(fakeDots[3].classList.active,true,'Unshown-photo phase moves orange
 const s1=timeouts.at(-1);s1.fn(); // Skip synthetic unused photo.
 await new Promise(resolve=>setImmediate(resolve)); // Let original ID Blob resolve.
 const videos=made.filter(x=>x.tag==='video');
-assert.ok(videos.length>=2,'Original soundtrack round must use a new video element');
-assert.equal(videos.at(-1).muted,true,
-  'Original video image must stay muted: sound is played by the existing voice element');
-assert.strictEqual(made.filter(x=>x.tag==='audio').at(-1),audio,
-  'The SAME audio element that spoke the voice must reproduce original soundtrack');
-assert.equal(audio.src,'blob:synthetic-video-C',
-  'The unlocked voice element must play the unmodified original video bytes');
-assert.equal(audio.muted,false,'Replayed original audio must be audible');
-assert.equal(audio.paused,false,'Original sound must start automatically, no new button tap');
+assert.ok(videos.length>=2,'Original round creates a native video after the muted cue');
+assert.equal(videos.at(-1).muted,false,'Original native video owns its own audible soundtrack');
+assert.equal(videos.at(-1).src,'blob:synthetic-video-C','Original media URL belongs to the video alone');
+assert.equal(videos.at(-1).paused,false,'Native original video starts automatically when allowed');
+assert.equal(audio.src,'','Voice source has been released before original video playback');
+assert.equal(audio.paused,true,'Voice output is silent, not a second video decoder');
+assert.strictEqual(made.filter(x=>x.tag==='audio').at(-1),audio,'Persistent voice node retained for future narration');
 assert.equal(host.children.some(x=>x.tag==='button'&&!x.removed),false,
   'The original-video round must NOT require a separate Listen button');
 assert.equal(fakeDots[2].classList.active,true,'Original-video round selects correct dot');
@@ -313,7 +316,7 @@ dispatch('pointerdown',{pointerId:14,pointerType:'touch',isPrimary:true,
   clientX:202,clientY:210,target:validPhotoTarget});
 dispatch('pointermove',{pointerId:14,clientX:166,clientY:212});
 assert.equal(finalPicture.paused,true,'Original final video must also freeze during swipe');
-assert.equal(audio.paused,true,'Original soundtrack must also freeze during swipe');
+assert.equal(audio.paused,true,'Voice node remains released during original-video swipe');
 assert.equal(voiceLayer.style.visibility,'hidden');
 
 current='pwa:another-memory';motor.stop();
@@ -339,11 +342,11 @@ independentAudio.onended();
 await new Promise(resolve=>setImmediate(resolve));
 const photoTimer=timeouts.at(-1);photoTimer.fn();
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(made.filter(x=>x.tag==='video').at(-1).muted,true,
-  'Original video must be visually muted while audio comes from voice element');
-assert.equal(independentAudio.muted,false,
-  'Original video soundtrack must be audible independently of presenter');
-assert.equal(independentAudio.src,'blob:synthetic-video-C');
+const ownVideo=made.filter(x=>x.tag==='video').at(-1);
+assert.equal(ownVideo.muted,false,'Native original video must be audible independently of presenter');
+assert.equal(ownVideo.src,'blob:synthetic-video-C');
+assert.equal(independentAudio.paused,true);
+assert.equal(independentAudio.src,'');
 motor.stop();
 assert.equal(ctx.navigator.audioSession.type,'ambient');
 
@@ -401,12 +404,66 @@ assert.equal(orbMounts,1,'Photo/video narration must never use the voice-only vi
 motor.stop();
 console.log('TALERA_VOICE_ONLY_EXISTING_NARRATOR_CONTRACT_PASS');
 
+// Verify native end advances exactly once, ordinary taps cannot advance cues,
+// and missing/unsupported originals do not strand the remaining queue.
+const twoVideos=structuredClone(memory);
+twoVideos._taleraNarrationCues.push({t:45000,mediaId:'video-E',index:4});
+async function enterOriginals(){
+  current=memory.id;
+  await motor.open(twoVideos);
+  const a=permanentAudio;
+  const before=made.filter(x=>x.tag==='video').length;
+  tapSurface.tap();
+  assert.equal(made.filter(x=>x.tag==='video').length,before,'Ordinary tap cannot change narrator cue');
+  a.onended();
+  await new Promise(resolve=>setImmediate(resolve));
+  timeouts.findLast(t=>t.ms===4000).fn();
+  await new Promise(resolve=>setImmediate(resolve));
+}
+await enterOriginals();
+let firstNative=made.filter(x=>x.tag==='video').at(-1);
+assert.equal(firstNative.src,'blob:synthetic-video-C');
+assert.equal(firstNative.muted,false);
+const oldEnd=firstNative.onended;oldEnd();oldEnd();
+await new Promise(resolve=>setImmediate(resolve));
+let nextNative=made.filter(x=>x.tag==='video').at(-1);
+assert.notEqual(firstNative,nextNative);
+assert.equal(nextNative.src,'blob:synthetic-video-E');
+assert.equal(firstNative.removed,true);
+assert.equal(permanentAudio.src,'');
+nextNative.onended();assert.equal(nextNative.removed,true);motor.stop();
+
+missingVideo=true;await enterOriginals();missingVideo=false;
+nextNative=made.filter(x=>x.tag==='video').at(-1);
+assert.equal(nextNative.src,'blob:synthetic-video-E','Missing original does not stop following video');motor.stop();
+
+failNextOriginal=true;await enterOriginals();
+nextNative=made.filter(x=>x.tag==='video').at(-1);
+assert.equal(nextNative.src,'blob:synthetic-video-E','Decoder rejection advances once');motor.stop();
+
+blockNextOriginal=true;await enterOriginals();
+firstNative=made.filter(x=>x.tag==='video').at(-1);
+assert.equal(firstNative.paused,true);
+assert.ok(ctx.document.body.children.some(x=>x.id==='talera-f5-narrator-sound-hint'&&!x.removed));
+tapSurface.tap();await new Promise(resolve=>setImmediate(resolve));
+assert.equal(firstNative.paused,false,'Only real policy denial permits a recovery tap');
+assert.equal(firstNative.muted,false);
+assert.equal(permanentAudio.src,'');motor.stop();
+
+failVoiceRead=true;current=memory.id;await motor.open(memory);failVoiceRead=false;
+assert.ok(stage.children.every(x=>x.removed||!x.className?.includes('talera-independent-narrator-layer')));
+await motor.open(memory);assert.equal(permanentAudio.paused,false,'A failed voice read can be reopened');motor.stop();
+
+assert.ok(!source.includes('syncPicture')&&!source.includes('narratorAudible.claim(s,url)'),'Obsolete soundtrack split must be absent');
+console.log('TALERA_NATIVE_NARRATOR_QUEUE_FAILURE_CONTRACT_PASS');
+
+
 console.log('TALERA_INDEPENDENT_NARRATOR_TEST_PASS',JSON.stringify({
  originalIdsUnchanged:true,repeatSwipesRetained:true,
  recorderAndPresentationSourcesDistinct:true,
  narrationNoPresentationFunctions:true,voiceClockDrivesCues:true,
  videoSilentDuringVoice:true,remainingPhotosAfterVoice:true,
- originalVideoAudioAfterVoice:true,originalSoundUsesUnlockedVoicePlayer:true,
+ originalVideoAudioAfterVoice:true,oneNativeVideoWithOwnSound:true,
  noSecondListenButton:true,videoCompositorStopsOnSwipe:true,
  tapOrVerticalMoveKeepsPlayback:true,abortedSwipeResumes:true,
  orangeDotsFollowAllCues:true,

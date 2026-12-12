@@ -457,13 +457,15 @@ export async function verifyTvActual({browser,origin,gate,sid,mobileDevice}){
   // original video with its own sound, not mix the sound into the voice cue.
   await narrated.waitForFunction(()=>{
    const a=window.parent.document.getElementById('talera-f5-narrator-audio'),v=document.querySelector('video.talera-independent-original-video');
-   return a&&v&&!a.paused&&!a.muted&&!v.paused&&v.muted&&a.currentTime>.1&&v.currentTime>.1&&Math.abs(v.currentTime-a.currentTime)<.5;
+   return a&&v&&a.paused&&!a.hasAttribute('src')&&!v.paused&&!v.muted&&v.currentTime>.1&&
+     (typeof v.webkitAudioDecodedByteCount==='number'?v.webkitAudioDecodedByteCount>0:v.audioTracks?v.audioTracks.length>0:true);
   },null,{timeout:22000});
   console.log('TALERA_TV_FULL_NARRATION_CYCLE_ORIGINAL_SOUND_PASS');
   assert.ok(post.filter(p=>p.url==='/api/tv-pairing').every(p=>p.bytes<=16000));
   assert.equal(post.filter(p=>p.paired&&p.url==='/api/tv-pairing').length,0,'Presentation sends no central signalling traffic after pairing');
-  const lastAudibleSource=await tv.evaluate(()=>window.__taleraTvTestNarratorAudio.currentSrc);
+  const lastAudibleSource=await narrated.evaluate(()=>document.querySelector('video.talera-independent-original-video').currentSrc);
   assert.ok(lastAudibleSource.startsWith('blob:'));
+  assert.equal(await narrated.evaluate(async()=>{const v=document.querySelector('video.talera-independent-original-video');return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await(await fetch(v.currentSrc)).arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')}),digest(movie),'One native original video reads exact original bytes');
   await phone.locator('#talera-tv-controller-bar button').filter({hasText:'Stoppen'}).click();
   await tv.locator('#talera-tv-stage iframe').waitFor({state:'detached',timeout:20000});
   try{

@@ -350,8 +350,10 @@ backupRegression: try{
     path:'/',secure:false,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  // Exercise the new writing-only contract in the existing Chromium/WebKit runs.
-  if(!exactNativeVideoOnly&&(tvOnly||!Object.keys(process.env).some(k=>k!=='TALERA_WEBKIT_PICKER_ONLY'&&/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1')))
+  // The full Chromium and WebKit picker runs exercise the writing contract.
+  // A TV-only run tests TV pairing directly, without a second unrelated
+  // editor run; both full browser writing checks remain mandatory.
+  if(!exactNativeVideoOnly&&!Object.keys(process.env).some(k=>k!=='TALERA_WEBKIT_PICKER_ONLY'&&/^TALERA_.*_ONLY$/.test(k)&&process.env[k]==='1'))
     await verifyPhotoTextEntry(browser,sid);
   // TV regression uses this SAME packaged origin and browser, with isolated
   // disposable browser contexts. It never deploys nor changes the owner DB.

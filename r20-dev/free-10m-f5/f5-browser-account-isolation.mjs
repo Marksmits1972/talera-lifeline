@@ -9,6 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium,devices} from 'playwright';
 import {languageCatalog} from './f5-language-catalog.mjs';
+import {referencePages,guestPages} from './generated/public-template-map.mjs';
 import {guestClientScript} from './f5-guest-experience.mjs';
 import {WELCOME_URL,LEGACY_DESIGN_OG_IMAGE} from './f5-domain-links.mjs';
 
@@ -64,6 +65,33 @@ async function createUser(user,i){
  assert.match(data.account?.id||'',/^[a-f0-9-]{36}$/);
  return data.account.id;
 }
+// Read the actual HTTP response before executing any browser script. Match
+// missing CSP fingerprints against the exact hash-addressed built templates.
+// This is diagnostic only: no runtime authorisation from response or DOM.
+function cspScriptInventory(html){
+ return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter(([,attrs,body])=>!/(?:^|\s)src\s*=/i.test(attrs)&&body.trim()&&(!/\btype\s*=/.test(attrs)||/\btype\s*=\s*['"](?:module|text\/javascript|application\/javascript)['"]/.test(attrs))).map(([,attrs,body],index)=>{
+  const id=/\bid\s*=\s*['"]([^'"]+)['"]/.exec(attrs)?.[1]||'';
+  const normalized=body.replace(/\r\n?/g,'\n');
+  return {index,id,hash:'sha256-'+createHash('sha256').update(normalized).digest('base64'),bytes:Buffer.byteLength(normalized)};
+ });
+}
+async function reportLanguageCsp(request,cookie){
+ for(const [variant,session,pages] of [['reference',cookie,referencePages],['guest',null,guestPages]]){
+  for(const route of ['/mijn-leven','/present','/tell']){
+   const response=await request(route,{cookie:session});
+   assert.equal(response.status,200,'CSP_SOURCE_ROUTE '+variant+' '+route);
+   const html=await response.text(),policy=response.headers.get('content-security-policy')||'';
+   const sourcePath=pages[route];
+   assert.match(sourcePath,/^\/__talera_free\/f5references\/[a-f0-9]{64}\.html$/);
+   const pinned=readFileSync(path.join(here,'../free-10m-delivery/public',sourcePath.slice(1)),'utf8');
+   assert.equal(createHash('sha256').update(pinned).digest('hex'),path.basename(sourcePath,'.html'),'CSP_PINNED_TEMPLATE_DIGEST');
+   const original=cspScriptInventory(pinned),actual=cspScriptInventory(html);
+   const scriptPolicy=policy.split(';').map(x=>x.trim()).find(x=>x.startsWith('script-src '))||'';
+   const missing=actual.filter(x=>!scriptPolicy.includes("'"+x.hash+"'")).map(x=>({...x,exactTemplateMatch:original.some(y=>y.hash===x.hash&&y.id===x.id),sameIdTemplateHashes:x.id?original.filter(y=>y.id===x.id).map(y=>y.hash):[]}));
+   console.log('TALERA_NL_PINNED_CSP_REPORT',JSON.stringify({variant,route,templateDigest:path.basename(sourcePath,'.html'),inline:actual.length,missing}));
+  }
+ }
+}
 async function checkBirthYearProfile(){
  const request=(route,options={})=>fetch(origin+route,{
   method:options.body?'POST':'GET',
@@ -106,6 +134,7 @@ async function checkBirthYearProfile(){
  const legacyProfile=await request('/api/profile/birthdate',{cookie:exact.cookie});
  assert.equal(legacyProfile.status,200);
  assert.deepEqual(await legacyProfile.json(),{birthDate:'1974-04-02'});
+ await reportLanguageCsp(request,exact.cookie);
  console.log('TALERA_F5_BIRTH_YEAR_PROFILE_PASS');
 }
 async function checkDutchOnboarding(browser){

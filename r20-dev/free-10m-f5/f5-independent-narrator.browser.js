@@ -84,6 +84,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   const playingMedia=s=>s.phase==='originals'?s.video:s.audio;
   const ownsMedia=(s,m)=>!!m&&playingMedia(s)===m&&
     (s.phase==='originals'||s.phase==='voice'&&narratorAudible.isOwner(s));
+  function clearStart(s){clearTimeout(s.startTimer);s.startTimer=null}
   function clearButton(s){
     if(s.button){s.button.remove();s.button=null}
     s.retry=null;
@@ -114,7 +115,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
   function recoverInterruptedStart(s,media){
     if(!isCurrent(s)||!ownsMedia(s,media)||!media.paused||media.ended||
        s.swipeSuspended||document.hidden)return;
-    if(s.interruptedRetries>=2){offerPlay(s,media);return} // retain existing explicit recovery if interrupted playback genuinely remains stopped
+    if(s.interruptedRetries>=2){s.failPlayback?.();return}
     s.interruptedRetries++;
     if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
     s.interruptedRetryTimer=setTimeout(()=>{
@@ -125,22 +126,26 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     },220);
   }
   function attemptPlay(s,media){
-    if(!isCurrent(s)||!ownsMedia(s,media)||s.swipeSuspended||document.hidden)return;
+    if(!isCurrent(s)||!ownsMedia(s,media))return;
+    if(s.swipeSuspended){s.swipeWasPlaying=true;return}
+    if(document.hidden){s.resumeOnVisible=true;return}
     if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
     const serial=s.playSerial=(s.playSerial||0)+1;
     const phase=s.phase,src=media.src;
     const current=()=>isCurrent(s)&&ownsMedia(s,media)&&
       s.playSerial===serial&&s.phase===phase&&media.src===src&&!s.swipeSuspended&&!document.hidden;
     prepareNativePlayback(s);setAudible(media);
+    clearStart(s);s.startTimer=setTimeout(()=>{if(current())s.failPlayback?.()},30000);
     const failed=error=>{
       if(!current())return;
+      clearStart(s);
       if(error?.name==='NotAllowedError')offerPlay(s,media);
       else if(error?.name==='AbortError')recoverInterruptedStart(s,media);
       else {clearButton(s);console.warn('TALERA vertelmedia niet gestart',error);s.failPlayback?.()}
     };
     try{Promise.resolve(media.play()).then(()=>{
       if(!current())return;
-      s.interruptedRetries=0;
+      clearStart(s);s.interruptedRetries=0;
       clearButton(s);
     }).catch(failed)}
     catch(error){failed(error)}
@@ -174,7 +179,8 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       if(!s.video||s.swipeSuspended)return;
       s.swipeSuspended=true;
       const media=playingMedia(s);
-      s.swipeWasPlaying=!!media&&!media.paused&&!media.ended;
+      s.swipeWasPlaying=!!media&&(!media.paused||s.startTimer!==null)&&!media.ended;
+      clearStart(s);
       if(s.audio&&!s.audio.paused)s.audio.pause();
       if(s.video&&!s.video.paused)s.video.pause();
       s.layer.style.visibility='hidden';
@@ -207,7 +213,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     ])if(handler)document.removeEventListener(event,handler,event!=='talera:wheel-motion');
     if(s.timer)clearInterval(s.timer);
     if(s.postTimer)clearTimeout(s.postTimer);
-    if(s.startTimer)clearTimeout(s.startTimer);
+    clearStart(s);
     if(s.interruptedRetryTimer)clearTimeout(s.interruptedRetryTimer);
     if(s.audio){
       s.audio.onplay=s.audio.onpause=s.audio.onended=null;
@@ -339,7 +345,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     const current=()=>isCurrent(s)&&s.phase==='originals'&&s.video===video;
     const finish=()=>{
       if(!current())return;
-      clearTimeout(s.startTimer);s.startTimer=null;
+      clearStart(s);
       clearButton(s);s.failPlayback=null;
       if(s.interruptedRetryTimer){clearTimeout(s.interruptedRetryTimer);s.interruptedRetryTimer=null}
       s.interruptedRetries=0;
@@ -347,7 +353,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     };
     s.failPlayback=finish;
     video.onended=finish;video.onerror=finish;
-    video.onplaying=()=>{if(current()){clearTimeout(s.startTimer);s.startTimer=null;video.style.opacity='1'}};
+    video.onplaying=()=>{if(current()){clearStart(s);video.style.opacity='1'}};
     // Bound a missing/non-settling local read; never time-limit healthy playback.
     s.startTimer=setTimeout(finish,30000);
     try{
@@ -355,7 +361,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       if(!current()){if(url&&s.createdUrls.delete(url))URL.revokeObjectURL(url);return}
       if(!url){finish();return}
       s.videoUrl=url;video.src=url;video.load();
-      clearTimeout(s.startTimer);s.startTimer=null;
+      clearStart(s);
       attemptPlay(s,video);
     }catch(error){if(current()){console.warn('TALERA oorspronkelijke vertelvideo niet bereikbaar',error);finish()}}
   }
@@ -364,6 +370,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     clearButton(s);
     s.voiceOrb?.playbackTick(s.audio,s.voiceDuration);
     if(s.timer){clearInterval(s.timer);s.timer=null}
+    clearStart(s);
     if(s.audio){
       s.audio.onplay=s.audio.onpause=s.audio.onended=null;
       s.audio.ontimeupdate=s.audio.onseeking=s.audio.onseeked=null;
@@ -379,10 +386,14 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     s.phase='remaining';s.postIndex=0;
     function next(){
       if(!isCurrent(s))return;
+      s.postTimer=null;
+      if(document.hidden){s.postNext=next;s.postRemaining=0;return}
+      s.postNext=null;
       if(s.postIndex<s.plan.remainingPhotos.length){
         const frame=s.plan.remainingPhotos[s.postIndex++];
         highlightNarratorDot(s,s.plan.frames.findIndex(x=>x.key===frame.key));
         displayPhoto(s,frame);
+        s.postNext=next;s.postRemaining=4000;s.postDeadline=Date.now()+4000;
         s.postTimer=setTimeout(next,4000);
         return;
       }
@@ -425,7 +436,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       startTimer:null,failPlayback:null,
       nativeAudioSession:null,voiceOrb:null,voiceDuration:Math.max(0,Number(memory._taleraNarrationDurationMs)||0)/1000,
       videoSerial:0,frameSerial:0,currentId:'',timer:null,postTimer:null,
-      postIndex:0,button:null,createdUrls:new Set(),
+      postIndex:0,postNext:null,postRemaining:0,postDeadline:0,button:null,createdUrls:new Set(),
       interruptedRetries:0,interruptedRetryTimer:null,
       swipePointer:null,swipeSuspended:false,swipeWasPlaying:false,
       visibilityChange:null,resumeOnVisible:false,tapTarget:null,onSoundTap:null,
@@ -437,9 +448,14 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       if(!isCurrent(s))return;
       if(document.hidden){
         const media=playingMedia(s);
-        s.resumeOnVisible=!!media&&!media.paused&&!media.ended&&
+        s.resumeOnVisible=!!media&&(!media.paused||s.startTimer!==null)&&!media.ended&&
           (s.phase==='voice'||s.phase==='originals');
+        if(s.phase==='remaining'&&s.postTimer){clearTimeout(s.postTimer);s.postTimer=null;s.postRemaining=Math.max(0,s.postDeadline-Date.now())}
+        if(s.phase==='voice'||s.phase==='originals')clearStart(s);
         s.audio?.pause();s.video?.pause();
+      }else if(s.phase==='remaining'&&s.postNext&&!s.postTimer){
+        s.postDeadline=Date.now()+s.postRemaining;
+        s.postTimer=setTimeout(s.postNext,s.postRemaining);
       }else if(s.resumeOnVisible){
         s.resumeOnVisible=false;
         const media=playingMedia(s);
@@ -489,7 +505,9 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
       catch(error){console.warn('TALERA voice visualization unavailable',error)}
     }
     let blob;
+    s.startTimer=setTimeout(()=>{if(isCurrent(s))stop()},30000);
     try{blob=await store.blob(voice.key)}catch(error){if(isCurrent(s)){console.warn('TALERA stemopname niet bereikbaar',error);stop()}return}
+    clearStart(s);
     if(!isCurrent(s))return;
     if(!(blob instanceof Blob)||!blob.size){
       console.warn('TALERA: oorspronkelijke stemopname ontbreekt',id);
@@ -504,6 +522,7 @@ function taleraCreateIndependentNarrator({stage,store,runtime}){
     s.phase='voice';
     s.failPlayback=()=>{if(isCurrent(s))stop()};
     audio.onerror=s.failPlayback;
+    audio.onplaying=()=>{if(isCurrent(s))clearStart(s)};
     audio.onplay=()=>{if(!isCurrent(s)||s.phase!=='voice')return;
       if(s.timer)clearInterval(s.timer);
       voiceTick(s);s.timer=setInterval(()=>voiceTick(s),90)};
